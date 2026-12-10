@@ -1,0 +1,13 @@
+:root { color-scheme: dark; font: 15px/1.5 system-ui,sans-serif; background:#121619; color:#edf1f0 }
+body { margin:0 } header { padding:1rem 2rem; border-bottom:1px solid #405050; color:#9fb1af }
+header strong { color:#edf1f0 } header span { float:right }
+main { display:grid; grid-template-columns:13rem minmax(0,1fr); gap:2rem; padding:1.5rem 2rem }
+nav { display:flex; flex-direction:column; gap:.2rem } button,select { font:inherit; color:inherit; background:#212a2d; border:1px solid #49595c; padding:.35rem .65rem }
+nav button { background:none; border:0; text-align:left; padding:.5rem .8rem; color:#c2cfce }
+button { cursor:pointer } button[aria-current="page"] { background:#263b39; color:#a4ecdb; border-left:3px solid }
+:focus-visible { outline:2px solid #a4ecdb; outline-offset:2px } h1 { margin:0 0 .8rem; font-size:1.6rem }
+.tools { display:flex; flex-wrap:wrap; align-items:center; gap:.7rem } #status { color:#adbfbc }
+.scroll { overflow:auto } table { border-collapse:collapse; font:13px/1.45 ui-monospace,monospace; width:100% }
+td,th { padding:.45rem .65rem; text-align:left; border-bottom:1px solid #364044; vertical-align:top; overflow-wrap:anywhere }
+th { color:#a2d5c9 } td { white-space:pre-wrap } h2 { font-size:1rem; margin:1.25rem 0 .5rem }
+@media (max-width:740px) { main { display:block; padding:1rem } nav { flex-direction:row; overflow:auto; margin-bottom:1rem } nav button { white-space:nowrap } }
