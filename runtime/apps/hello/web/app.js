@@ -12,6 +12,8 @@ document.getElementById("form").addEventListener("submit", async (e) => {
 });
 
 // ---- self-test (TUREEN_SELFTEST=1) ----
+// tureen://app on WebKit, https://tureen.localhost on WebView2.
+const home = location.origin;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function expectError(code, p) {
   try {
@@ -108,7 +110,7 @@ const checks = {
     document.body.appendChild(frame);
     location.href = "https://example.com/";
     await sleep(300);
-    if (location.protocol !== "tureen:") throw new Error("navigated away");
+    if (location.origin !== home) throw new Error("navigated away");
     let inside = "";
     try {
       inside = frame.contentWindow.location.href;
@@ -132,6 +134,8 @@ async function selftest() {
   const results = [];
   let ok = true;
   for (const [name, fn] of Object.entries(checks)) {
+    // Progress for the log: a check that hangs shows up before the watchdog.
+    T.invoke("test.log", { app: "hello", check: name }).catch(() => {});
     const t0 = performance.now();
     try {
       await fn();

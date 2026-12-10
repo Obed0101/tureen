@@ -172,6 +172,31 @@ void add_policy_handlers(tureen_window *w) {
             return S_OK;
           }),
       &tok);
+  // Load failures and renderer crashes leave a blank window with no page
+  // to report them, so say so on stderr.
+  w->wv->add_NavigationCompleted(
+      make_cb<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2 *,
+              ICoreWebView2NavigationCompletedEventArgs *>(
+          [](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *a) -> HRESULT {
+            BOOL ok = TRUE;
+            COREWEBVIEW2_WEB_ERROR_STATUS st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+            a->get_IsSuccess(&ok);
+            a->get_WebErrorStatus(&st);
+            // Cancelled navigations are the navigation policy at work.
+            if (!ok && st != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
+              std::fprintf(stderr, "tureen: WebView2 navigation failed (web error status %d)\n", static_cast<int>(st));
+            return S_OK;
+          }),
+      &tok);
+  w->wv->add_ProcessFailed(
+      make_cb<ICoreWebView2ProcessFailedEventHandler, ICoreWebView2 *, ICoreWebView2ProcessFailedEventArgs *>(
+          [](ICoreWebView2 *, ICoreWebView2ProcessFailedEventArgs *a) -> HRESULT {
+            COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+            a->get_ProcessFailedKind(&kind);
+            std::fprintf(stderr, "tureen: WebView2 process failed (kind %d)\n", static_cast<int>(kind));
+            return S_OK;
+          }),
+      &tok);
   w->wv->add_ContentLoading(
       make_cb<ICoreWebView2ContentLoadingEventHandler, ICoreWebView2 *, ICoreWebView2ContentLoadingEventArgs *>(
           [w](ICoreWebView2 *, ICoreWebView2ContentLoadingEventArgs *) -> HRESULT {
