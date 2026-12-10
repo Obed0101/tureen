@@ -1,0 +1,295 @@
+#include "fake_pal.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+
+struct tureen_window {
+  int id;
+  bool open = true;
+  std::vector<std::string> evals;
+  std::string title;
+  int width = 0, height = 0;
+  int focus_count = 0;
+};
+struct tureen_reply {
+  int ticket;
+  tureen_window *w;
+};
+struct tureen_scheme_request {
+  int ticket;
+  tureen_window *w;
+  std::string method, url, body;
+  bool body_supported;
+};
+
+namespace {
+tureen_pal_callbacks g_cb{};
+std::vector<std::unique_ptr<tureen_window>> g_windows;
+std::map<int, std::optional<std::string>> g_replies;
+std::map<int, std::optional<fake::Response>> g_responses;
+std::set<tureen_reply *> g_live_replies;
+std::set<tureen_scheme_request *> g_live_requests;
+int g_ticket = 1;
+int64_t g_now = 1000000000;
+struct Timer {
+  int64_t due;
+  tureen_main_fn fn;
+  void *arg;
+};
+std::map<uint64_t, Timer> g_timers;
+uint64_t g_next_timer = 1;
+std::mutex g_m;
+std::condition_variable g_cv;
+std::deque<std::pair<tureen_main_fn, void *>> g_posted;
+int g_quit = -1;
+bool g_scheme = false;
+}  // namespace
+
+namespace fake {
+
+void reset() {
+  for (auto *r : g_live_replies) delete r;
+  for (auto *r : g_live_requests) delete r;
+  g_live_replies.clear();
+  g_live_requests.clear();
+  g_windows.clear();
+  g_replies.clear();
+  g_responses.clear();
+  g_timers.clear();
+  {
+    std::lock_guard<std::mutex> l(g_m);
+    g_posted.clear();
+  }
+  g_quit = -1;
+  g_scheme = false;
+  g_cb = {};
+  reset_modules();
+}
+
+tureen_window *window(size_t i) { return i < g_windows.size() ? g_windows[i].get() : nullptr; }
+size_t windows_open() {
+  size_t n = 0;
+  for (auto &w : g_windows) n += w->open;
+  return n;
+}
+
+int send(tureen_window *w, const std::string &msg, const char *origin) {
+  int t = g_ticket++;
+  g_replies[t] = std::nullopt;
+  auto *r = new tureen_reply{t, w};
+  g_live_replies.insert(r);
+  g_cb.on_message(g_cb.ctx, w, origin, reinterpret_cast<const uint8_t *>(msg.data()), msg.size(), r);
+  return t;
+}
+std::optional<std::string> reply(int t) {
+  auto it = g_replies.find(t);
+  return it == g_replies.end() ? std::nullopt : it->second;
+}
+
+int request(tureen_window *w, const std::string &method, const std::string &url, const std::string &body,
+            bool body_supported) {
+  int t = g_ticket++;
+  g_responses[t] = std::nullopt;
+  auto *r = new tureen_scheme_request{t, w, method, url, body, body_supported};
+  g_live_requests.insert(r);
+  g_cb.on_scheme(g_cb.ctx, w, r);
+  return t;
+}
+std::optional<Response> response(int t) {
+  auto it = g_responses.find(t);
+  return it == g_responses.end() ? std::nullopt : it->second;
+}
+
+void drain_once(int wait_ms) {
+  std::deque<std::pair<tureen_main_fn, void *>> batch;
+  {
+    std::unique_lock<std::mutex> l(g_m);
+    g_cv.wait_for(l, std::chrono::milliseconds(wait_ms), [] { return !g_posted.empty(); });
+    batch.swap(g_posted);
+  }
+  for (auto &p : batch) p.first(p.second);
+}
+
+void advance(uint32_t ms) {
+  int64_t target = g_now + static_cast<int64_t>(ms) * 1000000;
+  for (;;) {
+    auto next = g_timers.end();
+    for (auto it = g_timers.begin(); it != g_timers.end(); ++it)
+      if (it->second.due <= target && (next == g_timers.end() || it->second.due < next->second.due)) next = it;
+    if (next == g_timers.end()) break;
+    Timer t = next->second;
+    g_timers.erase(next);
+    if (t.due > g_now) g_now = t.due;
+    t.fn(t.arg);
+  }
+  g_now = target;
+}
+
+size_t timers_pending() { return g_timers.size(); }
+size_t replies_pending() { return g_live_replies.size(); }
+size_t requests_pending() { return g_live_requests.size(); }
+std::vector<std::string> evaluated(tureen_window *w) { return w->evals; }
+bool navigate_allowed(tureen_window *w, const char *url) { return g_cb.on_navigate(g_cb.ctx, w, url) != 0; }
+
+void close(tureen_window *w) {
+  if (!w->open) return;
+  w->open = false;
+  g_cb.on_close(g_cb.ctx, w);
+  // Like a real PAL: pending replies and requests of the window are dropped.
+  for (auto it = g_live_replies.begin(); it != g_live_replies.end();) {
+    if ((*it)->w == w) {
+      delete *it;
+      it = g_live_replies.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (auto it = g_live_requests.begin(); it != g_live_requests.end();) {
+    if ((*it)->w == w) {
+      delete *it;
+      it = g_live_requests.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+void new_document(tureen_window *w) { g_cb.on_document(g_cb.ctx, w); }
+std::string title(tureen_window *w) { return w ? w->title : std::string(); }
+int focus_count(tureen_window *w) { return w ? w->focus_count : 0; }
+int quit_code() { return g_quit; }
+void clear_results() {
+  for (auto it = g_replies.begin(); it != g_replies.end();) it = it->second ? g_replies.erase(it) : std::next(it);
+  for (auto it = g_responses.begin(); it != g_responses.end();)
+    it = it->second ? g_responses.erase(it) : std::next(it);
+}
+
+}  // namespace fake
+
+extern "C" {
+
+tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {
+  if (!cb) return TUREEN_INVALID_ARGUMENT;
+  g_cb = *cb;
+  return TUREEN_OK;
+}
+int tureen_pal_run(void) { return g_quit < 0 ? 0 : g_quit; }
+void tureen_pal_quit(int code) { g_quit = code; }
+tureen_status tureen_pal_post_main(tureen_main_fn fn, void *arg) {
+  {
+    std::lock_guard<std::mutex> l(g_m);
+    g_posted.emplace_back(fn, arg);
+  }
+  g_cv.notify_all();
+  return TUREEN_OK;
+}
+uint64_t tureen_pal_timer_start(uint32_t ms, tureen_main_fn fn, void *arg) {
+  uint64_t id = g_next_timer++;
+  g_timers[id] = Timer{g_now + static_cast<int64_t>(ms) * 1000000, fn, arg};
+  return id;
+}
+void tureen_pal_timer_cancel(uint64_t t) { g_timers.erase(t); }
+int64_t tureen_pal_now_ns(void) { return g_now; }
+tureen_status tureen_pal_scheme_register(const char *scheme) {
+  if (g_scheme) return TUREEN_ERROR;
+  g_scheme = scheme && *scheme;
+  return g_scheme ? TUREEN_OK : TUREEN_INVALID_ARGUMENT;
+}
+tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_window **out) {
+  if (!d || !out) return TUREEN_INVALID_ARGUMENT;
+  g_windows.push_back(std::make_unique<tureen_window>());
+  g_windows.back()->id = static_cast<int>(g_windows.size());
+  g_windows.back()->title = d->title ? d->title : "";
+  g_windows.back()->width = d->width;
+  g_windows.back()->height = d->height;
+  *out = g_windows.back().get();
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_window_close(tureen_window *w) {
+  fake::close(w);
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_window_set_title(tureen_window *w, const char *title) {
+  if (!w || !w->open || !title) return TUREEN_INVALID_ARGUMENT;
+  w->title = title;
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_window_set_size(tureen_window *w, int width, int height) {
+  if (!w || !w->open || width <= 0 || height <= 0) return TUREEN_INVALID_ARGUMENT;
+  w->width = width;
+  w->height = height;
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_window_get_size(tureen_window *w, int *width, int *height) {
+  if (!w || !w->open || !width || !height) return TUREEN_INVALID_ARGUMENT;
+  *width = w->width;
+  *height = w->height;
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_window_focus(tureen_window *w) {
+  if (!w || !w->open) return TUREEN_INVALID_ARGUMENT;
+  w->focus_count++;
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_webview_post(tureen_window *w, const uint8_t *json, size_t len) {
+  if (!w || !w->open) return TUREEN_INVALID_ARGUMENT;
+  w->evals.emplace_back(reinterpret_cast<const char *>(json), len);
+  return TUREEN_OK;
+}
+const char *tureen_pal_webview_version(void) { return "fake"; }
+
+tureen_status tureen_pal_window_snapshot(tureen_window *w, tureen_snapshot_done done, void *ctx) {
+  if (!w || !w->open || !done) return TUREEN_INVALID_ARGUMENT;
+  static const uint8_t kPng[] = {0x89, 'P', 'N', 'G'};
+  done(ctx, TUREEN_OK, kPng, sizeof kPng);  // synchronous in the fake
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_webview_eval(tureen_window *w, const char *js, size_t len) {
+  return tureen_pal_webview_post(w, reinterpret_cast<const uint8_t *>(js), len);
+}
+tureen_status tureen_pal_reply(tureen_reply *r, const uint8_t *json, size_t len) {
+  if (!g_live_replies.erase(r)) {
+    // Answering a dropped or already answered reply is a core bug.
+    std::fprintf(stderr, "fake PAL: reply to an invalid handle\n");
+    std::abort();
+  }
+  g_replies[r->ticket] = std::string(reinterpret_cast<const char *>(json), len);
+  delete r;
+  return TUREEN_OK;
+}
+const char *tureen_pal_scheme_url(tureen_scheme_request *r) { return r->url.c_str(); }
+const char *tureen_pal_scheme_method(tureen_scheme_request *r) { return r->method.c_str(); }
+tureen_status tureen_pal_scheme_body(tureen_scheme_request *r, const uint8_t **d, size_t *n) {
+  if (!r->body_supported) return TUREEN_UNSUPPORTED;
+  *d = reinterpret_cast<const uint8_t *>(r->body.data());
+  *n = r->body.size();
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, const char *mime, const char *headers,
+                                       const uint8_t *data, size_t len) {
+  if (!g_live_requests.erase(r)) {
+    std::fprintf(stderr, "fake PAL: finish on an invalid request\n");
+    std::abort();
+  }
+  fake::Response resp;
+  resp.status = status;
+  resp.mime = mime ? mime : "";
+  resp.headers = headers ? headers : "";
+  if (len) resp.body.assign(reinterpret_cast<const char *>(data), len);
+  g_responses[r->ticket] = resp;
+  delete r;
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_scheme_fail(tureen_scheme_request *r, int status, const char *reason) {
+  return tureen_pal_scheme_finish(r, status, "text/plain", nullptr, reinterpret_cast<const uint8_t *>(reason),
+                                  reason ? std::strlen(reason) : 0);
+}
+}

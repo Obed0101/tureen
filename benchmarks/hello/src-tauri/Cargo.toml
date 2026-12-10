@@ -1,0 +1,16 @@
+[package]
+name = "hello"
+version = "0.1.0"
+edition = "2021"
+description = "Static hello benchmark"
+license = "MIT OR Apache-2.0"
+authors = ["Tureen Contributors"]
+
+[build-dependencies]
+tauri-build = "=2.8.0"
+
+[dependencies]
+tauri = "=2.13.0"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

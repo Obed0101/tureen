@@ -1,0 +1,1 @@
+{"identifier":"org.example.notes","productName":"Notes","version":"1.0.0","build":{"frontendDist":"../dist"},"app":{"windows":[{"label":"editor","title":"Notes","width":900,"url":"editor.html"}]}}

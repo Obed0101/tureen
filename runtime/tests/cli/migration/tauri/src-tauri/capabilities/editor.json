@@ -1,0 +1,1 @@
+{"identifier":"editor","windows":["editor"],"permissions":["core:window:allow-close",{"identifier":"opener:allow-open-url","allow":[{"url":"https://example.org/docs"}]}]}
