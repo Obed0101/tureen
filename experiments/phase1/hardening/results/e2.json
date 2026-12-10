@@ -1,0 +1,101 @@
+{
+  "inputs": 915,
+  "differential": {
+    "rust": {
+      "mismatches_vs_rust": 0,
+      "crashes": 0
+    },
+    "zig-safe": {
+      "mismatches_vs_rust": 0,
+      "crashes": 0
+    },
+    "zig-tuned": {
+      "mismatches_vs_rust": 0,
+      "crashes": 0
+    },
+    "cpp-gcc-plain": {
+      "mismatches_vs_rust": 0,
+      "crashes": 0
+    },
+    "cpp-gcc-hard": {
+      "mismatches_vs_rust": 0,
+      "crashes": 0
+    },
+    "cpp-clang-hard-u": {
+      "mismatches_vs_rust": 2,
+      "crashes": 2
+    },
+    "cpp-libcxx-plain": {
+      "mismatches_vs_rust": 0,
+      "crashes": 0
+    },
+    "cpp-libcxx-hard": {
+      "mismatches_vs_rust": 0,
+      "crashes": 0
+    }
+  },
+  "bench": {
+    "rust": {
+      "inputs": 915,
+      "input_bytes": 536881,
+      "ns_per_call_median": 2892.2,
+      "ns_per_call_min": 2870.7,
+      "ns_per_call_max": 2896.2
+    },
+    "zig-safe": {
+      "inputs": 915,
+      "input_bytes": 536881,
+      "ns_per_call_median": 4477.9,
+      "ns_per_call_min": 4473.8,
+      "ns_per_call_max": 4479.1
+    },
+    "zig-tuned": {
+      "inputs": 915,
+      "input_bytes": 536881,
+      "ns_per_call_median": 4494.6,
+      "ns_per_call_min": 4484.2,
+      "ns_per_call_max": 4514.8
+    },
+    "cpp-gcc-plain": {
+      "inputs": 915,
+      "input_bytes": 536881,
+      "ns_per_call_median": 2228.8,
+      "ns_per_call_min": 2221.6,
+      "ns_per_call_max": 2234.9
+    },
+    "cpp-gcc-hard": {
+      "inputs": 915,
+      "input_bytes": 536881,
+      "ns_per_call_median": 2214.1,
+      "ns_per_call_min": 2208.0,
+      "ns_per_call_max": 2224.4
+    },
+    "cpp-clang-hard-u": {
+      "inputs": 913,
+      "input_bytes": 536767,
+      "ns_per_call_median": 2372.0,
+      "ns_per_call_min": 2366.8,
+      "ns_per_call_max": 2382.6
+    },
+    "cpp-libcxx-plain": {
+      "inputs": 915,
+      "input_bytes": 536881,
+      "ns_per_call_median": 2819.6,
+      "ns_per_call_min": 2814.7,
+      "ns_per_call_max": 2834.3
+    },
+    "cpp-libcxx-hard": {
+      "inputs": 915,
+      "input_bytes": 536881,
+      "ns_per_call_median": 2933.9,
+      "ns_per_call_min": 2924.4,
+      "ns_per_call_max": 2962.4
+    }
+  },
+  "crash_inputs": {
+    "cpp-clang-hard-u": [
+      "corpus/18e3bbb007c89873671f8b7c972dfdee66dc1829",
+      "corpus/29a60cbd0b790e9871ff17dd5232e26803c632e8"
+    ]
+  }
+}

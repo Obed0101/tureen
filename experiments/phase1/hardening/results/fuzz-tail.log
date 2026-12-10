@@ -1,0 +1,4 @@
+#105388252: cov: 632 ft: 2935 corp: 911 exec/s: 78806 oom/timeout/crash: 0/0/0 time: 301s job: 46 dft_time: 0
+INFO: fuzzed for 301 seconds, wrapping up soon
+INFO: exiting: 0 time: 301s
+corpus 903 files, artifacts 0

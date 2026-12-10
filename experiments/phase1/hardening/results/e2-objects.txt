@@ -1,0 +1,10 @@
+53632 bridge-cpp-clang-hard-u.o
+54464 bridge-cpp-gcc-hard.o
+42144 bridge-cpp-gcc-plain.o
+46720 bridge-cpp-libcxx-hard.o
+42480 bridge-cpp-libcxx-plain.o
+390152 bridge-diag.o
+588248 bridge-fuzz.o
+547616 bridge-u.o
+6721292 libzig-safe.a
+2325116 libzig-tuned.a

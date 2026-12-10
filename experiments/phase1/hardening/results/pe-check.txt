@@ -1,0 +1,3 @@
+e1-cpp.exe: ud2 1, imports with _chk or stack_chk: 
+e1-cpp-hard.exe: ud2 1, imports with _chk or stack_chk: __stack_chk_fail __stack_chk_guard 
+traps mingw-hard.exe: ud2 2, _chk symbols: ___chkstk_ms __imp___memcpy_chk __imp___stack_chk_fail __imp___stack_chk_guard __memcpy_chk __nm___stack_chk_guard __stack_chk_fail __stack_chk_guard 
