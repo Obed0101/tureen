@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+
+# Keep generated files out of diffs and language stats.
+*.lock linguist-generated
+pnpm-lock.yaml linguist-generated
+
+runtime/fuzz/corpus/distribution/chunked binary

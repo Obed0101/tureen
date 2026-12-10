@@ -1,0 +1,61 @@
+# Build outputs
+zig-out/
+.zig-cache/
+zig-cache/
+build/
+dist/
+out/
+target/
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.dSYM/
+
+# JavaScript
+node_modules/
+.pnpm-store/
+*.tsbuildinfo
+.vite/
+coverage/
+
+# Tureen local state (never commit)
+.tureen/
+benchmarks/results/raw/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.keystore
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Local notes; list personal tool directories in .git/info/exclude instead
+AGENTS.local.md
+
+# Local private-term list for scripts/check-public-content.sh
+.public-content-denylist
+
+# Phase 1 experiment work directories (toolchains, builds)
+experiments/**/_work/
