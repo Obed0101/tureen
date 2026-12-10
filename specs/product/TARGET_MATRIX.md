@@ -30,8 +30,10 @@ paths and release artifacts.
   The Phase 2 runtime, its WebView2 PAL and its apps cross-build with
   `clang-cl` and pass their unit tests under Wine
   ([runtime results](../../runtime/RESULTS.md#windows-ciwindows-crosssh)).
-  These runs used Wine, so the choice is **UNVERIFIED** on a real Windows
-  host.
+  These runs used Wine. On a GitHub-hosted Windows Server 2022 runner the
+  runtime builds with `cl.exe` and `hello` and `stream` pass with WebView2
+  ([results](../../runtime/RESULTS.md#windows-native-hosted-runner)); the
+  `clang-cl` build has not run on Windows (**UNVERIFIED**).
 - **Linux minimum: glibc 2.35.** Older releases that are still common
   (Ubuntu 20.04 with glibc 2.31, Debian 11) do not ship
   `libwebkit2gtk-4.1-0`, so the runtime cannot run there anyway. Release
@@ -40,8 +42,10 @@ paths and release artifacts.
 - Universal macOS binaries are produced by merging both architectures.
 - **Local dev loop** (Phase 4): `tureen dev`, the dev runtime and the agent
   commands run on Linux (**VERIFIED** under Xvfb with WebKitGTK 2.54.3,
-  [results](../../runtime/RESULTS.md#phase-4)). The code is POSIX, so macOS
-  needs a build and a test run (**UNVERIFIED**). On Windows the CLI builds
+  [results](../../runtime/RESULTS.md#phase-4)). The CLI builds and its unit tests
+  pass on a GitHub-hosted macOS 15 runner
+  ([results](../../runtime/RESULTS.md#macos)); `tureen dev` has not run on
+  macOS (**UNVERIFIED**). On Windows the CLI builds
   but `tureen dev` returns `E_UNSUPPORTED` (**not implemented**: it needs a
   named-pipe transport and a WebView2 dev runtime).
 - **Packaging and store** (Phase 5): `tureen build`, the store and signed
@@ -58,8 +62,9 @@ paths and release artifacts.
   through XDND and real desktop notification servers and tray hosts have
   not been exercised (**UNVERIFIED**). On Windows and macOS the platform
   services return `E_UNSUPPORTED` (**not implemented**); `fs`, `store`,
-  `log` and `deeplink` are portable code and `process` is POSIX code, none
-  of which has run on those systems (**UNVERIFIED**).
+  `log` and `deeplink` are portable code and `process` is POSIX code. On
+  macOS they pass the `modules` unit tests on a hosted runner; on Windows
+  they have not run (**UNVERIFIED**).
 
 ## What each host can do
 

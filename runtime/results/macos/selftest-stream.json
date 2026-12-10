@@ -1,0 +1,80 @@
+{
+ "app": "stream",
+ "ok": true,
+ "results": [
+  {
+   "name": "empty",
+   "ok": true,
+   "ms": 110
+  },
+  {
+   "name": "small",
+   "ok": true,
+   "ms": 5
+  },
+  {
+   "name": "exactChunks",
+   "ok": true,
+   "ms": 11
+  },
+  {
+   "name": "large16MiB",
+   "ok": true,
+   "ms": 340,
+   "data": {
+    "bytes": 16777216,
+    "chunks": 256,
+    "ms": 339,
+    "mibPerSec": 47
+   }
+  },
+  {
+   "name": "large256MiB",
+   "ok": true,
+   "ms": 5348,
+   "data": {
+    "bytes": 268435456,
+    "chunks": 4096,
+    "ms": 5348,
+    "mibPerSec": 48
+   }
+  },
+  {
+   "name": "cancelMidway",
+   "ok": true,
+   "ms": 26
+  },
+  {
+   "name": "creditViolation",
+   "ok": true,
+   "ms": 296
+  },
+  {
+   "name": "slowProducer",
+   "ok": true,
+   "ms": 1340
+  },
+  {
+   "name": "parallelStreams",
+   "ok": true,
+   "ms": 202
+  },
+  {
+   "name": "streamLimit",
+   "ok": true,
+   "ms": 78
+  },
+  {
+   "name": "noLeaks",
+   "ok": true,
+   "ms": 0,
+   "data": {
+    "open": 0,
+    "opened": 80,
+    "closed": 80,
+    "creditViolations": 1
+   }
+  }
+ ],
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+}

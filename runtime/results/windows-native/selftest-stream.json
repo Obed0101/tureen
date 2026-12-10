@@ -1,0 +1,80 @@
+{
+ "app": "stream",
+ "ok": true,
+ "results": [
+  {
+   "name": "empty",
+   "ok": true,
+   "ms": 8
+  },
+  {
+   "name": "small",
+   "ok": true,
+   "ms": 3
+  },
+  {
+   "name": "exactChunks",
+   "ok": true,
+   "ms": 15
+  },
+  {
+   "name": "large16MiB",
+   "ok": true,
+   "ms": 687,
+   "data": {
+    "bytes": 16777216,
+    "chunks": 256,
+    "ms": 687,
+    "mibPerSec": 23
+   }
+  },
+  {
+   "name": "large256MiB",
+   "ok": true,
+   "ms": 10937,
+   "data": {
+    "bytes": 268435456,
+    "chunks": 4096,
+    "ms": 10937,
+    "mibPerSec": 23
+   }
+  },
+  {
+   "name": "cancelMidway",
+   "ok": true,
+   "ms": 67
+  },
+  {
+   "name": "creditViolation",
+   "ok": true,
+   "ms": 253
+  },
+  {
+   "name": "slowProducer",
+   "ok": true,
+   "ms": 670
+  },
+  {
+   "name": "parallelStreams",
+   "ok": true,
+   "ms": 738
+  },
+  {
+   "name": "streamLimit",
+   "ok": true,
+   "ms": 187
+  },
+  {
+   "name": "noLeaks",
+   "ok": true,
+   "ms": 0,
+   "data": {
+    "open": 0,
+    "opened": 80,
+    "closed": 80,
+    "creditViolations": 1
+   }
+  }
+ ],
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
+}
