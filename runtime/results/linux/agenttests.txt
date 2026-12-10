@@ -1,0 +1,7 @@
+todo add a task PASS
+files browse a selected folder PASS
+desktop desktop starts outside self-test mode PASS
+MCP stdio: evidence.collect live, evidence.get offline, test.list and test.run PASS
+typed fixture: no compiler installed; missing-toolchain diagnostic passed
+10 independent hermetic replays: identical DOM digest 180bd156d39f2152767cd06f616adf39af7fbec2f3629aa2c5abb1a112f6928d
+failure evidence, redaction, hashes, tamper and divergent replay: PASS

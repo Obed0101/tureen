@@ -1,0 +1,9 @@
+date: 2026-12-10T12:23:31Z
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+cmake: cmake version 3.31.6
+wine: wine-10.0 (Debian 10.0~repack-6)
+webview2 sdk: 1.0.4370.26
+clang-cl: Debian clang version 22.1.8 (1~deb13u5)
+MSVC tools: 14.52.37025
+Windows SDK: 10.0.26100.0
+mingw: x86_64-w64-mingw32-g++-posix (GCC) 14-posix

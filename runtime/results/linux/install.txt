@@ -1,0 +1,75 @@
+== candidate signed with a throwaway key
+  ok   release_add_windows.py adds assets/windows-x64/tureen.exe and SHA256SUMS still checks
+  ok   release_add_windows.py refuses a signed SHA256SUMS
+version: 0.6.0
+== render
+{"version": "0.6.0", "signed": true, "targets": ["linux-x64", "source", "windows-x64"], "rendered": ["install.sh", "install.ps1", "homebrew/Formula/tureen.rb", "aur/tureen-bin/PKGBUILD", "aur/tureen/PKGBUILD", "nix/flake.nix", "npm/package.json", "npm/release.json", "linux/tureen.spec", "linux/release.env", "scoop/tureen.json", "winget/Tureen.Tureen.yaml", "winget/Tureen.Tureen.installer.yaml", "winget/Tureen.Tureen.locale.en-US.yaml", "npm/bin/tureen.js", "linux/build-packages.sh"], "skipped": [], "assets": 26}
+  ok   every template rendered, no placeholder left
+  ok   an unsigned candidate is refused without --allow-unsigned
+  ok   --allow-unsigned renders a marked DRAFT and skips Windows manifests without a Windows CLI
+  ok   a candidate signed by another key is refused
+== static checks of the rendered files
+  ok   shell, PKGBUILD, Node and Ruby syntax; Scoop, npm and winget manifests parse
+  --   install.ps1, the Scoop and winget manifests and the Homebrew formula are not run on Linux
+== install.sh
+tureen-install: downloading tureen 0.6.0 from http://127.0.0.1:<port>/v0.6.0
+tureen-install: installed <work>/install-test/user/.local/bin/tureen (0.6.0)
+tureen-install: fetching the minimal release runtime from <work>/install-test/pub
+fetched runtime 0.6.0 linux-x64 minimal release (d97d9c2b0290fcd5)
+tureen-install: add <work>/install-test/user/.local/bin to PATH to run tureen
+  ok   dash: installs ~/.local/bin/tureen over HTTP and fetches the minimal release runtime with it
+  ok   bash: --dir installs the same verified bytes
+  ok   bad mirror refused before anything is installed: does not match the signed SHA256SUMS
+  ok   old mirror refused before anything is installed: is not for version
+  ok   SHA256SUMS signed by another key refused, also through TUREEN_INSTALL_BASE_URL
+== npm wrapper
+node: v22.23.3, npm: 10.9.9
+files: package/bin/tureen.js package/package.json package/release.json 
+  ok   npm exec (npx) downloads, verifies and runs the CLI
+  ok   a cached binary changed after verification is not run
+  ok   changed CLI, foreign key and other version refused; nothing cached
+== .deb and .rpm
+  ok   build-packages.sh refuses a CLI that does not match SHA256SUMS
+<work>/install-test/pkgs/tureen_0.6.0_amd64.deb
+<work>/install-test/pkgs/tureen-0.6.0-1.x86_64.rpm
+Version: 0.6.0
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 3.4), libglib2.0-0t64 (>= 2.66.0), libqrcodegen1 (>= 1.2.1), libsecret-1-0 (>= 0.7), libsoup-3.0-0 (>= 3.1.3), libssl3t64 (>= 3.0.0), libstdc++6 (>= 14), zlib1g (>= 1:1.2.2)
+  ok   .deb installs with apt on Debian GNU/Linux 13 (trixie), runs and removes cleanly
+tureen 0.6.0-1 x86_64
+requires: libc.so.6()(64bit) libc.so.6(GLIBC_2.10)(64bit) libc.so.6(GLIBC_2.14)(64bit) libc.so.6(GLIBC_2.15)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.3)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.32)(64bit) libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.38)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.7)(64bit) libcrypto.so.3()(64bit) libcrypto.so.3(OPENSSL_3.0.0)(64bit) libgcc_s.so.1()(64bit) libgcc_s.so.1(GCC_3.0)(64bit) libgcc_s.so.1(GCC_3.4)(64bit) libglib-2.0.so.0()(64bit) libgobject-2.0.so.0()(64bit) libqrcodegen.so.1()(64bit) libsecret-1.so.0()(64bit) libsoup-3.0.so.0()(64bit) libssl.so.3()(64bit) libssl.so.3(OPENSSL_3.0.0)(64bit) libstdc++.so.6()(64bit) libstdc++.so.6(CXXABI_1.3)(64bit) libstdc++.so.6(CXXABI_1.3.15)(64bit) libstdc++.so.6(CXXABI_1.3.5)(64bit) libstdc++.so.6(CXXABI_1.3.9)(64bit) libstdc++.so.6(GLIBCXX_3.4)(64bit) libstdc++.so.6(GLIBCXX_3.4.11)(64bit) libstdc++.so.6(GLIBCXX_3.4.14)(64bit) libstdc++.so.6(GLIBCXX_3.4.18)(64bit) libstdc++.so.6(GLIBCXX_3.4.19)(64bit) libstdc++.so.6(GLIBCXX_3.4.20)(64bit) libstdc++.so.6(GLIBCXX_3.4.21)(64bit) libstdc++.so.6(GLIBCXX_3.4.22)(64bit) libstdc++.so.6(GLIBCXX_3.4.26)(64bit) libstdc++.so.6(GLIBCXX_3.4.29)(64bit) libstdc++.so.6(GLIBCXX_3.4.30)(64bit) libstdc++.so.6(GLIBCXX_3.4.9)(64bit) libz.so.1()(64bit) libz.so.1(ZLIB_1.2.0)(64bit) libz.so.1(ZLIB_1.2.2)(64bit) rtld(GNU_HASH) 
+  ok   .rpm payload holds the verified CLI (extracted, not installed on this host)
+== Arch Linux and Fedora containers
+podman version 5.4.2
+tureen-bin 0.6.0-1
+/usr/lib/libsoup-3.0.so.0: libsoup3
+/usr/lib/libssl.so.3: openssl-3
+/usr/lib/libcrypto.so.3: openssl-3
+/usr/lib/libsecret-1.so.0: libsecret
+/usr/lib/libqrcodegen.so.1: qrcodegen-cmake
+/usr/lib/libcrypto.so.4: openssl
+{"ok":true,"version":"0.6.0"}
+tureen 0.6.0-1
+{"ok":true,"version":"0.6.0"}
+  ok   Arch Linux: makepkg -si of tureen-bin downloads over HTTP, checks sha256sums, installs and runs
+  ok   Arch Linux: the source PKGBUILD builds the CLI offline from the pinned archives and runs
+PRETTY_NAME="Fedora Linux 45 (Container Image)"
+[ 1/14] Verify package files            100% | 631.0   B/s |  12.0   B |  00m00s
+[ 2/14] Prepare transaction             100% |   1.2 KiB/s |  12.0   B |  00m00s
+[ 3/14] Installing fonts-filesystem-1:5 100% | 769.5 KiB/s | 788.0   B |  00m00s
+[ 4/14] Installing gsettings-desktop-sc 100% |   1.1 GiB/s |   6.7 MiB |  00m00s
+[ 5/14] Installing duktape-0:2.7.0-12.f 100% | 305.5 MiB/s | 625.7 KiB |  00m00s
+[ 6/14] Installing libproxy-0:0.5.12-3. 100% | 105.8 MiB/s | 108.4 KiB |  00m00s
+[ 7/14] Installing glib-networking-0:2. 100% | 406.2 MiB/s | 831.9 KiB |  00m00s
+[ 8/14] Installing libsoup3-0:3.8.1-1.f 100% | 409.5 MiB/s |   1.2 MiB |  00m00s
+[ 9/14] Installing openssl3-libs-1:3.5. 100% | 383.9 MiB/s |   9.2 MiB |  00m00s
+[10/14] Installing libsecret-0:0.21.8.2 100% |  37.8 MiB/s | 502.7 KiB |  00m00s
+[11/14] Installing libqrcodegen-0:1.8.0 100% |   0.0   B/s |  32.4 KiB |  00m00s
+[12/14] Installing tureen-0:0.6.0-1.x86 100% | 140.4 MiB/s |   2.5 MiB |  00m00s
+[13/14] Installing adwaita-mono-fonts-0 100% | 506.8 MiB/s |   5.6 MiB |  00m00s
+[14/14] Installing adwaita-sans-fonts-0 100% |  46.5 MiB/s |   1.7 MiB |  00m00s
+Warning: skipped OpenPGP checks for 1 package from repository: @commandline
+{"ok":true,"version":"0.6.0"}
+  ok   Fedora: dnf installs the .rpm with its dependencies and the CLI runs
+== Nix flake
+  --   not run (INSTALL_NIX=1)
+install: PASS

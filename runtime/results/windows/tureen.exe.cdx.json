@@ -1,0 +1,48 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "name": "KERNEL32.dll",
+      "bom-ref": "SPDXRef-Dependency-0"
+    },
+    {
+      "type": "library",
+      "name": "SHELL32.dll",
+      "bom-ref": "SPDXRef-Dependency-1"
+    },
+    {
+      "type": "library",
+      "name": "ole32.dll",
+      "bom-ref": "SPDXRef-Dependency-2"
+    }
+  ],
+  "metadata": {
+    "timestamp": "2026-12-10T12:26:35Z",
+    "component": {
+      "type": "application",
+      "bom-ref": "artifact",
+      "name": "tureen.exe",
+      "version": "0.6.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "49af5d3e078f8bae5b57943583fd8a64490bdd6d308448686b8c4d75f76d602c"
+        }
+      ],
+      "properties": []
+    }
+  },
+  "dependencies": [
+    {
+      "ref": "artifact",
+      "dependsOn": [
+        "SPDXRef-Dependency-0",
+        "SPDXRef-Dependency-1",
+        "SPDXRef-Dependency-2"
+      ]
+    }
+  ]
+}

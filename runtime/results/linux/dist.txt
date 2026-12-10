@@ -1,0 +1,79 @@
+  ok   dev flavor rejected by marker scan
+== origin and HTTPS server
+  ok   https origin up: https://localhost:<port>
+== fetch over HTTPS
+  ok   fetch release+dev (prehashed and legacy signatures): exit 0, 67 ms 
+  ok   second fetch uses the store
+  ok   cache verify on a fresh store
+  ok   blobs are read-only
+== tampering (each must fail with exit 6 and a clear error)
+  ok   tampered blob: exit 6, E_HASH_MISMATCH: THIRD_PARTY_NOTICES.txt: content does not match the signed manifest (size or BLAKE3)
+  ok   tampered manifest (one byte of whitespace): exit 6, E_SIGNATURE: runtime 0.6.0 linux-x64 minimal release: manifest signature check failed: signature does not match the content
+  ok   tampered trusted comment: exit 6, E_SIGNATURE: runtime 0.6.0 linux-x64 minimal release: manifest signature check failed: trusted comment signature does not match
+  ok   missing signature: exit 5
+  ok   signed manifest of another artifact: exit 6, E_MANIFEST_MISMATCH: the signed manifest describes runtime 0.6.0 linux-x64 minimal dev, not runtime 0.6.0 linux-x64 minimal release
+  ok   signature by an untrusted key: exit 6, E_SIGNATURE: runtime 0.6.0 linux-x64 minimal release: manifest signature check failed: signed by key 14cc511089e3ec8d, which this build of tureen does not trust
+  ok   plain http origin refused
+  ok   unknown CA refused: exit 5
+== import (air-gapped)
+  ok   cache import: exit 0
+  ok   offline fetch after import
+== tureen build
+  ok   offline build refuses a signed dev-only store without writing a package: exit 9
+  ok   build linux-x64 tar.gz: exit 0  
+  ok   build under 5 s: 105 ms
+  ok   build wrote tureen.lock
+  ok   rebuild offline is byte-identical: sha256 85c53b967ce60d6d
+  ok   archive layout: tureen-modules tureen-modules/THIRD_PARTY_NOTICES.txt tureen-modules/tureen-modules tureen-modules/tureen-modules.tpak
+  ok   executable mode, fixed owner and mtime
+  ok   packaged assets pass release scan
+  ok   packaged reference app has no sampled network listeners: SELFTEST {"app":"modules","ok":true,"results":[{"name":"noDevOps","ok":true,"ms":4},{"name":"appInfo","ok":true,"ms":1},{"name":"osInfo","ok":true,"ms":0},{"name":"osSupports","ok":true,"ms":0},{"name":"paths","ok":true,"ms":1},{"name":"windowSelf","ok":true,"ms":2},{"name":"notGranted","ok":true,"ms":1},{"name":"scopeDenyRule","ok":true,"ms":0},{"name":"scopeNoAllowRule","ok":true,"ms":1},{"name":"invalidArguments","ok":true,"ms":0},{"name":"unknownWindow","ok":true,"ms":0},{"name":"editorIsolated","ok":true,"ms":109},{"name":"appEvent","ok":true,"ms":0},{"name":"manifestCsp","ok":true,"ms":0}],"userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15"}
+app: tureen-modules, exit 0, samples 4
+processes seen: WebKitNetworkPr, WebKitWebProces, tureen-modules
+listening TCP/UDP sockets: 0
+listening Unix sockets: 0
+display IPC outside app tree: /tmp/.X11-unix/X100, @/tmp/.X11-unix/X100
+  ok   tureen-runtime --version: {"runtime":"0.6.0","profile":"minimal","webview":"WebKitGTK 2.54.3"}
+  ok   minimal release rejects dev operations
+  ok   packaged app self-test (Xvfb): exit 0, 14/14 checks
+  ok   --sign-command
+  ok   failing --sign-command
+  ok   windows-x64 without its runtime
+== dev runtime from the store
+  ok   doctor finds tureen-dev-runtime in the store: tureen-dev-runtime 0.6.0 (WebKitGTK 2.54.3)
+  ok   runtime fetch --project locks both flavors
+== GC with a budget
+  ok   project locks 0.4.8
+  ok   gc --dry-run keeps everything on disk
+  ok   gc keeps the locked and the latest versions: removed ['0.4.9']
+  ok   gc --max-size never drops a locked runtime: removed ['0.6.0'], overBudget True
+  ok   offline build after gc still finds the locked runtime: exit 0 
+  ok   download over budget triggers gc: removed ['0.6.0'], left ['0.4.8', '0.4.9']
+== cache verify on a corrupted blob
+  ok   build refuses a corrupt store blob: exit 6 E_STORE_CORRUPT
+  ok   cache verify finds and removes the corrupt blobs: exit 6
+  ok   offline build then reports the missing runtime: runtime 0.6.0 linux-x64 minimal release is incomplete in the store (blobs missing or removed by `tureen cache verify`) and --offline was given
+  ok   online build repairs the store and gives the same bytes: exit 0
+== full profile (Phase 6 modules)
+  ok   tureen build --profile full: exit 0 full 
+  ok   full profile assets pass release scan
+  ok   build trial 1.1.0
+  ok   trial 1.1.0 passes preflight
+  ok   version query leaves trial pending
+  ok   first completed page activates slot A: exit 0, reports [{'ok': True, 'version': '1.1.0'}], 
+  ok   build trial 1.2.0
+  ok   trial 1.2.0 passes preflight
+  ok   preflight-valid failed page rolls back and slot A starts: exit 0, reports [{'ok': True, 'version': '1.1.0'}], tureen: update health check failed; starting the previous version
+
+  ok   unreadable trial rolls back and slot A starts: exit 0, reports [{'ok': True, 'version': '1.1.0'}], tureen: <work>/distcheck/health-check/.tureen-slot-b/tureen-todo.tpak: not a Tureen asset pack
+tureen: update health check failed; starting the previous version
+
+  ok   packaged runtime reports the full profile: {"runtime":"0.6.0","profile":"full","webview":"WebKitGTK 2.54.3"}
+  ok   full release rejects dev operations
+  ok   full release has no unexpected sampled listeners: WebKitNetworkPr, WebKitWebProces, tureen-todo
+listening TCP/UDP sockets: 0
+listening Unix sockets: 0
+display IPC outside app tree: /tmp/.X11-unix/X99, @/tmp/.X11-unix/X99
+  ok   packaged todo self-test on the full profile: exit 0, 5/5 checks
+  ok   minimal runtime refuses module settings: tureen: tureen.json: modules: this runtime has the minimal profile (no module settings)
+dist: 58/58 checks passed

@@ -1,0 +1,8 @@
+filesystem ext2/ext3; runtime 665816 bytes
+50 projects, one version: per project metadata 227 B, staging 0 B apparent / 0 B allocated, release archive 279092 B; store 666495 -> 668945 B; build {'min': 102, 'median': 103, 'max': 106}
+1 projects on 1 versions: store 666496 B, project .tureen+lock 229 B
+5 projects on 5 versions: store 3332420 B, project .tureen+lock 1145 B
+10 projects on 10 versions: store 6664835 B, project .tureen+lock 2290 B
+20 projects on 20 versions: store 13329655 B, project .tureen+lock 4580 B
+gc after deleting 25 projects: 668945 -> 667695 B; after clean: 5675 B in 25 projects
+storage: ok

@@ -1,0 +1,6 @@
+ok    project   com.example.doctor-app 0.1.0 at doctor-app
+ok    grants    no overlapping grants
+ok    frontend  static files in web (no dev server)
+ok    runtime   tureen-dev-runtime 0.6.0 (WebKitGTK 2.54.3)
+ok    display   display :99
+ok    sessions  session directory <runtime-dir>/tureen

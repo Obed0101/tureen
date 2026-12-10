@@ -1,0 +1,21 @@
+{
+  "transport": "stdio",
+  "clients": [
+    {
+      "client": "mcp",
+      "version": "1.25.0",
+      "protocol": "2025-11-25",
+      "tools": 27,
+      "tool": "tureen_session_list",
+      "passed": true
+    },
+    {
+      "client": "github.com/modelcontextprotocol/go-sdk",
+      "passed": true,
+      "protocol": "2025-06-18",
+      "tool": "tureen_session_list",
+      "tools": 27,
+      "version": "v1.2.0"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+tureen-bench.exe 809984 809984
+tureen-desktop.exe 1141248 1141248
+tureen-files.exe 1133568 1133568
+tureen-hello.exe 708608 708608
+tureen-modules.exe 701440 701440
+tureen-runtime.exe 850432 850432
+tureen-stream.exe 708096 708096
+tureen-todo.exe 1134080 1134080
+tureen.exe 1265664 1265664

@@ -1,0 +1,125 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "tureen-runtime.exe",
+  "documentNamespace": "https://tureen.dev/spdx/2355ff1e917cdcd3a0688bb26d1142ac4c3cc8dd29a670587150d2ea596aa8a6",
+  "creationInfo": {
+    "created": "2026-12-10T12:26:36Z",
+    "creators": [
+      "Tool: tureen-release-sbom"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Artifact",
+      "name": "tureen-runtime.exe",
+      "versionInfo": "0.6.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2355ff1e917cdcd3a0688bb26d1142ac4c3cc8dd29a670587150d2ea596aa8a6"
+        }
+      ],
+      "comment": "Runtime modules: app, event, os, path, window"
+    },
+    {
+      "name": "ADVAPI32.dll",
+      "SPDXID": "SPDXRef-Dependency-0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false
+    },
+    {
+      "name": "KERNEL32.dll",
+      "SPDXID": "SPDXRef-Dependency-1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false
+    },
+    {
+      "name": "Microsoft.Web.WebView2",
+      "SPDXID": "SPDXRef-Dependency-2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "versionInfo": "1.0.4370.26"
+    },
+    {
+      "name": "SHELL32.dll",
+      "SPDXID": "SPDXRef-Dependency-3",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false
+    },
+    {
+      "name": "SHLWAPI.dll",
+      "SPDXID": "SPDXRef-Dependency-4",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false
+    },
+    {
+      "name": "USER32.dll",
+      "SPDXID": "SPDXRef-Dependency-5",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false
+    },
+    {
+      "name": "ole32.dll",
+      "SPDXID": "SPDXRef-Dependency-6",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false
+    },
+    {
+      "name": "zstd",
+      "SPDXID": "SPDXRef-Dependency-7",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "versionInfo": "1.5.7",
+      "licenseDeclared": "BSD-3-Clause"
+    }
+  ],
+  "documentDescribes": [
+    "SPDXRef-Artifact"
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-0"
+    },
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-1"
+    },
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-3"
+    },
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-4"
+    },
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-5"
+    },
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-6"
+    },
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-7"
+    }
+  ]
+}

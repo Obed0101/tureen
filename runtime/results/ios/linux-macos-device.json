@@ -1,0 +1,12 @@
+{
+  "status": "UNVERIFIED",
+  "host": "linux",
+  "worker": "macos",
+  "target": "ios-arm64",
+  "signature": "not run",
+  "install": "not run",
+  "launch": "not run",
+  "fixture": "not run",
+  "deviceListeners": "UNVERIFIED",
+  "reason": "No signing Mac or provisioned iPhone was available."
+}
