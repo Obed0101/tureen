@@ -1,0 +1,242 @@
+# Developer Experience and CLI
+
+Status: **Draft** (Phase 0). Covers the first-run experience, daily loop and
+the complete CLI contract. Command names are proposals; the JSON contract is
+normative once Phase 2 starts.
+
+## First run
+
+```sh
+npm create tureen@latest my-app      # or: pnpm/yarn/bun create tureen
+cd my-app
+npm install
+npx tureen dev                       # opens a native window with Vite HMR
+```
+
+What happens on the first `tureen dev`:
+
+1. The CLI (an npm package with a prebuilt binary per platform) resolves the
+   runtime version from `tureen.lock`.
+2. If the runtime is not in the global store, it is downloaded once,
+   signature-checked and hash-verified
+   ([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#download-and-verification)).
+3. Vite starts on loopback; the dev runtime opens a window pointing at it.
+4. The terminal shows the window, the Vite URL, and a QR code for pairing a
+   device (only if `--devices` or `--qr` is passed; nothing listens on the LAN
+   by default).
+
+Target: a new project shows its first window in **under 60 s** on a clean
+machine with a typical connection, of which the runtime download is the
+dominant part; **under 5 s** when the runtime is already in the store.
+
+## Daily loop
+
+| Task | Command | Notes |
+|---|---|---|
+| Develop locally | `tureen dev` | Level 1–3 updates without restarting the process |
+| Develop on devices | `tureen dev --devices pixel,ipad` | Paired devices only |
+| Check environment | `tureen doctor` | WebView versions, store size, config lint |
+| Run tests | `tureen test` | Evidence bundle on failure |
+| Build | `tureen build --target macos-arm64 --format dmg` | No compiler unless native plugins need one |
+| Inspect | `tureen inspect` | Opens the inspector UI on loopback |
+
+## Error messages
+
+Every error has a stable code, one-line summary, cause, fix and link:
+
+```text
+error[E_RUNTIME_SIGNATURE]: runtime 0.3.1 (linux-x64, standard) failed signature verification
+  cause: manifest signed by key 7F3A… which is not in the trusted key set
+  fix:   run `tureen runtime fetch 0.3.1 --refresh` or check your mirror configuration
+  docs:  https://tureen.dev/errors/E_RUNTIME_SIGNATURE
+```
+
+The same error in JSON:
+
+```json
+{"ok":false,"error":{"code":"E_RUNTIME_SIGNATURE","message":"runtime 0.3.1 (linux-x64, standard) failed signature verification","cause":"…","fix":["tureen runtime fetch 0.3.1 --refresh"],"docs":"https://tureen.dev/errors/E_RUNTIME_SIGNATURE"}}
+```
+
+## CLI
+
+### Design rules
+
+1. One binary, `tureen`. Subcommands are nouns or verbs grouped by area.
+2. Every command accepts `--json`. Output is a single JSON object on stdout;
+   human logs go to stderr.
+3. Long-running commands accept `--json` and emit **NDJSON** events, one per
+   line, each with `type`, `ts`, and a payload; the last line is a `result`.
+4. Non-interactive by default when stdout is not a TTY or `--json` is set:
+   no prompts; anything requiring confirmation fails with
+   `E_CONFIRMATION_REQUIRED` unless `--yes` is given and the role allows it.
+5. Deterministic exit codes (below).
+6. Stable machine output: fields are only added within a minor version;
+   removals require a major version. `tureen schema cli` prints the JSON
+   Schema of every command's input and output.
+7. Generated from the operation registry, like the SDK and MCP tools
+   ([ARCHITECTURE](../core/ARCHITECTURE.md#operation-registry-one-source-of-truth)).
+
+### Global flags
+
+| Flag | Meaning |
+|---|---|
+| `--json` | Machine output (JSON or NDJSON) |
+| `--project <dir>` | Project root (default: nearest `tureen.json`) |
+| `--device <id>` / `--devices <ids>` / `--all` | Target device(s) |
+| `--session <id>` | Attach to an existing dev session |
+| `--yes` | Confirm destructive operations (subject to roles) |
+| `--offline` | Never access the network |
+| `--agent <name>` | Label the client as an agent in audit logs and overlays |
+| `--quiet` / `--verbose` | Human output verbosity |
+| `--color auto\|always\|never` | Colors in human output |
+
+### Command reference
+
+| Area | Command | Purpose | Pri |
+|---|---|---|---|
+| Project | `tureen create [dir]` | Scaffold (same as `npm create tureen`) | P0 |
+| | `tureen dev` | Start dev session | P0 |
+| | `tureen build` | Package for a target and format | P0 |
+| | `tureen run` | Run a built app locally | P0 |
+| | `tureen doctor` | Diagnose environment and project | P0 |
+| | `tureen migrate --from tauri\|electron` | Migration report, `--write` to apply | P1 |
+| | `tureen add <module\|plugin>` / `tureen remove` | Manage modules and plugins | P1 |
+| | `tureen info` | Project, runtime, store and session summary | P0 |
+| Runtime and store | `tureen runtime list\|fetch\|verify` | Manage runtimes | P0 |
+| | `tureen store status\|gc\|budget` | Store size, GC, budget | P0 |
+| Devices | `tureen devices` | List known and discoverable devices | P1 |
+| | `tureen pair [--qr\|--code]` / `tureen unpair <id>` | Pairing | P1 |
+| | `tureen install --device <id>` | Install a dev or release build | P1 |
+| | `tureen launch\|stop --device <id>` | App lifecycle on a device | P1 |
+| | `tureen logs --device <id> [--follow]` | Logs (app, console, IPC) | P0 |
+| Workers | `tureen workers list\|add\|remove\|status` | Build workers | P1 |
+| Inspection and automation | `tureen inspect` | Inspector UI | P1 |
+| | `tureen snapshot` | Accessibility/DOM snapshot with refs | P0 |
+| | `tureen screenshot` | Screenshot of a window or device | P0 |
+| | `tureen act <action> <target>` | click, type, press, scroll, select by ref/selector | P0 |
+| | `tureen eval <expr>` | Evaluate JS in a window (dev only, `interact` role) | P1 |
+| | `tureen call <operation> <json>` | Invoke a registry operation directly | P1 |
+| Testing | `tureen test` | Run tests with evidence | P1 |
+| | `tureen record` / `tureen replay` | Session recording | P2 |
+| | `tureen checkpoint save\|restore\|list` | App state checkpoints | P2 |
+| Agents | `tureen mcp serve --stdio` | MCP server | P0 |
+| | `tureen mcp serve --http 127.0.0.1:0` | Streamable HTTP on loopback with token | P1 |
+| | `tureen schema cli\|ops\|config` | JSON Schemas | P0 |
+| Security | `tureen audit` | View security audit log | P1 |
+| | `tureen permissions explain <op>` | Why an operation would be allowed or denied | P0 |
+| Release | `tureen sign` / `tureen notarize` | Signing (often on a worker) | P1 |
+| | `tureen sbom` | Generate SBOM | P1 |
+
+### Exit codes
+
+| Code | Meaning |
+|---:|---|
+| 0 | Success |
+| 1 | Generic failure (see error code) |
+| 2 | Usage error (invalid flags or arguments) |
+| 3 | Configuration error (`tureen.json`, lockfile) |
+| 4 | Environment error (missing system dependency, unsupported OS) |
+| 5 | Network or download failure |
+| 6 | Verification failure (signature, hash) |
+| 7 | Permission denied (role or capability) |
+| 8 | Confirmation required in non-interactive mode |
+| 9 | Device, worker or required artifact unavailable (for example a runtime missing from the store with `--offline`) |
+| 10 | Test failures |
+| 130 | Interrupted (SIGINT) |
+
+### NDJSON event example
+
+```json
+{"type":"session","ts":"2026-12-08T10:00:00.000Z","session":"s_8k2","project":"my-app"}
+{"type":"device-connected","ts":"…","device":"pixel-8","platform":"android"}
+{"type":"update","ts":"…","level":1,"reason":"css","files":["src/app.css"],"devices":{"local":{"ms":84},"pixel-8":{"ms":412}}}
+{"type":"console","ts":"…","device":"pixel-8","level":"error","message":"…","source":"src/main.ts:12:5"}
+{"type":"result","ts":"…","ok":true}
+```
+
+### Daemon
+
+- Started on demand by the first command that needs shared state (dev
+  sessions, device connections, workers) and stopped after 10 minutes idle.
+- Listens only on a user-only Unix socket or named pipe.
+- `tureen daemon status|stop` for control; commands work without the daemon
+  where they do not need shared state.
+
+### Implementation status (Phase 4)
+
+The `tureen` CLI is a C++17 executable
+([ADR 0005](../decisions/0005-cli-language.md)) built with the runtime
+([results](../../runtime/RESULTS.md#phase-4)). Implemented commands:
+`create` (templates `vanilla` and `vite`), `dev`, `info`, `doctor`, `logs`,
+`updates`, `reload`, `snapshot`, `act`, `screenshot`, `eval`, `call`,
+`session list|stop|info` (alias `daemon status|stop`), `mcp serve --stdio`,
+`permissions list|explain` and `version`.
+
+- Every command accepts `--json`; errors use the format above and the exit
+  codes in the table. `tureen dev --json` writes NDJSON events ending in a
+  `result` line.
+- **Daemon**: each `tureen dev` process is the daemon of one session. Its
+  Unix socket and a description file live in `$XDG_RUNTIME_DIR/tureen`
+  (or `$TMPDIR/tureen-<uid>`), which must be owned by the user with mode
+  0700. The dev runtime connects to the socket and authenticates with a
+  random per-session token. `--detach` runs the session in the background.
+  A shared daemon that starts on demand and stops when idle is
+  **not implemented**.
+- **Not implemented yet**: global flags `--device`, `--yes`, `--offline`
+  (it exists per command, see Phase 5 below), `--agent` and `--color`;
+  `tureen schema`; generating commands from the operation registry;
+  `npm create tureen` and the npm distribution.
+- **Platforms**: Linux **VERIFIED**. macOS **UNVERIFIED** (not built).
+  Windows: the CLI builds and `create`, `info` and `permissions`
+  run under Wine; the dev loop returns `E_UNSUPPORTED` (**not
+  implemented**).
+
+### Implementation status (Phase 5)
+
+Phase 5 adds the store and packaging commands
+([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#implementation-status-phase-5),
+[results](../../runtime/RESULTS.md#phase-5)):
+
+| Command | What it does |
+|---|---|
+| `tureen runtime list\|fetch\|verify` | Runtimes in the store; download and verify one (`--version`, `--target`, `--profile`, `--flavor release\|dev\|all`, `--origin`, `--offline`, `--no-lock`) |
+| `tureen cache status\|gc\|verify\|import\|budget` (alias `tureen store`) | Store size and contents, GC (`--keep-latest`, `--max-size`, `--dry-run`), re-hash, air-gapped import from a directory, size budget |
+| `tureen build` | Frontend build, asset pack, runtime from the store, one archive per OS (`--target`, `--out`, `--sign-command`, `--offline`, `--skip-frontend`) |
+| `tureen clean` | Removes the project's `.tureen/` directory |
+
+- `tureen dev` and `tureen doctor` find `tureen-dev-runtime` in this order:
+  `TUREEN_DEV_RUNTIME`, next to the CLI, the store (the version locked in
+  `tureen.lock`, else the newest), `PATH`.
+- `tureen run` is **not implemented**: run the extracted archive instead.
+- For additional `--format` values, host tools and platform restrictions,
+  see [Building additional desktop formats](../core/RUNTIME_DISTRIBUTION.md#building-additional-desktop-formats).
+- The store and `tureen build` are POSIX code. The Windows CLI returns
+  `E_UNSUPPORTED` for them (**not implemented**).
+
+## Distribution of the CLI
+
+| Channel | Package | Pri |
+|---|---|---|
+| npm | `tureen` with per-platform optional dependencies carrying the binary (pattern used by esbuild and others) | P0 |
+| npm | `create-tureen` | P0 |
+| Shell installer | `curl -fsSL https://tureen.dev/install.sh` with signature check | P1 |
+| Homebrew | formula `tureen` | P1 |
+| Scoop / winget | `tureen` | P1 |
+| Cargo / others | not planned unless the CLI language makes it natural | P3 |
+
+The CLI never requires global installation; `npx tureen` works with the
+project-pinned version.
+
+Implementation status: the shell installer, an npm wrapper that downloads
+the verified binary, Homebrew, Scoop and winget recipes, plus `.deb`,
+`.rpm`, AUR and Nix recipes, are in [packaging/](../../packaging/render.py).
+Which of them are tested is recorded in
+[installing](../../docs/guides/installing.md#status). The npm
+optional-dependency packages and `create-tureen` are **not implemented**.
+
+## Documentation
+
+- Generated API reference from the registry, with examples tested in CI.
+- Guides: first app, devices, testing with agents, security, migration.
+- Error index at `/errors/<code>`.
+- `llms.txt` and per-page Markdown for agent consumption.
