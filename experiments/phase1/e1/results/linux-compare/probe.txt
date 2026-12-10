@@ -1,0 +1,24 @@
+date: 2026-12-09T14:10:02Z
+Linux builder 6.18-builder #1 SMP PREEMPT_DYNAMIC 2026-10-30 00:00:00 UTC x86_64 GNU/Linux
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+VERSION_ID="13"
+cpus: 4
+               total        used        free      shared  buff/cache   available
+Mem:            7964         575        6000           2        1653        7388
+tmpfs           1.6G  2.4M  1.6G   1% /run
+/dev/root        16G  5.8G  9.1G  39% /
+/dev/root        16G  5.8G  9.1G  39% /
+sudo: yes
+libwebkit2gtk-4.1-dev:
+  Installed: 2.54.3-1~deb13u1
+  Candidate: 2.54.3-1~deb13u1
+apt: unavailable
+cc: /usr/bin/cc
+gcc: /usr/bin/gcc
+clang: missing
+python3: /usr/bin/python3
+curl: /usr/bin/curl
+xz: /usr/bin/xz
+zstd: missing
+xvfb-run: /usr/bin/xvfb-run
+pkg-config: /usr/bin/pkg-config

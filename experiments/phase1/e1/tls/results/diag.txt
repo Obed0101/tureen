@@ -1,0 +1,62 @@
+zig: 0.17.1
+
+== thread-local globals in the LLVM IR (ReleaseSafe)
+@debug.panic_stage = internal thread_local unnamed_addr global i64 0, align 8, !dbg !4
+@Io.Threaded.Thread.current = internal thread_local unnamed_addr global ptr null, align 8, !dbg !15
+@Thread.LinuxThreadImpl.tls_thread_id.0 = internal thread_local unnamed_addr global i32 undef, align 4, !dbg !5846
+@Thread.LinuxThreadImpl.tls_thread_id.1 = internal thread_local unnamed_addr global i1 false, align 4, !dbg !5847
+@Thread.maybeAttachSignalStack.global.signal_stack = internal thread_local unnamed_addr global [262144 x i8] undef, align 1, !dbg !5708
+
+== threadlocal declarations in lib/std
+std/Io/Kqueue.zig:52:    threadlocal var self: *Thread = undefined;
+std/Io/Uring.zig:108:    threadlocal var self: ?*Thread = null;
+std/Io/Threaded.zig:897:    threadlocal var current: ?*Thread = null;
+std/Io/Threaded.zig:18824:threadlocal var park_sem: std.c.sem_id = -1;
+std/Io/Dispatch.zig:76:    threadlocal var self: Thread = .{
+std/heap/SafeAllocator.zig:70:threadlocal var thread_index: usize = 0;
+std/heap/SmpAllocator.zig:48:threadlocal var thread_index: u32 = 0;
+std/Thread.zig:813:    threadlocal var tls_thread_id: Id = 0;
+std/Thread.zig:1124:    threadlocal var tls_thread_id: ?Id = null;
+std/Thread.zig:1736:threadlocal var x: i32 = 1234;
+std/Thread.zig:1754:        threadlocal var signal_stack: [size]u8 = undefined;
+std/debug.zig:494:threadlocal var panic_stage: usize = 0;
+
+== std.debug panic namespaces
+std/debug.zig:97:pub const simple_panic = @import("debug/simple_panic.zig");
+std/debug.zig:98:pub const no_panic = @import("debug/no_panic.zig");
+std/debug.zig:103:pub fn FullPanic(comptime panicFn: fn ([]const u8, ?usize) noreturn) type {
+std/debug.zig:460:pub fn panic(comptime format: []const u8, args: anytype) noreturn {
+std/debug.zig:467:pub fn panicExtra(
+std/debug.zig:511:pub fn defaultPanic(msg: []const u8, first_trace_addr: ?usize) noreturn {
+
+== std.Options fields about signals and stack traces
+    enable_segfault_handler: bool = debug.default_enable_segfault_handler,
+
+    /// If set, `std.start` and `std.Thread` will configure an per-thread alternative signal stack
+    /// of this size. Importantly, if `enable_segfault_handler` is set, the segfault handler will
+    /// use this alternative stack, meaning it can still print stack traces even if a segmentation
+    /// fault is caused by a stack overflow.
+    ///
+    /// On POSIX targets, the signal stack is configured using 'sigaltstack(2)'.
+    ///
+    /// On Windows, this value is currently ignored.
+    signal_stack_size: ?u64 = 1 << 18, // 1<<17 observed to be sufficient for stack tracing with self-hosted x86_64 backend
+1742-
+1743-/// Configures the per-thread alternative signal stack requested by `std.options.signal_stack_size`.
+1744:pub fn maybeAttachSignalStack() void {
+1745-    const size = std.options.signal_stack_size orelse return;
+1746-    switch (builtin.target.os.tag) {
+1747-        // TODO: Windows vectored exception handlers always run on the main stack, but we could use
+1748-        // some target-specific inline assembly to swap the stack pointer.
+1749-        .windows => return,
+1750-        .wasi => return,
+1751-        else => {},
+1752-    }
+1753-    const global = struct {
+1754-        threadlocal var signal_stack: [size]u8 = undefined;
+1755-    };
+1756-    std.posix.sigaltstack(&.{
+1540:pub const default_enable_segfault_handler = runtime_safety and have_segfault_handling_support;
+1541-
+1542-pub fn maybeEnableSegfaultHandler() void {
+1543-    if (enable_segfault_handler) {

@@ -1,0 +1,74 @@
+{
+  "A_c": {
+    "bytes": 14688,
+    "xz": 3892,
+    "zstd19": 4127,
+    "clean_build_s": 0.65,
+    "tls_memsz": null
+  },
+  "A2_cpp": {
+    "bytes": 18832,
+    "xz": 4584,
+    "zstd19": 4862,
+    "clean_build_s": 0.97,
+    "tls_memsz": null
+  },
+  "G_go": {
+    "bytes": 1561600,
+    "xz": 583976,
+    "zstd19": 630211,
+    "clean_build_s": 4.05,
+    "tls_memsz": "0x000008"
+  },
+  "C_zig_safe": {
+    "bytes": 260944,
+    "xz": 78068,
+    "zstd19": 83711,
+    "clean_build_s": 5.58,
+    "tls_memsz": "0x040015"
+  },
+  "C_zig_small": {
+    "bytes": 10968,
+    "xz": 3712,
+    "zstd19": 3966,
+    "clean_build_s": null,
+    "tls_memsz": null
+  },
+  "C_zig_tuned": {
+    "bytes": 11528,
+    "xz": 3940,
+    "zstd19": 4225,
+    "clean_build_s": 2.98,
+    "tls_memsz": null
+  },
+  "R_rust": {
+    "bytes": 685008,
+    "xz": 250580,
+    "zstd19": 269109,
+    "clean_build_s": 49.86,
+    "tls_memsz": "0x0000a8",
+    "fetch_s": 0.88,
+    "target_dir_bytes": 490515352,
+    "crate_count": 279,
+    "versions": {
+      "wry": "0.53.5",
+      "tao": "0.34.8"
+    }
+  },
+  "loc": {
+    "A_c": 49,
+    "A2_cpp": 60,
+    "G_go": 88,
+    "C_zig": 99,
+    "R_rust": 79
+  },
+  "linked_libs": {
+    "A_c": "155",
+    "A2_cpp": "155",
+    "G_go": "155",
+    "C_zig_safe": "155",
+    "C_zig_small": "155",
+    "C_zig_tuned": "155",
+    "R_rust": "155"
+  }
+}

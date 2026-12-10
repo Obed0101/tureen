@@ -1,0 +1,3 @@
+core          bytes       xz tls
+default      189736    62076 0x040018
+tuned          8704     3928 none

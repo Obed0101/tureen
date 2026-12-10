@@ -1,0 +1,44 @@
+{
+  "A_c": {
+    "bytes": 14688,
+    "xz": 3784,
+    "zstd19": 4005,
+    "clean_build_s": 0.49
+  },
+  "C_zig_safe": {
+    "bytes": 260576,
+    "xz": 77748,
+    "zstd19": 83667,
+    "clean_build_s": 5.68
+  },
+  "C_zig_small": {
+    "bytes": 10600,
+    "xz": 3604,
+    "zstd19": 3853,
+    "clean_build_s": null
+  },
+  "R_rust": {
+    "bytes": 684576,
+    "xz": 249732,
+    "zstd19": 268955,
+    "clean_build_s": 48.06,
+    "fetch_s": 1.98,
+    "target_dir_bytes": 490514920,
+    "crate_count": 279,
+    "versions": {
+      "wry": "0.53.5",
+      "tao": "0.34.8"
+    }
+  },
+  "loc": {
+    "A_c": 49,
+    "C_zig": 99,
+    "R_rust": 65
+  },
+  "linked_libs": {
+    "A_c": "155",
+    "C_zig_safe": "155",
+    "C_zig_small": "155",
+    "R_rust": "155"
+  }
+}

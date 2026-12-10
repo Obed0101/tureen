@@ -1,0 +1,6 @@
+variant               bytes       xz tls
+default              260944    78068 0x040015
+simple_panic         247320    72760 0x04000d
+full_abort       build failed: main.zig:120:69: error: root source file struct 'posix' has no member named 'abort'
+no_trace             260944    78068 0x040015
+simple_no_trace      247320    72760 0x04000d
