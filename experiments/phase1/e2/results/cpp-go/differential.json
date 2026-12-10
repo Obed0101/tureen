@@ -1,0 +1,13 @@
+{
+  "inputs": 1201,
+  "zig_vs_rust_mismatches": 0,
+  "zig_examples": [],
+  "cpp_vs_rust_mismatches": 0,
+  "cpp_examples": [],
+  "go_vs_rust_mismatches": 0,
+  "go_examples": [],
+  "rust_crashes": 0,
+  "zig_crashes": 0,
+  "cpp_crashes": 0,
+  "go_crashes": 0
+}

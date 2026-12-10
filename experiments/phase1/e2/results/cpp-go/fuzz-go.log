@@ -1,0 +1,26 @@
+fuzz: elapsed: 0s, gathering baseline coverage: 0/12 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 12/12 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 560634 (186851/sec), new interesting: 93 (total: 105)
+fuzz: elapsed: 6s, execs: 1139883 (193065/sec), new interesting: 122 (total: 134)
+fuzz: elapsed: 9s, execs: 1719924 (193377/sec), new interesting: 137 (total: 149)
+...
+fuzz: elapsed: 19m12s, execs: 219118502 (189620/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m15s, execs: 219689163 (190257/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m18s, execs: 220266085 (192303/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m21s, execs: 220826308 (186723/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m24s, execs: 221408423 (194033/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m27s, execs: 221982817 (191485/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m30s, execs: 222550878 (189314/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m33s, execs: 223119465 (189562/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m36s, execs: 223684233 (188273/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m39s, execs: 224255591 (190299/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m42s, execs: 224823361 (189422/sec), new interesting: 230 (total: 242)
+fuzz: elapsed: 19m45s, execs: 225400702 (192405/sec), new interesting: 232 (total: 244)
+fuzz: elapsed: 19m48s, execs: 225958371 (185923/sec), new interesting: 232 (total: 244)
+fuzz: elapsed: 19m51s, execs: 226533086 (191544/sec), new interesting: 232 (total: 244)
+fuzz: elapsed: 19m54s, execs: 227056399 (174442/sec), new interesting: 232 (total: 244)
+fuzz: elapsed: 19m57s, execs: 227597805 (180439/sec), new interesting: 232 (total: 244)
+fuzz: elapsed: 20m0s, execs: 228168536 (190272/sec), new interesting: 232 (total: 244)
+fuzz: elapsed: 20m0s, execs: 228168536 (0/sec), new interesting: 232 (total: 244)
+PASS
+ok  	tureen.invalid/e2	1200.112s

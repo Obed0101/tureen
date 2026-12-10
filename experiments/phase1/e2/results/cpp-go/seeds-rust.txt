@@ -1,0 +1,12 @@
+{"id":1,"ok":true,"value":"0.1.0"}
+{"id":2,"ok":true,"value":"/app/data/x.txt"}
+{"id":3,"ok":true,"value":"a/c"}
+{"id":4,"ok":true,"value":"/app/data/todo.txt"}
+{"id":5,"ok":false,"error":{"code":"permission_denied"}}
+{"id":6,"ok":true,"value":{"event":"user:login","payload":{"name":"Zoë 😀","tags":["a","b"],"n":-1.5e3,"ok":true,"x":null}}}
+{"id":7,"ok":true,"value":13}
+{"id":8,"ok":false,"error":{"code":"unknown_op"}}
+{"id":9007199254740991,"ok":false,"error":{"code":"invalid_args"}}
+{"id":null,"ok":false,"error":{"code":"invalid_request"}}
+{"id":null,"ok":false,"error":{"code":"parse_error"}}
+{"id":10,"ok":true,"value":{"event":"a","payload":[[[]],{},"\u0001\u001f/"]}}

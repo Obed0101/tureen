@@ -1,0 +1,19 @@
+INFO: Loaded 1 modules   (791 inline 8-bit counters): 791 [0x55d2cf2a5d28, 0x55d2cf2a603f), 
+INFO: Loaded 1 PC tables (791 PCs): 791 [0x55d2cf2a6040,0x55d2cf2a91b0), 
+#429653: cov: 283 ft: 477 corp: 12 exec/s: 214826 oom/timeout/crash: 0/0/0 time: 2s job: 1 dft_time: 0
+...
+#290481318: cov: 627 ft: 2788 corp: 1235 exec/s: 68077 oom/timeout/crash: 0/0/0 time: 926s job: 83 dft_time: 0
+#294609288: cov: 627 ft: 2788 corp: 1235 exec/s: 48564 oom/timeout/crash: 0/0/0 time: 947s job: 84 dft_time: 0
+#299170434: cov: 627 ft: 2790 corp: 1237 exec/s: 53036 oom/timeout/crash: 0/0/0 time: 970s job: 85 dft_time: 0
+#301391622: cov: 627 ft: 2790 corp: 1237 exec/s: 25530 oom/timeout/crash: 0/0/0 time: 992s job: 86 dft_time: 0
+#307780327: cov: 627 ft: 2790 corp: 1237 exec/s: 72598 oom/timeout/crash: 0/0/0 time: 1014s job: 87 dft_time: 0
+#311414068: cov: 627 ft: 2792 corp: 1239 exec/s: 40828 oom/timeout/crash: 0/0/0 time: 1036s job: 88 dft_time: 0
+#315737196: cov: 630 ft: 2795 corp: 1241 exec/s: 48034 oom/timeout/crash: 0/0/0 time: 1060s job: 89 dft_time: 0
+#318384722: cov: 630 ft: 2795 corp: 1241 exec/s: 29093 oom/timeout/crash: 0/0/0 time: 1083s job: 90 dft_time: 0
+#321265903: cov: 630 ft: 2795 corp: 1241 exec/s: 31317 oom/timeout/crash: 0/0/0 time: 1106s job: 91 dft_time: 0
+#328573273: cov: 630 ft: 2796 corp: 1242 exec/s: 78573 oom/timeout/crash: 0/0/0 time: 1129s job: 92 dft_time: 0
+#332406924: cov: 630 ft: 2796 corp: 1242 exec/s: 40783 oom/timeout/crash: 0/0/0 time: 1155s job: 93 dft_time: 0
+#338256681: cov: 630 ft: 2796 corp: 1242 exec/s: 61576 oom/timeout/crash: 0/0/0 time: 1179s job: 94 dft_time: 0
+#343500883: cov: 630 ft: 2798 corp: 1244 exec/s: 54627 oom/timeout/crash: 0/0/0 time: 1202s job: 95 dft_time: 0
+INFO: fuzzed for 1202 seconds, wrapping up soon
+INFO: exiting: 0 time: 1203s
