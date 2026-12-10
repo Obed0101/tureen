@@ -55,9 +55,10 @@ Alternatives under consideration:
 - Deliverables: SVG mark, wordmark, app icon templates per platform,
   favicon, social card. Files go in `assets/brand/` under CC BY 4.0 for the
   artwork, with trademark rights reserved.
-- Draft files in [`assets/brand/`](../assets/brand/README.md): the mark in
-  color, dark and one-color variants, the wordmark and the social preview
-  source. App icon templates and an outlined wordmark are not done.
+- Files in [`assets/brand/`](../assets/brand/README.md): the mark, the
+  favicon, Windows, macOS and Linux icons and the social preview, all
+  built from one master image by `scripts/brand/build_icons.py`. A
+  one-color variant and a vector source are not done.
 
 ## Palette (proposal)
 

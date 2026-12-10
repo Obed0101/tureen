@@ -106,6 +106,10 @@ once releases begin.
 
 ### Changed
 
+- New logo. The mark, favicon, app icons for Windows, macOS and Linux and
+  the social preview are built from one master image by
+  `scripts/brand/build_icons.py`; the README and the documentation site
+  use them.
 - `tureen permissions` exits with 3, not 2, for configuration errors, as
   the [exit codes](specs/product/DEVELOPER_EXPERIENCE.md#exit-codes) require.
 - Exit code 9 also covers a required artifact that is unavailable, such as
