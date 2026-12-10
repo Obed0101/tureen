@@ -181,12 +181,29 @@ void add_policy_handlers(tureen_window *w) {
   w->wv->add_NavigationCompleted(
       make_cb<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2 *,
               ICoreWebView2NavigationCompletedEventArgs *>(
-          [](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *a) -> HRESULT {
+          [](ICoreWebView2 *wv, ICoreWebView2NavigationCompletedEventArgs *a) -> HRESULT {
             BOOL ok = TRUE;
             COREWEBVIEW2_WEB_ERROR_STATUS st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
             a->get_IsSuccess(&ok);
             a->get_WebErrorStatus(&st);
             TRACE("navdone ok=%d st=%d\n", (int)ok, (int)st);
+            if (std::getenv("TUREEN_WV2_TRACE") && wv) {
+              wv->AddRef();
+              tureen_pal_timer_start(
+                  3000,
+                  [](void *p) {
+                    auto *v = static_cast<ICoreWebView2 *>(p);
+                    v->ExecuteScript(
+                        L"JSON.stringify({t:typeof window.__tureen,cw:!!(window.chrome&&chrome.webview),errs:window.__errs})",
+                        make_cb<ICoreWebView2ExecuteScriptCompletedHandler, HRESULT, LPCWSTR>(
+                            [](HRESULT hr, LPCWSTR r) -> HRESULT {
+                              TRACE("probe hr=%08lx %s\n", static_cast<unsigned long>(hr), r ? narrow(r).c_str() : "-");
+                              return S_OK;
+                            }));
+                    v->Release();
+                  },
+                  wv);
+            }
             // Cancelled navigations are the navigation policy at work.
             if (!ok && st != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
               std::fprintf(stderr, "tureen: WebView2 navigation failed (web error status %d)\n", static_cast<int>(st));
@@ -312,6 +329,12 @@ void create_controller(tureen_window *w) {
             s->put_IsStatusBarEnabled(FALSE);
             s->put_IsWebMessageEnabled(TRUE);
             s->Release();
+            if (std::getenv("TUREEN_WV2_TRACE"))
+              w->wv->AddScriptToExecuteOnDocumentCreated(
+                  L"window.__errs=[];addEventListener('error',e=>__errs.push(String(e.message)+' @'+e.filename+':'+e.lineno));"
+                  L"addEventListener('unhandledrejection',e=>__errs.push('rej '+String(e.reason&&e.reason.stack||e.reason)));",
+                  nullptr);
+            TRACE("init_js %zu bytes\n", w->init_js.size());
             if (!w->init_js.empty()) w->wv->AddScriptToExecuteOnDocumentCreated(widen(w->init_js).c_str(), nullptr);
             add_policy_handlers(w);
             add_channel_handlers(w);
