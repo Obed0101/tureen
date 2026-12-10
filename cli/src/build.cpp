@@ -1,0 +1,627 @@
+// `tureen build`: frontend build, asset pack, verified runtime from the
+// store, a selected desktop package format, optional signing hook
+// (specs/core/RUNTIME_DISTRIBUTION.md#build-pipeline-for-conventional-apps).
+// No native code is compiled. The built-in archives use sorted entries,
+// fixed timestamps and permissions, and fixed compression levels.
+#include "build.h"
+
+#include <spawn.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <zlib.h>
+#include <zstd.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+
+#include "manifest.h"
+#include "pack.h"
+#include "read_beneath.h"
+#include "store.h"
+#include "worker.h"
+
+extern char **environ;
+extern "C" const unsigned char tureen_package_sh[];
+extern "C" const size_t tureen_package_sh_len;
+
+namespace tureen::cli {
+
+using json::Value;
+namespace fs = std::filesystem;
+
+namespace {
+
+int64_t mono_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+struct TempDir {
+  std::string path;
+  ~TempDir() {
+    std::error_code ignored;
+    fs::remove_all(path, ignored);
+  }
+};
+
+// Runs `sh -c cmd [arg]` in `cwd` with stdout sent to stderr, so --json
+// output stays clean. Returns the exit status, or -1.
+int run_shell(const std::string &cmd, const std::string &cwd, const std::vector<std::string> &extra,
+              const std::vector<std::string> &env_add) {
+  std::vector<std::string> argv{"/bin/sh", "-c", cmd, "tureen", cwd};
+  argv.insert(argv.end(), extra.begin(), extra.end());
+  std::vector<char *> av;
+  for (auto &s : argv) av.push_back(s.data());
+  av.push_back(nullptr);
+  std::vector<std::string> envs;
+  for (char **e = environ; *e; e++) envs.emplace_back(*e);
+  envs.insert(envs.end(), env_add.begin(), env_add.end());
+  std::vector<char *> ev;
+  for (auto &s : envs) ev.push_back(s.data());
+  ev.push_back(nullptr);
+  posix_spawn_file_actions_t fa;
+  posix_spawn_file_actions_init(&fa);
+  posix_spawn_file_actions_adddup2(&fa, 2, 1);
+  pid_t pid = 0;
+  // posix_spawn has no portable chdir action: run through `cd` instead.
+  std::string with_cd = "cd -- \"$1\" || exit 1\nshift\n" + cmd;
+  av[2] = with_cd.data();
+  int rc = posix_spawn(&pid, "/bin/sh", &fa, nullptr, av.data(), ev.data());
+  posix_spawn_file_actions_destroy(&fa);
+  if (rc != 0) return -1;
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0)
+    if (errno != EINTR) return -1;
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+std::string slug_of(const Manifest &m) {
+  std::string s;
+  for (char c : m.app.name) {
+    unsigned char u = static_cast<unsigned char>(c);
+    if (std::isalnum(u)) s.push_back(static_cast<char>(std::tolower(u)));
+    else if (!s.empty() && s.back() != '-') s.push_back('-');
+  }
+  while (!s.empty() && s.back() == '-') s.pop_back();
+  if (s.empty()) {
+    s = m.app.id.substr(m.app.id.rfind('.') + 1);
+    for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  return s.substr(0, 64);
+}
+
+bool precompressed(const std::string &path) {
+  static const char *ext[] = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".woff", ".woff2", ".mp3",
+                              ".mp4", ".webm", ".ogg", ".zip", ".gz", ".br", ".zst", ".xz", ".7z", ".pdf"};
+  std::string lower = path;
+  for (char &c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  for (const char *e : ext) {
+    size_t n = std::strlen(e);
+    if (lower.size() >= n && lower.compare(lower.size() - n, n, e) == 0) return true;
+  }
+  return false;
+}
+
+// ---- archives ----
+
+struct ArchiveEntry {
+  std::string name;  // relative, '/' separated; directories end with '/'
+  std::string data;
+  bool exec = false;
+};
+
+void octal(char *dst, size_t width, uint64_t v) {
+  std::snprintf(dst, width, "%0*llo", static_cast<int>(width - 1), static_cast<unsigned long long>(v));
+}
+
+std::optional<std::string> tar_gz(std::vector<ArchiveEntry> entries, uint64_t mtime, std::string &error) {
+  std::sort(entries.begin(), entries.end(), [](const ArchiveEntry &a, const ArchiveEntry &b) { return a.name < b.name; });
+  std::string tar;
+  for (const ArchiveEntry &e : entries) {
+    char h[512] = {};
+    std::string name = e.name, prefix;
+    if (name.size() > 99) {
+      size_t cut = name.rfind('/', name.size() - 2);
+      if (cut == std::string::npos || cut > 154 || name.size() - cut - 1 > 99) {
+        error = "path too long for tar: " + name;
+        return std::nullopt;
+      }
+      prefix = name.substr(0, cut);
+      name = name.substr(cut + 1);
+    }
+    bool dir = !e.name.empty() && e.name.back() == '/';
+    std::memcpy(h, name.data(), name.size());
+    octal(h + 100, 8, dir || e.exec ? 0755 : 0644);
+    octal(h + 108, 8, 0);
+    octal(h + 116, 8, 0);
+    octal(h + 124, 12, dir ? 0 : e.data.size());
+    octal(h + 136, 12, mtime);
+    std::memset(h + 148, ' ', 8);
+    h[156] = dir ? '5' : '0';
+    std::memcpy(h + 257, "ustar", 6);
+    std::memcpy(h + 263, "00", 2);
+    std::memcpy(h + 345, prefix.data(), prefix.size());
+    unsigned sum = 0;
+    for (unsigned char c : h) sum += c;
+    std::snprintf(h + 148, 8, "%06o", sum);
+    h[155] = ' ';
+    tar.append(h, 512);
+    if (!dir) {
+      tar += e.data;
+      tar.append((512 - e.data.size() % 512) % 512, '\0');
+    }
+  }
+  tar.append(1024, '\0');
+  z_stream z{};
+  if (deflateInit2(&z, 9, Z_DEFLATED, 15 + 16, 9, Z_DEFAULT_STRATEGY) != Z_OK) {
+    error = "zlib init failed";
+    return std::nullopt;
+  }
+  gz_header gh{};
+  gh.os = 3;  // Unix, fixed whatever the host
+  deflateSetHeader(&z, &gh);
+  std::string out(deflateBound(&z, tar.size()) + 64, '\0');
+  z.next_in = reinterpret_cast<Bytef *>(tar.data());
+  z.avail_in = static_cast<uInt>(tar.size());
+  z.next_out = reinterpret_cast<Bytef *>(out.data());
+  z.avail_out = static_cast<uInt>(out.size());
+  int rc = deflate(&z, Z_FINISH);
+  out.resize(z.total_out);
+  deflateEnd(&z);
+  if (rc != Z_STREAM_END) {
+    error = "gzip failed";
+    return std::nullopt;
+  }
+  return out;
+}
+
+template <class T>
+void le(std::string &out, T v) {
+  for (size_t i = 0; i < sizeof(T); i++) out.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
+}
+
+std::optional<std::string> zip(std::vector<ArchiveEntry> entries, std::string &error) {
+  std::sort(entries.begin(), entries.end(), [](const ArchiveEntry &a, const ArchiveEntry &b) { return a.name < b.name; });
+  std::string out, central;
+  const uint16_t dos_time = 0, dos_date = (0 << 9) | (1 << 5) | 1;  // 1980-01-01 00:00
+  for (const ArchiveEntry &e : entries) {
+    if (e.data.size() > 0xFFFFFFF0u || out.size() > 0xFFFFFFF0u) {
+      error = "package larger than 4 GiB (zip64 is not implemented)";
+      return std::nullopt;
+    }
+    bool dir = !e.name.empty() && e.name.back() == '/';
+    uint32_t crc = static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef *>(e.data.data()),
+                                               static_cast<uInt>(e.data.size())));
+    std::string body = e.data;
+    uint16_t method = 0;
+    if (!dir && !e.data.empty()) {
+      z_stream z{};
+      if (deflateInit2(&z, 9, Z_DEFLATED, -15, 9, Z_DEFAULT_STRATEGY) != Z_OK) {
+        error = "zlib init failed";
+        return std::nullopt;
+      }
+      std::string d(deflateBound(&z, e.data.size()) + 16, '\0');
+      z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(e.data.data()));
+      z.avail_in = static_cast<uInt>(e.data.size());
+      z.next_out = reinterpret_cast<Bytef *>(d.data());
+      z.avail_out = static_cast<uInt>(d.size());
+      int rc = deflate(&z, Z_FINISH);
+      d.resize(z.total_out);
+      deflateEnd(&z);
+      if (rc == Z_STREAM_END && d.size() < e.data.size()) {
+        body = std::move(d);
+        method = 8;
+      }
+    }
+    uint32_t offset = static_cast<uint32_t>(out.size());
+    le<uint32_t>(out, 0x04034b50);
+    le<uint16_t>(out, 20);
+    le<uint16_t>(out, 0x0800);  // UTF-8 names
+    le<uint16_t>(out, method);
+    le<uint16_t>(out, dos_time);
+    le<uint16_t>(out, dos_date);
+    le<uint32_t>(out, crc);
+    le<uint32_t>(out, static_cast<uint32_t>(body.size()));
+    le<uint32_t>(out, static_cast<uint32_t>(e.data.size()));
+    le<uint16_t>(out, static_cast<uint16_t>(e.name.size()));
+    le<uint16_t>(out, 0);
+    out += e.name;
+    out += body;
+    uint32_t mode = dir ? 040755 : (e.exec ? 0100755 : 0100644);
+    le<uint32_t>(central, 0x02014b50);
+    le<uint16_t>(central, 0x031E);  // made by Unix, spec 3.0: keeps the exec bit
+    le<uint16_t>(central, 20);
+    le<uint16_t>(central, 0x0800);
+    le<uint16_t>(central, method);
+    le<uint16_t>(central, dos_time);
+    le<uint16_t>(central, dos_date);
+    le<uint32_t>(central, crc);
+    le<uint32_t>(central, static_cast<uint32_t>(body.size()));
+    le<uint32_t>(central, static_cast<uint32_t>(e.data.size()));
+    le<uint16_t>(central, static_cast<uint16_t>(e.name.size()));
+    le<uint16_t>(central, 0);
+    le<uint16_t>(central, 0);
+    le<uint16_t>(central, 0);
+    le<uint16_t>(central, 0);
+    le<uint32_t>(central, (mode << 16) | (dir ? 0x10 : 0));
+    le<uint32_t>(central, offset);
+    central += e.name;
+  }
+  uint32_t cd_offset = static_cast<uint32_t>(out.size());
+  out += central;
+  le<uint32_t>(out, 0x06054b50);
+  le<uint16_t>(out, 0);
+  le<uint16_t>(out, 0);
+  le<uint16_t>(out, static_cast<uint16_t>(entries.size()));
+  le<uint16_t>(out, static_cast<uint16_t>(entries.size()));
+  le<uint32_t>(out, static_cast<uint32_t>(central.size()));
+  le<uint32_t>(out, cd_offset);
+  le<uint16_t>(out, 0);
+  return out;
+}
+
+std::string xml_escape(const std::string &s) {
+  std::string o;
+  for (char c : s) {
+    switch (c) {
+      case '&': o += "&amp;"; break;
+      case '<': o += "&lt;"; break;
+      case '>': o += "&gt;"; break;
+      case '"': o += "&quot;"; break;
+      default: o.push_back(c);
+    }
+  }
+  return o;
+}
+
+std::string info_plist(const Manifest &m, const std::string &exe) {
+  std::string v = xml_escape(m.app.version);
+  return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+         "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+         "<plist version=\"1.0\">\n<dict>\n"
+         "  <key>CFBundleExecutable</key><string>" + xml_escape(exe) + "</string>\n"
+         "  <key>CFBundleIdentifier</key><string>" + xml_escape(m.app.id) + "</string>\n"
+         "  <key>CFBundleName</key><string>" + xml_escape(m.app.name) + "</string>\n"
+         "  <key>CFBundlePackageType</key><string>APPL</string>\n"
+         "  <key>CFBundleShortVersionString</key><string>" + v + "</string>\n"
+         "  <key>CFBundleVersion</key><string>" + v + "</string>\n"
+         "  <key>LSMinimumSystemVersion</key><string>11.0</string>\n"
+         "  <key>NSHighResolutionCapable</key><true/>\n"
+         "</dict>\n</plist>\n";
+}
+
+// Collects regular files under `dir`, skipping hidden entries and, when the
+// dist is the project root, the project's own files.
+bool collect(const std::string &dir, const std::string &project, const std::string &out_dir,
+             std::vector<std::pair<std::string, std::string>> &files, std::string &error) {
+  std::error_code ec;
+  bool is_root = fs::equivalent(dir, project, ec);
+  for (auto it = fs::recursive_directory_iterator(dir, ec); !ec && it != fs::recursive_directory_iterator();
+       it.increment(ec)) {
+    std::error_code e2;  // per-entry checks must not end the walk
+    std::string rel = it->path().lexically_relative(dir).generic_string();
+    std::string first = rel.substr(0, rel.find('/'));
+    std::string name = it->path().filename().string();
+    bool skip = name.rfind('.', 0) == 0 || fs::equivalent(it->path(), out_dir, e2) ||
+                (is_root && (first == "node_modules" || first == "tureen.json" || first == "tureen.lock"));
+    if (skip) {
+      if (it->is_directory(e2)) it.disable_recursion_pending();
+      continue;
+    }
+    if (it->is_symlink(e2)) {
+      error = "symbolic links are not packed: " + rel;
+      return false;
+    }
+    if (!it->is_regular_file(e2)) continue;
+    if (!pack::valid_entry_path(rel)) {
+      error = "file name not allowed in an asset pack: " + rel;
+      return false;
+    }
+    files.emplace_back(rel, it->path().string());
+  }
+  if (ec) {
+    error = "cannot read " + dir + ": " + ec.message();
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *supplied) {
+  bool json_out = false;
+  for (const auto &x : argv) json_out = json_out || x == "--json";
+  std::string perr;
+  auto a = parse_args(argv, {"--json", "--help", "--offline", "--skip-frontend", "--sign"},
+                      {"--project", "--target", "--format", "--out", "--origin", "--sign-command", "--profile", "--worker"}, perr);
+  if (!a) return report({"E_USAGE", perr, "", kUsage}, json_out);
+  if (a->has("--help")) {
+    std::printf(
+        "Usage: tureen build [options] [--json]\n\n"
+        "Runs frontend.buildCommand, packs frontend.dist (or frontend.root) and packages the app with a\n"
+        "verified prebuilt runtime from the store. Nothing is compiled.\n\n"
+        "  --target <t>          linux-x64 (tar.gz), windows-x64 (zip), macos-arm64 (zipped .app);\n"
+        "                        default: %s\n"
+        "  --format <f>          Linux: tar.gz (default), deb, rpm, appimage; Windows: zip (default), nsis, msi (x64); macOS: app\n"
+        "  --out <dir>           default: <project>/release\n"
+        "  --profile <p>         runtime profile (default: the locked one, else minimal)\n"
+        "  --skip-frontend       do not run frontend.buildCommand\n"
+        "  --worker <wrk_id>     package on a paired worker (--sign requests worker-side signing)\n"
+        "  --sign-command <cmd>  run `sh -c '<cmd> \"$1\"'` on the staged executable (or .app) before\n"
+        "                        archiving; $TUREEN_SIGN_TARGET holds the target\n"
+        "  --offline             use the store only\n"
+        "  --origin <o>          where to download a missing runtime\n",
+        store::host_target().c_str());
+    return kOk;
+  }
+  int64_t t0 = mono_ms();
+  Error err;
+  auto dir = project_from(*a, err);
+  if (!dir) return report(err, json_out);
+  auto text = read_file(join_path(*dir, "tureen.json"), 1u << 20);
+  std::string merr;
+  auto m = text ? parse_manifest(*text, merr) : std::nullopt;
+  if (!m)
+    return report({"E_CONFIG", "tureen.json: " + (text ? merr : "cannot read"), "run `tureen doctor`", kConfig},
+                  json_out);
+  if (m->app.version.find_first_of("/\\") != std::string::npos ||
+      m->app.version.find('\0') != std::string::npos)
+    return report({"E_CONFIG", "app.version cannot be used in the package filename", "", kConfig}, json_out);
+  std::string target = a->get("--target").value_or(store::host_target());
+  if (!store::valid_target(target) && !(a->has("--worker") && target == "ios-arm64"))
+    return report({"E_USAGE", "unknown target " + target, "", kUsage}, json_out);
+  std::string os = target.substr(0, target.find('-'));
+  std::string format = os == "linux" ? "tar.gz" : os == "ios" ? "ipa" : os == "windows" ? "zip" : "app";
+  bool native = false;
+  if (auto f = a->get("--format"); f && *f != format) {
+    native = (os == "linux" && (*f == "deb" || *f == "rpm" || *f == "appimage")) ||
+             (os == "windows" && *f == "nsis") || (target == "windows-x64" && *f == "msi");
+    if (!native)
+      return report({"E_UNSUPPORTED", "format " + *f + " is not implemented for " + target,
+                     "see tureen build --help", kEnvironment}, json_out);
+    format = *f;
+  }
+  const std::string &version = m->app.version;
+  if (version.empty() || version[0] < '0' || version[0] > '9' ||
+      version.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.+-") != std::string::npos)
+    return report({"E_CONFIG", "app.version must start with a digit and use only letters, digits, dot, plus or hyphen",
+                   "", kConfig}, json_out);
+
+  if ((a->has("--worker") && (a->has("--sign-command") || a->has("--origin"))) ||
+      (a->has("--sign") && !a->has("--worker")))
+    return report({"E_USAGE", "worker builds use worker-local runtimes and signing policy", "", kUsage}, json_out);
+
+  // 1. Frontend build.
+  int64_t fe_ms = 0;
+  if (!m->frontend.build_command.empty() && !a->has("--skip-frontend")) {
+    int64_t f0 = mono_ms();
+    if (!json_out) std::fprintf(stderr, "running %s\n", m->frontend.build_command.c_str());
+    int rc = run_shell(m->frontend.build_command, *dir, {}, {});
+    fe_ms = mono_ms() - f0;
+    if (rc != 0)
+      return report({"E_FRONTEND_BUILD", "frontend.buildCommand failed (exit " + std::to_string(rc) + ")",
+                     "run it by hand to see the error", kFailure},
+                    json_out);
+  }
+  int64_t p0 = mono_ms();
+  std::string dist_rel = m->frontend.dist.empty() ? m->frontend.root : m->frontend.dist;
+  std::string dist = dist_rel == "." ? *dir : join_path(*dir, dist_rel);
+  if (!supplied && (!is_dir(dist) || real_path(dist) != std::optional<std::string>(dist)))
+    return report({"E_NO_DIST", "frontend output " + dist_rel + " does not exist",
+                   "run the frontend build or set frontend.dist in tureen.json", kConfig},
+                  json_out);
+  std::string out_dir = a->get("--out").value_or(join_path(*dir, "release"));
+
+  // 2. Asset pack.
+  std::vector<std::pair<std::string, std::string>> files;
+  if (supplied) files = *supplied;
+  else if (!collect(dist, *dir, out_dir, files, merr)) return report({"E_ASSETS", merr, "", kConfig}, json_out);
+  std::string first_page = m->windows.empty() ? "/index.html" : m->windows.front().url;
+  std::string page = first_page.substr(1, first_page.find_first_of("?#") == std::string::npos
+                                              ? std::string::npos
+                                              : first_page.find_first_of("?#") - 1);
+  if (std::none_of(files.begin(), files.end(), [&](const auto &f) { return f.first == page; }))
+    return report({"E_ASSETS", "the start page " + page + " is not in " + dist_rel,
+                   "check frontend.dist and windows[0].url", kConfig},
+                  json_out);
+  if (a->has("--worker")) {
+    std::string ext = format == "tar.gz" ? ".tar.gz" : format == "ipa" ? ".ipa" : ".zip";
+    return worker_build(*a, *dir, *text, files, out_dir, slug_of(*m) + "-" + m->app.version + "-" + target + ext, target);
+  }
+  std::vector<pack::Input> inputs;
+  uint64_t raw_bytes = 0;
+  ZSTD_CCtx *cctx = ZSTD_createCCtx();
+  // Worker inputs are numbered files beside the staged project, not paths from the manifest.
+  const fs::path asset_root = supplied ? fs::path(*dir).parent_path() : fs::path(*dir);
+  for (const auto &f : files) {
+    auto data = read_beneath(asset_root.string(), fs::path(f.second).lexically_relative(asset_root), pack::kMaxEntrySize);
+    if (!data) {
+      ZSTD_freeCCtx(cctx);
+      return report({"E_ASSETS", "cannot read " + f.first + " (or larger than 256 MiB)", "", kFailure}, json_out);
+    }
+    raw_bytes += data->size();
+    pack::Input in{f.first, pack::Encoding::Stored, {}, data->size(), store::blake3_raw(*data)};
+    if (!precompressed(f.first) && data->size() > 64) {
+      std::string z(ZSTD_compressBound(data->size()), '\0');
+      size_t n = ZSTD_compressCCtx(cctx, z.data(), z.size(), data->data(), data->size(), 19);
+      if (!ZSTD_isError(n) && n < data->size()) {
+        z.resize(n);
+        in.encoding = pack::Encoding::Zstd;
+        in.stored = std::move(z);
+      }
+    }
+    if (in.encoding == pack::Encoding::Stored) in.stored = std::move(*data);
+    inputs.push_back(std::move(in));
+  }
+  ZSTD_freeCCtx(cctx);
+  size_t asset_count = inputs.size();
+  std::string manifest_text = *text;
+  auto packed = pack::write(manifest_text, std::move(inputs), merr);
+  if (!packed) return report({"E_ASSETS", merr, "", kConfig}, json_out);
+
+  // 3. Runtime from the store (lockfile first).
+  auto st = store::Store::open(err);
+  if (!st) return report(err, json_out);
+  auto lock = store::read_lockfile(*dir, err);
+  if (!lock) return report(err, json_out);
+  const store::LockEntry *locked = nullptr;
+  store::ArtifactId id = store::resolve_id(*lock, "runtime", target, "release", std::nullopt, a->get("--profile"), &locked);
+  Error origin_err;
+  auto origin = store::resolve_origin(*a, origin_err);
+  Error e = origin_err;
+  Value fetch = Value::object();
+  auto art = store::ensure(*st, id, origin, a->has("--offline"), e, &fetch);
+  if (!art) return report(e, json_out);
+  if (locked && locked->manifest != art->hash)
+    return report({"E_LOCK_MISMATCH", id.label() + ": the signed manifest differs from the one in tureen.lock",
+                   "if the release was re-signed on purpose, delete the entry from tureen.lock", kVerification},
+                  json_out);
+  std::string exe_name = os == "windows" ? "tureen-runtime.exe" : "tureen-runtime";
+  const store::FileRef *rt = art->file(exe_name);
+  if (!rt)
+    return report({"E_MANIFEST", id.label() + " has no " + exe_name, "", kVerification}, json_out);
+
+  // 4. Stage and package.
+  std::string slug = slug_of(*m);
+  std::string parent = join_path(*dir, ".tureen/build");
+  std::error_code ec;
+  fs::create_directories(parent, ec);
+  std::string stage = join_path(parent, target + "-XXXXXX");
+  if (ec || !::mkdtemp(stage.data())) return report({"E_IO", "cannot create staging directory", "", kFailure}, json_out);
+  struct Cleanup {
+    const std::string &path;
+    ~Cleanup() { std::error_code ignored; fs::remove_all(path, ignored); }
+  } cleanup{stage};
+  std::string top, exe_rel, pack_rel;
+  if (os == "macos") {
+    top = m->app.name.empty() ? slug + ".app" : m->app.name + ".app";
+    for (char &c : top)
+      if (c == '/' || c == '\\' || c == ':' || static_cast<unsigned char>(c) < 0x20) c = '-';
+    exe_rel = top + "/Contents/MacOS/" + slug;
+    pack_rel = top + "/Contents/Resources/" + slug + ".tpak";
+  } else {
+    top = slug;
+    exe_rel = top + "/" + slug + (os == "windows" ? ".exe" : "");
+    pack_rel = top + "/" + slug + ".tpak";
+  }
+  fs::create_directories(fs::path(join_path(stage, exe_rel)).parent_path(), ec);
+  fs::create_directories(fs::path(join_path(stage, pack_rel)).parent_path(), ec);
+  if (!st->materialize(*rt, join_path(stage, exe_rel), e)) return report(e, json_out);
+  // Third-party notices shipped with the runtime travel with every app.
+  if (const store::FileRef *n = art->file("THIRD_PARTY_NOTICES.txt")) {
+    std::string rel = os == "macos" ? top + "/Contents/Resources/THIRD_PARTY_NOTICES.txt" : top + "/THIRD_PARTY_NOTICES.txt";
+    if (!st->materialize(*n, join_path(stage, rel), e)) return report(e, json_out);
+  }
+  if (!write_file(join_path(stage, pack_rel), *packed))
+    return report({"E_IO", "cannot write the asset pack", "", kFailure}, json_out);
+  if (os == "macos" && !write_file(join_path(stage, top + "/Contents/Info.plist"), info_plist(*m, slug)))
+    return report({"E_IO", "cannot write Info.plist", "", kFailure}, json_out);
+  bool signed_ok = false;
+  if (auto sign = a->get("--sign-command")) {
+    std::string what = join_path(stage, os == "macos" ? top : exe_rel);
+    int rc = run_shell(*sign + " \"$1\"", stage, {what}, {"TUREEN_SIGN_TARGET=" + target});
+    if (rc != 0)
+      return report({"E_SIGN_FAILED", "--sign-command failed (exit " + std::to_string(rc) + ")", "", kFailure},
+                    json_out);
+    signed_ok = true;
+  }
+  // Read the stage back (the signer may have changed files) in a fixed order.
+  std::vector<ArchiveEntry> entries;
+  for (auto it = fs::recursive_directory_iterator(stage, ec); !ec && it != fs::recursive_directory_iterator();
+       it.increment(ec)) {
+    std::error_code e2;
+    std::string rel = fs::relative(it->path(), stage, e2).generic_string();
+    if (it->is_symlink(e2))
+      return report({"E_SIGN_FAILED", "the signing step left a symbolic link: " + rel, "", kFailure}, json_out);
+    if (it->is_directory(e2)) {
+      entries.push_back({rel + "/", {}, false});
+    } else if (it->is_regular_file(e2)) {
+      if (native) continue;  // the format tool reads the signed files directly
+      auto data = read_file(it->path().string(), 1u << 30);
+      if (!data) return report({"E_IO", "cannot read " + rel, "", kFailure}, json_out);
+      struct stat sb {};
+      ::stat(it->path().c_str(), &sb);
+      entries.push_back({rel, std::move(*data), rel == exe_rel || (sb.st_mode & 0100)});
+    }
+  }
+  if (ec) return report({"E_IO", "cannot enumerate build stage", "", kFailure}, json_out);
+  uint64_t mtime = 0;
+  if (const char *sde = std::getenv("SOURCE_DATE_EPOCH"); sde && *sde) mtime = std::strtoull(sde, nullptr, 10);
+  if (ec) return report({"E_IO", "cannot read the staging directory", "", kFailure}, json_out);
+  std::optional<std::string> archive;
+  if (native) {
+    const char *tool = format == "deb" ? "dpkg-deb" : format == "rpm" ? "rpmbuild"
+                      : format == "nsis" ? "makensis" : format == "msi" ? "wixl" : "mksquashfs";
+    if (!which(tool)) return report({"E_PACKAGE_TOOL", std::string("missing ") + tool, "", kEnvironment}, json_out);
+    std::string script(reinterpret_cast<const char *>(tureen_package_sh), tureen_package_sh_len);
+    if (run_shell(script, stage, {format, slug, version, target.substr(target.find('-') + 1), m->app.id}, {}) != 0)
+      return report({"E_PACKAGE", format + " packager failed; see stderr", "", kFailure}, json_out);
+    archive = read_file(join_path(stage, "package.out"), 1u << 30);
+    merr = "cannot read package output";
+  } else {
+    archive = format == "tar.gz" ? tar_gz(std::move(entries), mtime, merr) : zip(std::move(entries), merr);
+  }
+  if (!archive) return report({"E_PACKAGE", merr, "", kFailure}, json_out);
+  fs::create_directories(out_dir, ec);
+  std::string ext = format == "app" ? ".zip" : format == "nsis" ? ".exe" :
+                    format == "appimage" ? ".AppImage" : "." + format;
+  std::string artifact = join_path(out_dir, slug + "-" + m->app.version + "-" + target + ext);
+  std::string publish_dir = join_path(out_dir, ".tureen-package-XXXXXX");
+  if (ec || !::mkdtemp(publish_dir.data()))
+    return report({"E_IO", "cannot stage output in " + out_dir, "", kFailure}, json_out);
+  Cleanup publish_cleanup{publish_dir};
+  std::string tmp = join_path(publish_dir, "artifact");
+  if (!write_file(tmp, *archive) || (format == "appimage" && ::chmod(tmp.c_str(), 0755) != 0) ||
+      ::rename(tmp.c_str(), artifact.c_str()) != 0)
+    return report({"E_IO", "cannot write " + artifact, "", kFailure}, json_out);
+  if (!store::lock_artifact(*st, *dir, *art, e, !supplied)) return report(e, json_out);
+  // The archive is the output; the staging copy (a runtime copy) goes away.
+  fs::remove_all(stage, ec);
+  int64_t pkg_ms = mono_ms() - p0;
+
+  if (json_out) {
+    Value v = Value::object();
+    v.set("artifact", Value::string(artifact));
+    v.set("format", Value::string(format));
+    v.set("target", Value::string(target));
+    v.set("bytes", Value::number(static_cast<int64_t>(archive->size())));
+    v.set("blake3", Value::string(store::blake3_hex(*archive)));
+    Value r = Value::object();
+    r.set("version", Value::string(art->id.version));
+    r.set("profile", Value::string(art->id.profile));
+    r.set("manifest", Value::string(art->hash));
+    for (const auto &f : fetch.fields()) r.set(f.first, f.second);
+    v.set("runtime", std::move(r));
+    Value as = Value::object();
+    as.set("files", Value::number(static_cast<int64_t>(asset_count)));
+    as.set("bytes", Value::number(static_cast<int64_t>(raw_bytes)));
+    as.set("packBytes", Value::number(static_cast<int64_t>(packed->size())));
+    v.set("assets", std::move(as));
+    v.set("signed", Value::boolean(signed_ok));
+    Value t = Value::object();
+    t.set("frontendMs", Value::number(fe_ms));
+    t.set("packageMs", Value::number(pkg_ms));
+    t.set("totalMs", Value::number(mono_ms() - t0));
+    v.set("timing", std::move(t));
+    print_ok(v);
+  } else {
+    std::printf("%s (%s, %zu assets, runtime %s, %lld ms without the frontend build)\n", artifact.c_str(),
+                store::format_size(archive->size()).c_str(), asset_count, art->id.version.c_str(),
+                static_cast<long long>(pkg_ms));
+  }
+  return kOk;
+}
+
+int build_main(const std::vector<std::string> &args) { return build_impl(args, nullptr); }
+int build_from_worker_files(const std::vector<std::string> &args, const WorkerFiles &assets) {
+  return build_impl(args, &assets);
+}
+
+}  // namespace tureen::cli

@@ -1,0 +1,359 @@
+#include "common.h"
+
+#include <cerrno>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+
+#if defined(_WIN32)
+#include <direct.h>
+#include <io.h>
+#include <sys/stat.h>
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <limits.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char **environ;
+#endif
+
+namespace tureen::cli {
+
+const char *version() { return "0.6.0"; }
+
+int report(const Error &e, bool json_out) {
+  if (json_out) {
+    json::Value err = json::Value::object();
+    err.set("code", json::Value::string(e.code));
+    err.set("message", json::Value::string(e.message));
+    if (!e.fix.empty()) {
+      json::Value fix = json::Value::array();
+      fix.push(json::Value::string(e.fix));
+      err.set("fix", std::move(fix));
+    }
+    json::Value v = json::Value::object();
+    v.set("ok", json::Value::boolean(false));
+    v.set("error", std::move(err));
+    std::printf("%s\n", json::write(v).c_str());
+    std::fflush(stdout);
+  } else {
+    std::fprintf(stderr, "error[%s]: %s\n", e.code.c_str(), e.message.c_str());
+    if (!e.fix.empty()) std::fprintf(stderr, "  fix:   %s\n", e.fix.c_str());
+  }
+  return e.exit;
+}
+
+void print_ok(const json::Value &v) {
+  json::Value out = json::Value::object();
+  out.set("ok", json::Value::boolean(true));
+  if (v.is_object())
+    for (const auto &f : v.fields()) if (f.first != "ok") out.set(f.first, f.second);
+  std::printf("%s\n", json::write(out).c_str());
+  std::fflush(stdout);
+}
+
+int64_t now_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+std::string iso_now() {
+  int64_t ms = now_ms();
+  std::time_t t = static_cast<std::time_t>(ms / 1000);
+  std::tm tm{};
+#if defined(_WIN32)
+  gmtime_s(&tm, &t);
+#else
+  gmtime_r(&t, &tm);
+#endif
+  char buf[96];  // large enough for any int values, which silences -Wformat-truncation
+  std::snprintf(buf, sizeof buf, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+                tm.tm_hour, tm.tm_min, tm.tm_sec, static_cast<int>(ms % 1000));
+  return buf;
+}
+
+bool Args::has(const std::string &name) const {
+  for (const auto &o : options)
+    if (o.first == name) return true;
+  return false;
+}
+
+std::optional<std::string> Args::get(const std::string &name) const {
+  for (auto it = options.rbegin(); it != options.rend(); ++it)
+    if (it->first == name) return it->second;
+  return std::nullopt;
+}
+
+std::optional<Args> parse_args(const std::vector<std::string> &argv, const std::vector<std::string> &flags,
+                               const std::vector<std::string> &valued, std::string &error) {
+  Args a;
+  auto in = [](const std::vector<std::string> &l, const std::string &s) {
+    for (const auto &x : l)
+      if (x == s) return true;
+    return false;
+  };
+  bool rest = false;
+  for (size_t i = 0; i < argv.size(); i++) {
+    const std::string &k = argv[i];
+    if (rest || k.size() < 2 || k[0] != '-' || (k.size() > 1 && k[1] != '-' && k != "-h")) {
+      a.positional.push_back(k);
+      continue;
+    }
+    if (k == "--") {
+      rest = true;
+      continue;
+    }
+    std::string name = k, value;
+    bool inline_value = false;
+    size_t eq = k.find('=');
+    if (eq != std::string::npos) {
+      name = k.substr(0, eq);
+      value = k.substr(eq + 1);
+      inline_value = true;
+    }
+    if (name == "-h") name = "--help";
+    if (in(flags, name) && !inline_value) {
+      a.options.emplace_back(name, "");
+    } else if (in(valued, name)) {
+      if (!inline_value) {
+        if (i + 1 >= argv.size()) {
+          error = name + " needs a value";
+          return std::nullopt;
+        }
+        value = argv[++i];
+      }
+      a.options.emplace_back(name, value);
+    } else {
+      error = "unknown option " + name;
+      return std::nullopt;
+    }
+  }
+  return a;
+}
+
+std::optional<std::string> read_file(const std::string &path, size_t max) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) return std::nullopt;
+  std::string s;
+  char buf[16384];
+  while (f) {
+    f.read(buf, sizeof buf);
+    size_t n = static_cast<size_t>(f.gcount());
+    if (n > max - s.size()) return std::nullopt;
+    s.append(buf, n);
+  }
+  if (!f.eof() || f.bad()) return std::nullopt;
+  return s;
+}
+
+bool write_file(const std::string &path, const std::string &data, bool exclusive) {
+#if defined(_WIN32)
+  if (exclusive && is_file(path)) return false;
+  std::ofstream f(path, std::ios::binary | std::ios::trunc);
+  if (!f) return false;
+  f << data;
+  return static_cast<bool>(f);
+#else
+  int fl = O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW | (exclusive ? O_EXCL : O_TRUNC);
+  int fd = ::open(path.c_str(), fl, 0644);
+  if (fd < 0) return false;
+  size_t off = 0;
+  while (off < data.size()) {
+    ssize_t n = ::write(fd, data.data() + off, data.size() - off);
+    if (n <= 0) {
+      ::close(fd);
+      return false;
+    }
+    off += static_cast<size_t>(n);
+  }
+  return ::close(fd) == 0;
+#endif
+}
+
+bool is_dir(const std::string &p) {
+  struct stat st {};
+  return ::stat(p.c_str(), &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR;
+}
+
+bool is_file(const std::string &p) {
+  struct stat st {};
+  return ::stat(p.c_str(), &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG;
+}
+
+std::string join_path(const std::string &a, const std::string &b) {
+  if (a.empty()) return b;
+#if defined(_WIN32)
+  if (a.back() == '/' || a.back() == '\\') return a + b;
+  return a + "\\" + b;
+#else
+  if (a.back() == '/') return a + b;
+  return a + "/" + b;
+#endif
+}
+
+std::optional<std::string> real_path(const std::string &p) {
+#if defined(_WIN32)
+  char buf[MAX_PATH * 4];
+  DWORD n = GetFullPathNameA(p.c_str(), sizeof buf, buf, nullptr);
+  if (n == 0 || n >= sizeof buf) return std::nullopt;
+  return std::string(buf, n);
+#else
+  char buf[PATH_MAX];
+  if (!::realpath(p.c_str(), buf)) return std::nullopt;
+  return std::string(buf);
+#endif
+}
+
+std::string self_exe() {
+#if defined(_WIN32)
+  char buf[MAX_PATH * 4];
+  DWORD n = GetModuleFileNameA(nullptr, buf, sizeof buf);
+  return n ? std::string(buf, n) : std::string();
+#elif defined(__APPLE__)
+  return {};  // resolved through PATH by callers
+#else
+  char buf[PATH_MAX];
+  ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
+  return n > 0 ? std::string(buf, static_cast<size_t>(n)) : std::string();
+#endif
+}
+
+std::optional<std::string> find_project(const std::string &start) {
+  auto r = real_path(start);
+  if (!r) return std::nullopt;
+  std::string dir = *r;
+  for (;;) {
+    if (is_file(join_path(dir, "tureen.json"))) return dir;
+    size_t slash = dir.find_last_of("/\\");
+    if (slash == std::string::npos || dir.size() <= 1) return std::nullopt;
+    std::string up = slash == 0 ? "/" : dir.substr(0, slash);
+    if (up == dir) return std::nullopt;
+    dir = up;
+  }
+}
+
+std::optional<std::string> project_from(const Args &a, Error &err) {
+  std::string start = a.get("--project").value_or(".");
+  auto p = find_project(start);
+  if (!p) {
+    err = {"E_NO_PROJECT", "no tureen.json in " + start + " or its parents", "run `tureen create <dir>` or pass --project",
+           kConfig};
+  }
+  return p;
+}
+
+std::optional<std::string> which(const std::string &name) {
+  const char *path = std::getenv("PATH");
+  if (!path) return std::nullopt;
+#if defined(_WIN32)
+  const char sep = ';';
+  const char *exts[] = {".exe", ".cmd", ".bat", ""};
+#else
+  const char sep = ':';
+  const char *exts[] = {""};
+#endif
+  std::string p(path);
+  size_t start = 0;
+  while (start <= p.size()) {
+    size_t end = p.find(sep, start);
+    if (end == std::string::npos) end = p.size();
+    std::string dir = p.substr(start, end - start);
+    if (!dir.empty())
+      for (const char *e : exts) {
+        std::string c = join_path(dir, name + e);
+#if defined(_WIN32)
+        if (is_file(c)) return c;
+#else
+        if (is_file(c) && ::access(c.c_str(), X_OK) == 0) return c;
+#endif
+      }
+    start = end + 1;
+  }
+  return std::nullopt;
+}
+
+int run_capture(const std::vector<std::string> &argv, std::string &out, int timeout_ms, bool merge,
+                const std::string &cwd) {
+#if defined(_WIN32)
+  (void)argv;
+  (void)out;
+  (void)timeout_ms;
+  (void)merge;
+  (void)cwd;
+  return -1;  // not needed on Windows yet: the dev loop is POSIX only
+#else
+  if (argv.empty()) return -1;
+  int pipefd[2];
+  if (::pipe(pipefd) != 0) return -1;
+  ::fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+  ::fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
+  posix_spawn_file_actions_t fa;
+  posix_spawn_file_actions_init(&fa);
+  posix_spawn_file_actions_adddup2(&fa, pipefd[1], 1);
+  if (merge)
+    posix_spawn_file_actions_adddup2(&fa, pipefd[1], 2);
+  posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+  std::vector<std::string> real = argv;
+  if (!cwd.empty()) {
+    // posix_spawn_file_actions_addchdir_np is not portable: use a shell.
+    std::string cmd = "cd \"$0\" && exec \"$@\"";
+    real = {"/bin/sh", "-c", cmd, cwd};
+    real.insert(real.end(), argv.begin(), argv.end());
+  }
+  std::vector<char *> av;
+  for (auto &s : real) av.push_back(const_cast<char *>(s.c_str()));
+  av.push_back(nullptr);
+  pid_t pid = 0;
+  int rc = real[0].find('/') == std::string::npos ? posix_spawnp(&pid, av[0], &fa, nullptr, av.data(), environ)
+                                                  : posix_spawn(&pid, av[0], &fa, nullptr, av.data(), environ);
+  posix_spawn_file_actions_destroy(&fa);
+  ::close(pipefd[1]);
+  if (rc != 0) {
+    ::close(pipefd[0]);
+    return -1;
+  }
+  int64_t deadline = now_ms() + timeout_ms;
+  char buf[8192];
+  bool timed_out = false;
+  for (;;) {
+    int64_t left = deadline - now_ms();
+    if (left <= 0) {
+      timed_out = true;
+      break;
+    }
+    pollfd p{pipefd[0], POLLIN, 0};
+    int n = ::poll(&p, 1, static_cast<int>(left));
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) {
+      timed_out = n == 0;
+      break;
+    }
+    ssize_t r = ::read(pipefd[0], buf, sizeof buf);
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) break;
+    if (out.size() + static_cast<size_t>(r) > (4u << 20)) {
+      timed_out = true;  // terminate the child instead of waiting on a full pipe
+      out.clear();
+      break;
+    }
+    out.append(buf, static_cast<size_t>(r));
+  }
+  ::close(pipefd[0]);
+  if (timed_out) ::kill(pid, SIGKILL);
+  int status = 0;
+  while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  }
+  if (timed_out) return -1;
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
+}
+
+}  // namespace tureen::cli
