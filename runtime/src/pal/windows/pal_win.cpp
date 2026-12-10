@@ -11,8 +11,8 @@
 #include <shlwapi.h>
 
 #include <atomic>
+#include <cctype>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -22,7 +22,6 @@
 
 #include "WebView2.h"
 #include "tureen/pal.h"
-#define TRACE(...) do { if (std::getenv("TUREEN_WV2_TRACE")) { std::fprintf(stderr, "TRACE " __VA_ARGS__); std::fflush(stderr);} } while (0)
 
 namespace {
 
@@ -148,9 +147,7 @@ void add_policy_handlers(tureen_window *w) {
     a->get_Uri(&uri);
     std::string u = to_app_url(narrow(uri));
     CoTaskMemFree(uri);
-    bool allow = !w->closing && g_cb.on_navigate(g_cb.ctx, w, u.c_str());
-    TRACE("navstart %s allowed=%d\n", u.c_str(), (int)allow);
-    if (!allow) a->put_Cancel(TRUE);
+    if (w->closing || !g_cb.on_navigate(g_cb.ctx, w, u.c_str())) a->put_Cancel(TRUE);
     return S_OK;
   };
   w->wv->add_NavigationStarting(
@@ -181,29 +178,11 @@ void add_policy_handlers(tureen_window *w) {
   w->wv->add_NavigationCompleted(
       make_cb<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2 *,
               ICoreWebView2NavigationCompletedEventArgs *>(
-          [](ICoreWebView2 *wv, ICoreWebView2NavigationCompletedEventArgs *a) -> HRESULT {
+          [](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *a) -> HRESULT {
             BOOL ok = TRUE;
             COREWEBVIEW2_WEB_ERROR_STATUS st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
             a->get_IsSuccess(&ok);
             a->get_WebErrorStatus(&st);
-            TRACE("navdone ok=%d st=%d\n", (int)ok, (int)st);
-            if (std::getenv("TUREEN_WV2_TRACE") && wv) {
-              wv->AddRef();
-              tureen_pal_timer_start(
-                  3000,
-                  [](void *p) {
-                    auto *v = static_cast<ICoreWebView2 *>(p);
-                    v->ExecuteScript(
-                        L"JSON.stringify({t:typeof window.__tureen,cw:!!(window.chrome&&chrome.webview),errs:window.__errs})",
-                        make_cb<ICoreWebView2ExecuteScriptCompletedHandler, HRESULT, LPCWSTR>(
-                            [](HRESULT hr, LPCWSTR r) -> HRESULT {
-                              TRACE("probe hr=%08lx %s\n", static_cast<unsigned long>(hr), r ? narrow(r).c_str() : "-");
-                              return S_OK;
-                            }));
-                    v->Release();
-                  },
-                  wv);
-            }
             // Cancelled navigations are the navigation policy at work.
             if (!ok && st != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
               std::fprintf(stderr, "tureen: WebView2 navigation failed (web error status %d)\n", static_cast<int>(st));
@@ -243,7 +222,6 @@ void add_channel_handlers(tureen_window *w) {
             if (slash != std::string::npos) origin.resize(slash);
             if (FAILED(a->TryGetWebMessageAsString(&msg)) || !msg) return S_OK;
             std::string text = narrow(msg);
-            TRACE("msg %s %.80s\n", origin.c_str(), narrow(msg).c_str());
             CoTaskMemFree(msg);
             size_t colon = text.find(':');
             if (colon == std::string::npos || colon == 0 || colon > 16) return S_OK;
@@ -269,7 +247,6 @@ void add_channel_handlers(tureen_window *w) {
             req->get_Method(&method);
             r->url = to_app_url(narrow(uri));
             r->method = method ? narrow(method) : "GET";
-            TRACE("req %s %s\n", r->method.c_str(), r->url.c_str());
             CoTaskMemFree(uri);
             CoTaskMemFree(method);
             IStream *body = nullptr;
@@ -308,7 +285,6 @@ void create_controller(tureen_window *w) {
               DestroyWindow(w->hwnd);
               return S_OK;
             }
-            TRACE("controller ok\n");
             w->ctrl = ctrl;
             ctrl->AddRef();
             ctrl->get_CoreWebView2(&w->wv);
@@ -329,18 +305,73 @@ void create_controller(tureen_window *w) {
             s->put_IsStatusBarEnabled(FALSE);
             s->put_IsWebMessageEnabled(TRUE);
             s->Release();
-            if (std::getenv("TUREEN_WV2_TRACE"))
-              w->wv->AddScriptToExecuteOnDocumentCreated(
-                  L"window.__errs=[];addEventListener('error',e=>__errs.push(String(e.message)+' @'+e.filename+':'+e.lineno));"
-                  L"addEventListener('unhandledrejection',e=>__errs.push('rej '+String(e.reason&&e.reason.stack||e.reason)));",
-                  nullptr);
-            TRACE("init_js %zu bytes\n", w->init_js.size());
             if (!w->init_js.empty()) w->wv->AddScriptToExecuteOnDocumentCreated(widen(w->init_js).c_str(), nullptr);
             add_policy_handlers(w);
             add_channel_handlers(w);
             w->wv->Navigate(widen(to_host_url(w->url)).c_str());
             return S_OK;
           }));
+}
+
+// WebView2 (checked on the hosted Windows runner, Edge WebView2 runtime of
+// December 2026) differs from WebKit for responses made in
+// WebResourceRequested:
+// - with Cross-Origin-Opener-Policy or Cross-Origin-Embedder-Policy the
+//   document loses window.chrome.webview and the scripts added with
+//   AddScriptToExecuteOnDocumentCreated, so the bridge never starts. Both
+//   headers are dropped; pages are not cross-origin isolated on Windows.
+// - the Content-Security-Policy header is not enforced. The policy is also
+//   put in a <meta> element at the start of <head>, which Chromium enforces.
+//   frame-ancestors is not valid in <meta>; navigation policy covers it.
+bool starts_with_ci(const std::string &s, const char *prefix) {
+  size_t n = std::strlen(prefix);
+  if (s.size() < n) return false;
+  for (size_t i = 0; i < n; i++)
+    if (std::tolower(static_cast<unsigned char>(s[i])) != std::tolower(static_cast<unsigned char>(prefix[i])))
+      return false;
+  return true;
+}
+
+bool skip_header(const std::string &line) {
+  return starts_with_ci(line, "Cross-Origin-Opener-Policy:") || starts_with_ci(line, "Cross-Origin-Embedder-Policy:");
+}
+
+bool inject_csp_meta(std::string &html, std::string csp) {
+  std::string kept;
+  for (size_t i = 0; i <= csp.size();) {
+    size_t semi = csp.find(';', i);
+    if (semi == std::string::npos) semi = csp.size();
+    std::string d = csp.substr(i, semi - i);
+    size_t b = d.find_first_not_of(' ');
+    d = b == std::string::npos ? std::string() : d.substr(b);
+    if (!d.empty() && !starts_with_ci(d, "frame-ancestors") && !starts_with_ci(d, "report-uri") &&
+        !starts_with_ci(d, "sandbox"))
+      kept += (kept.empty() ? "" : "; ") + d;
+    i = semi + 1;
+  }
+  if (kept.empty()) return false;
+  std::string attr;
+  for (char c : kept) {
+    if (c == '&') attr += "&amp;";
+    else if (c == '"') attr += "&quot;";
+    else if (c == '<') attr += "&lt;";
+    else attr += c;
+  }
+  std::string meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"" + attr + "\">";
+  // After the doctype and inside <head>: a <meta> before the doctype would
+  // switch the page to quirks mode.
+  std::string lower(html.size(), '\0');
+  for (size_t i = 0; i < html.size(); i++) lower[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(html[i])));
+  size_t at = std::string::npos;
+  size_t head = lower.find("<head");
+  if (head != std::string::npos && (head + 5 == lower.size() || lower[head + 5] == '>' || std::isspace(static_cast<unsigned char>(lower[head + 5]))))
+    at = lower.find('>', head);
+  if (at == std::string::npos) {
+    size_t doc = lower.find("<!doctype");
+    at = doc == std::string::npos ? std::string::npos : lower.find('>', doc);
+  }
+  html.insert(at == std::string::npos ? 0 : at + 1, meta);
+  return true;
 }
 
 LRESULT CALLBACK msg_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -439,7 +470,6 @@ tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {
               for (auto *w : std::set<tureen_window *>(g_waiting_env)) DestroyWindow(w->hwnd);
               return S_OK;
             }
-            TRACE("env ok\n");
             g_env = env;
             env->AddRef();
             for (auto *w : std::set<tureen_window *>(g_waiting_env)) create_controller(w);
@@ -620,18 +650,26 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
   if (!r || !known(r->w) || !r->w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
   std::string h = std::string("Content-Type: ") + (mime ? mime : "application/octet-stream") +
                   "\r\nCache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin";
+  std::string csp;
   if (headers) {
     for (const char *p = headers; *p;) {
       const char *nl = std::strchr(p, '\n');
       size_t n = nl ? static_cast<size_t>(nl - p) : std::strlen(p);
       std::string line(p, n);
-      bool isolation = line.rfind("Cross-Origin-Opener-Policy:", 0) == 0 || line.rfind("Cross-Origin-Embedder-Policy:", 0) == 0;
-      if (std::getenv("TUREEN_WV2_NO_COOP") && isolation) n = 0;
-      if (n) h += "\r\n" + line;
       p += n + (nl ? 1 : 0);
+      if (!n || skip_header(line)) continue;
+      if (starts_with_ci(line, "Content-Security-Policy:")) csp = line.substr(24);
+      h += "\r\n" + line;
     }
   }
-  TRACE("resp %d %s %zu\n", status, mime ? mime : "-", len);
+  std::string html;
+  if (!csp.empty() && mime && starts_with_ci(mime, "text/html")) {
+    html.assign(reinterpret_cast<const char *>(data), len);
+    if (inject_csp_meta(html, csp)) {
+      data = reinterpret_cast<const uint8_t *>(html.data());
+      len = html.size();
+    }
+  }
   IStream *s = SHCreateMemStream(data, static_cast<UINT>(len));
   ICoreWebView2WebResourceResponse *resp = nullptr;
   const char *reason = status == 200 ? "OK" : status == 204 ? "No Content" : "Error";

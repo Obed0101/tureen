@@ -105,6 +105,11 @@ const checks = {
     if (window.open("https://example.com/") !== null) throw new Error("popup opened");
   },
   async noExternalNavigation() {
+    let frameBlocked = false;
+    const onViolation = (e) => {
+      if (/^(frame|child|default)-src/.test(e.effectiveDirective || e.violatedDirective)) frameBlocked = true;
+    };
+    document.addEventListener("securitypolicyviolation", onViolation);
     const frame = document.createElement("iframe");
     frame.src = "https://example.com/";
     document.body.appendChild(frame);
@@ -118,7 +123,12 @@ const checks = {
       inside = "cross-origin";
     }
     frame.remove();
-    if (inside.startsWith("https:") || inside === "cross-origin") throw new Error("iframe loaded " + inside);
+    document.removeEventListener("securitypolicyviolation", onViolation);
+    // WebKit leaves a blocked frame on about:blank; Chromium shows an error
+    // page from another origin, so "cross-origin" passes only when the CSP
+    // reported the block.
+    if (inside.startsWith("https:") || (inside === "cross-origin" && !frameBlocked))
+      throw new Error("iframe loaded " + inside);
   },
   async bridgeIsFrozen() {
     try {

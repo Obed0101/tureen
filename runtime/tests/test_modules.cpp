@@ -119,7 +119,11 @@ struct Fixture {
     fake::settle([&] { return fake::reply(t).has_value(); }, 10000);
     return fake::reply(t).value_or("<none>");
   }
-  bool ok(const std::string &reply) { return contains(reply, R"("ok":true)"); }
+  bool ok(const std::string &reply) {
+    bool good = contains(reply, R"("ok":true)");
+    if (!good) std::printf("  reply: %.300s\n", reply.c_str());  // context for the CHECK below
+    return good;
+  }
   bool events_contain(const std::string &part) {
     for (const auto &e : fake::evaluated(w))
       if (contains(e, part)) return true;
