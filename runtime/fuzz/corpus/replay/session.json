@@ -1,0 +1,1 @@
+{"version":1,"inputs":[{"kind":"click","locator":{"by":"role","value":"button"},"afterCalls":0}],"ipc":[{"op":"os.type","args":{},"result":"linux","completion":0}],"final":[{"tag":"button"}]}
