@@ -33,7 +33,12 @@ bool contains(const std::string &s, const std::string &part) { return s.find(par
 std::string temp_dir() {
   std::string t = (fsys::temp_directory_path() / "tureen-modules-XXXXXX").string();
   char *p = mkdtemp(t.data());
-  return p ? std::string(p) : std::string();
+  if (!p) return {};
+  // The fs module checks scopes on resolved paths; on macOS the temporary
+  // directory sits behind the /var -> /private/var symlink.
+  std::error_code ec;
+  auto real = fsys::canonical(p, ec);
+  return ec ? std::string(p) : real.string();
 }
 
 std::string quote(const std::string &s) { return json::write(json::Value::string(s)); }
