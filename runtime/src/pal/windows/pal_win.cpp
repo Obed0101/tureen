@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -540,7 +541,7 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   auto *w = new tureen_window{};
   w->url = d->url;
   if (d->init_js) w->init_js.assign(d->init_js, d->init_js_len);
-  w->devtools = d->devtools != 0;
+  w->devtools = d->devtools != 0 && !std::getenv("TUREEN_WV2_NODEVTOOLS");  // wip experiment
   std::string title = d->title ? d->title : "Tureen";
   w->hwnd = CreateWindowExW(0, L"TureenWindow", widen(title).c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                             CW_USEDEFAULT, d->width > 0 ? d->width : 800, d->height > 0 ? d->height : 600, nullptr,
