@@ -1,0 +1,4 @@
+TUREEN_1.0 {
+  global: tureen_plugin_entry_v1;
+  local: *;
+};

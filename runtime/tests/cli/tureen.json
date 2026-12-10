@@ -1,0 +1,13 @@
+{
+  // Fixture for the `tureen permissions` tests.
+  "app": { "id": "dev.tureen.tests.cli", "name": "CLI fixture", "version": "1.0.0" },
+  "capabilities": [
+    {
+      "id": "main",
+      "windows": ["main"],
+      "permissions": ["window:*", "path:read"],
+      "scopes": { "window": { "allow": ["main", "editor-*"], "deny": ["editor-locked"] } }
+    },
+    { "id": "no-close", "windows": ["main"], "deny": ["window:close"] }
+  ]
+}
