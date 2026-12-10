@@ -1,0 +1,85 @@
+name: Platform test result
+description: Report the result of a test run on hardware or a platform (including help wanted tasks).
+title: "Test result: <platform> — <task>"
+labels: ["test-result", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Failures and partial runs are useful evidence too.
+        Before you submit, remove user names, host names, local paths, IP addresses,
+        serial numbers, device IDs, signing team IDs, fingerprints and tokens from
+        everything you paste or attach. Security problems go through SECURITY.md, not here.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Android
+        - iOS
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: task
+    attributes:
+      label: Task
+      description: Link to the help wanted issue or file, or describe what you tested.
+      placeholder: .github/help-wanted/windows-native.md
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or release
+      description: Output of `git rev-parse HEAD`, or the release version.
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Outcome
+      options:
+        - All expected checks passed
+        - Some checks failed
+        - Could not build or install
+        - Partial run (explain below)
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS and version, hardware model, CPU, RAM, WebView version, toolchain versions, physical machine or VM.
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Commands run
+      description: The exact commands, including any change from the task description.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Paste short outputs here and attach log or JSON files. State how each number was measured.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Deviations and observations
+      description: Anything that differed from the expected evidence, and anything surprising.
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Publication
+      options:
+        - label: I removed personal and machine identifiers, and the evidence may be published in this repository under its licenses.
+          required: true

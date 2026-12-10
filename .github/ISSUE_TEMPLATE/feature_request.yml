@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose a capability or improvement.
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and why is it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should Tureen do? Include API sketches if you have them.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and prior art
+      description: How do Tauri, Electron, Wails, Expo or others solve this?
+  - type: checkboxes
+    id: cost
+    attributes:
+      label: Cost awareness
+      options:
+        - label: This can be an optional module and does not need to grow the minimal runtime.
+        - label: I considered the security impact (new permissions, network listeners, file access).

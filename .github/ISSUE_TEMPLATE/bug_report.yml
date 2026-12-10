@@ -1,0 +1,50 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Do not include secrets, tokens, personal data or private paths.
+        Security issues go through SECURITY.md, not here.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Smallest project or steps that reproduce the problem.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Runtime
+        - IPC / SDK
+        - CLI
+        - Plugin
+        - Dev tooling (live reload, inspector, MCP, devices)
+        - Packaging / distribution
+        - Documentation / specs
+    validations:
+      required: true
+  - type: textarea
+    id: info
+    attributes:
+      label: Environment
+      description: Paste the output of `tureen info --json` (it redacts paths and user names).
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      render: text

@@ -1,0 +1,2867 @@
+{
+  "generatedBy": "tureen-opgen",
+  "permissions": {
+    "app:read": "Read the app id, name and versions.",
+    "app:exit": "Quit the app.",
+    "clipboard:read": "Read the clipboard.",
+    "clipboard:write": "Replace the clipboard contents.",
+    "deeplink:read": "Read deep-link URLs the app was opened with.",
+    "dialog:open": "Show the open-file and open-folder dialog.",
+    "dialog:save": "Show the save-file dialog.",
+    "dialog:message": "Show message and confirmation dialogs.",
+    "dialog:grants": "List and revoke the paths this window was given through dialogs.",
+    "dragdrop:receive": "Receive the paths of files dropped on the window.",
+    "event:emit": "Send events to other windows and to native listeners.",
+    "fs:read": "Read files, list directories, stat and watch paths in scope.",
+    "fs:write": "Create, write, rename, copy and remove files and directories in scope.",
+    "http:fetch": "Send HTTP requests to URLs in scope.",
+    "log:write": "Write log records.",
+    "menu:set": "Set or remove the menu bar of the calling window and show context menus.",
+    "notification:show": "Show notifications and read whether they are allowed.",
+    "os:read": "Read the platform, architecture, OS version and locale.",
+    "path:read": "Resolve well-known directories.",
+    "process:run": "Run declared commands and wait for them.",
+    "process:spawn": "Start declared commands, write to them and stop them.",
+    "shell:open": "Open URLs and files in scope with the default handler.",
+    "store:read": "Read keys and values.",
+    "store:write": "Set, delete and clear keys.",
+    "tray:set": "Show, change and remove the app's tray icon.",
+    "updater:check": "Check whether an update is available.",
+    "updater:install": "Download, verify and install an update.",
+    "window:read": "List windows and read their title and size.",
+    "window:create": "Open new windows on pages of the app.",
+    "window:close": "Close windows.",
+    "window:modify": "Change the title, size and focus of windows."
+  },
+  "operations": [
+    {
+      "op": "app.getInfo",
+      "module": "app",
+      "summary": "Return the app id, name and version from tureen.json and the runtime version.",
+      "permission": "app:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos",
+        "android"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "runtimeVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "runtimeVersion"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "app.exit",
+      "module": "app",
+      "summary": "Close every window and quit with an exit code.",
+      "permission": "app:exit",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos",
+        "android"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "description": "Process exit code. Default 0.",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "clipboard.readText",
+      "module": "clipboard",
+      "summary": "Return the clipboard text; an empty string if it holds no text.",
+      "permission": "clipboard:read",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "clipboard.writeText",
+      "module": "clipboard",
+      "summary": "Replace the clipboard with text.",
+      "permission": "clipboard:write",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "clipboard.readHtml",
+      "module": "clipboard",
+      "summary": "Return the clipboard HTML; an empty string if it holds none.",
+      "permission": "clipboard:read",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "clipboard.writeHtml",
+      "module": "clipboard",
+      "summary": "Replace the clipboard with HTML and a plain-text alternative.",
+      "permission": "clipboard:write",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "html": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "Plain-text alternative. Default: empty."
+          }
+        },
+        "required": [
+          "html"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "clipboard.readImage",
+      "module": "clipboard",
+      "summary": "Return the clipboard image as PNG bytes; empty if it holds no image.",
+      "permission": "clipboard:read",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string",
+        "contentMediaType": "application/octet-stream",
+        "description": "Raw bytes, returned on the byte channel"
+      }
+    },
+    {
+      "op": "clipboard.writeImage",
+      "module": "clipboard",
+      "summary": "Replace the clipboard with an image given as PNG bytes.",
+      "permission": "clipboard:write",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "deeplink.getCurrent",
+      "module": "deeplink",
+      "summary": "Return the deep-link URLs the app was started with.",
+      "permission": "deeplink:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "op": "dialog.open",
+      "module": "dialog",
+      "summary": "Ask the user to pick files or a folder. Returns the picked paths; an empty array if the user cancelled. A picked folder grants its whole subtree.",
+      "permission": "dialog:open",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "directory": {
+            "type": "boolean",
+            "description": "Pick folders instead of files. Default false."
+          },
+          "multiple": {
+            "type": "boolean",
+            "description": "Allow several picks. Default false."
+          },
+          "defaultPath": {
+            "type": "string",
+            "description": "Folder to start in.",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "filters": {
+            "type": "array",
+            "description": "File type filters, for example { name: \"Images\", extensions: [\"png\", \"jpg\"] }.",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "extensions": {
+                  "type": "array",
+                  "maxItems": 64,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "extensions"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "op": "dialog.save",
+      "module": "dialog",
+      "summary": "Ask the user for a file to save to. Returns the path; an empty string if the user cancelled.",
+      "permission": "dialog:save",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "defaultPath": {
+            "type": "string",
+            "description": "Folder to start in.",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "defaultName": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "filters": {
+            "type": "array",
+            "description": "File type filters, for example { name: \"Images\", extensions: [\"png\", \"jpg\"] }.",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "extensions": {
+                  "type": "array",
+                  "maxItems": 64,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "extensions"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "dialog.message",
+      "module": "dialog",
+      "summary": "Show a message with an OK button.",
+      "permission": "dialog:message",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "dialog.confirm",
+      "module": "dialog",
+      "summary": "Ask a yes/no question. Returns true if the user confirmed.",
+      "permission": "dialog:message",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "boolean"
+      }
+    },
+    {
+      "op": "dialog.listGrants",
+      "module": "dialog",
+      "summary": "List the session grants of the calling window.",
+      "permission": "dialog:grants",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "path": {
+              "type": "string"
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write"
+              ]
+            },
+            "recursive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "path",
+            "access",
+            "recursive"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "op": "dialog.revokeGrant",
+      "module": "dialog",
+      "summary": "Revoke a session grant of the calling window. Returns false if there is no such grant.",
+      "permission": "dialog:grants",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "boolean"
+      }
+    },
+    {
+      "op": "dragdrop.enable",
+      "module": "dragdrop",
+      "summary": "Start sending dragdrop.drop events to the calling window.",
+      "permission": "dragdrop:receive",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "dragdrop.disable",
+      "module": "dragdrop",
+      "summary": "Stop sending dragdrop.drop events to the calling window.",
+      "permission": "dragdrop:receive",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "event.emit",
+      "module": "event",
+      "summary": "Send an event to every window, or to one window by label, and to native listeners.",
+      "permission": "event:emit",
+      "scope": {
+        "name": "event",
+        "kind": "value",
+        "param": "name",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos",
+        "android"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "format": "event-name"
+          },
+          "payload": {
+            "description": "Any JSON value. Default null."
+          },
+          "target": {
+            "type": "string",
+            "description": "Only this window. Default: every window.",
+            "format": "window-label"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "fs.readTextFile",
+      "module": "fs",
+      "summary": "Read a UTF-8 text file (at most 16 MiB).",
+      "permission": "fs:read",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "fs.readFile",
+      "module": "fs",
+      "summary": "Read a file as bytes, optionally a range of it.",
+      "permission": "fs:read",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "offset": {
+            "type": "integer",
+            "description": "First byte to read. Default 0.",
+            "minimum": 0
+          },
+          "length": {
+            "type": "integer",
+            "description": "Bytes to read. Default: to the end, at most 256 MiB.",
+            "minimum": 0,
+            "maximum": 268435456
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string",
+        "contentMediaType": "application/octet-stream",
+        "description": "Raw bytes, returned on the byte channel"
+      }
+    },
+    {
+      "op": "fs.writeTextFile",
+      "module": "fs",
+      "summary": "Write a UTF-8 text file, replacing it or appending to it.",
+      "permission": "fs:write",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "contents": {
+            "type": "string"
+          },
+          "append": {
+            "type": "boolean",
+            "description": "Append instead of replacing. Default false."
+          },
+          "createNew": {
+            "type": "boolean",
+            "description": "Fail with E_ALREADY_EXISTS if the file exists. Default false."
+          }
+        },
+        "required": [
+          "path",
+          "contents"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "fs.writeFile",
+      "module": "fs",
+      "summary": "Write bytes to a file, replacing it or appending to it.",
+      "permission": "fs:write",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "append": {
+            "type": "boolean",
+            "description": "Append instead of replacing. Default false."
+          },
+          "createNew": {
+            "type": "boolean",
+            "description": "Fail with E_ALREADY_EXISTS if the file exists. Default false."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "fs.stat",
+      "module": "fs",
+      "summary": "Return the type, size and modification time of a path.",
+      "permission": "fs:read",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "file",
+              "dir",
+              "symlink",
+              "other"
+            ]
+          },
+          "size": {
+            "type": "integer"
+          },
+          "mtimeMs": {
+            "type": "integer"
+          },
+          "readonly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "size",
+          "mtimeMs",
+          "readonly"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "fs.exists",
+      "module": "fs",
+      "summary": "Return whether a path exists.",
+      "permission": "fs:read",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "boolean"
+      }
+    },
+    {
+      "op": "fs.readDir",
+      "module": "fs",
+      "summary": "List a directory (at most 65,536 entries), sorted by name. Symlinks are reported, not followed.",
+      "permission": "fs:read",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "file",
+                "dir",
+                "symlink",
+                "other"
+              ]
+            },
+            "size": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "name",
+            "type",
+            "size"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "op": "fs.mkdir",
+      "module": "fs",
+      "summary": "Create a directory.",
+      "permission": "fs:write",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "Create missing parents; no error if it exists. Default false."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "fs.remove",
+      "module": "fs",
+      "summary": "Remove a file, a symlink or an empty directory; with recursive, a directory tree. Symlinks inside the tree are removed, not followed.",
+      "permission": "fs:write",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "Remove non-empty directories. Default false."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "fs.rename",
+      "module": "fs",
+      "summary": "Rename or move a path. Both paths must be in the fs scope for fs:write.",
+      "permission": "fs:write",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "from",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "to": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "fs.copyFile",
+      "module": "fs",
+      "summary": "Copy a file. The source must be in scope for fs:read and the target for fs:write.",
+      "permission": "fs:write",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "to",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "to": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace an existing target. Default false."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "fs.watch",
+      "module": "fs",
+      "summary": "Watch a file or directory for changes; changes arrive as fs.change events. The runtime polls every 250 ms and watches at most 10,000 entries per watch.",
+      "permission": "fs:read",
+      "scope": {
+        "name": "fs",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "Watch subdirectories too (symlinked directories are not followed). Default false."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "integer",
+        "description": "Watch id for fs.unwatch and fs.change events."
+      }
+    },
+    {
+      "op": "fs.unwatch",
+      "module": "fs",
+      "summary": "Stop a watch started by this window.",
+      "permission": "fs:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "watch": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "watch"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "http.fetch",
+      "module": "http",
+      "summary": "Send a request and return the response. The body is text, or base64 with responseType \"base64\".",
+      "permission": "http:fetch",
+      "scope": {
+        "name": "http",
+        "kind": "url",
+        "param": "url",
+        "required": true
+      },
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "url",
+            "maxLength": 8192
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ]
+          },
+          "headers": {
+            "description": "Request headers: an object of name: value strings."
+          },
+          "body": {
+            "type": "string",
+            "description": "Request body as text."
+          },
+          "responseType": {
+            "type": "string",
+            "enum": [
+              "text",
+              "base64"
+            ]
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600000
+          },
+          "maxBytes": {
+            "type": "integer",
+            "description": "Largest accepted response body. Default 16 MiB.",
+            "minimum": 1,
+            "maximum": 67108864
+          },
+          "maxRedirects": {
+            "type": "integer",
+            "description": "Default 5.",
+            "minimum": 0,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string",
+            "description": "Final URL after redirects."
+          },
+          "headers": {
+            "description": "Response headers: an object of name: value strings."
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "url",
+          "headers",
+          "body"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "log.write",
+      "module": "log",
+      "summary": "Write a log record.",
+      "permission": "log:write",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "trace",
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "fields": {
+            "description": "Extra structured fields: an object."
+          }
+        },
+        "required": [
+          "level",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "menu.setWindowMenu",
+      "module": "menu",
+      "summary": "Set the menu bar of the calling window; an empty array removes it. Top-level items are menus with submenus.",
+      "permission": "menu:set",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Returned in menu.click events. Items without an id are labels for submenus.",
+                  "maxLength": 64
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Text; \"-\" for a separator.",
+                  "maxLength": 256
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Default true."
+                },
+                "checked": {
+                  "type": "boolean",
+                  "description": "Shows a check mark when set."
+                },
+                "accelerator": {
+                  "type": "string",
+                  "description": "Shortcut shown in the menu, such as \"Ctrl+S\" (window menus only).",
+                  "maxLength": 32
+                },
+                "items": {
+                  "type": "array",
+                  "description": "Submenu items, same shape, at most 4 levels.",
+                  "maxItems": 64,
+                  "items": {}
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "menu.popup",
+      "module": "menu",
+      "summary": "Show a context menu at the pointer in the calling window. Returns the id of the clicked item, or an empty string if the menu was dismissed.",
+      "permission": "menu:set",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Returned in menu.click events. Items without an id are labels for submenus.",
+                  "maxLength": 64
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Text; \"-\" for a separator.",
+                  "maxLength": 256
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Default true."
+                },
+                "checked": {
+                  "type": "boolean",
+                  "description": "Shows a check mark when set."
+                },
+                "accelerator": {
+                  "type": "string",
+                  "description": "Shortcut shown in the menu, such as \"Ctrl+S\" (window menus only).",
+                  "maxLength": 32
+                },
+                "items": {
+                  "type": "array",
+                  "description": "Submenu items, same shape, at most 4 levels.",
+                  "maxItems": 64,
+                  "items": {}
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "notification.permissionState",
+      "module": "notification",
+      "summary": "Return whether notifications can be shown: granted, denied, or unavailable when no notification service runs.",
+      "permission": "notification:show",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "denied",
+          "unavailable"
+        ]
+      }
+    },
+    {
+      "op": "notification.show",
+      "module": "notification",
+      "summary": "Show a notification. Returns its id; a click arrives as a notification.click event.",
+      "permission": "notification:show",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "integer"
+      }
+    },
+    {
+      "op": "os.info",
+      "module": "os",
+      "summary": "Return the platform, CPU architecture, OS version and user locale.",
+      "permission": "os:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos",
+        "android"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "linux",
+              "windows",
+              "macos",
+              "android",
+              "ios"
+            ]
+          },
+          "arch": {
+            "type": "string",
+            "enum": [
+              "x64",
+              "arm64",
+              "unknown"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "arch",
+          "version",
+          "locale"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "os.supports",
+      "module": "os",
+      "summary": "Return whether an operation is available on this platform, for example \"window.setSize\".",
+      "permission": "os:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos",
+        "android"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "boolean"
+      }
+    },
+    {
+      "op": "path.appDataDir",
+      "module": "path",
+      "summary": "Per-app data directory: $XDG_DATA_HOME/<id> on Linux, %APPDATA%\\<id> on Windows, ~/Library/Application Support/<id> on macOS.",
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "path.appConfigDir",
+      "module": "path",
+      "summary": "Per-app configuration directory: $XDG_CONFIG_HOME/<id> on Linux, %APPDATA%\\<id> on Windows, ~/Library/Application Support/<id> on macOS.",
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "path.appCacheDir",
+      "module": "path",
+      "summary": "Per-app cache directory: $XDG_CACHE_HOME/<id> on Linux, %LOCALAPPDATA%\\<id> on Windows, ~/Library/Caches/<id> on macOS.",
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "path.appLogDir",
+      "module": "path",
+      "summary": "Per-app log directory: $XDG_DATA_HOME/<id>/logs on Linux, %LOCALAPPDATA%\\<id>\\logs on Windows, ~/Library/Logs/<id> on macOS.",
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "path.homeDir",
+      "module": "path",
+      "summary": "The user's home directory.",
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "path.tempDir",
+      "module": "path",
+      "summary": "The temporary directory.",
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "path.resourceDir",
+      "module": "path",
+      "summary": "The directory that contains the app executable and its resources.",
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "path.documentDir",
+      "module": "path",
+      "summary": "The user's documents directory.",
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "path.downloadDir",
+      "module": "path",
+      "summary": "The user's downloads directory.",
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "string"
+      }
+    },
+    {
+      "op": "process.run",
+      "module": "process",
+      "summary": "Run a declared command, wait for it and return its exit code and output (each stream at most 16 MiB).",
+      "permission": "process:run",
+      "scope": {
+        "name": "process",
+        "kind": "value",
+        "param": "command",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "args": {
+            "type": "array",
+            "description": "Values for the variable arguments of the command, in order.",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "stdin": {
+            "type": "string",
+            "description": "Text written to standard input. Default: none."
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600000
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "description": "Exit code; -1 if killed by a signal or the timeout."
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timedOut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "stdout",
+          "stderr",
+          "timedOut"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "process.spawn",
+      "module": "process",
+      "summary": "Start a declared command. Output arrives as process.output events and the end as a process.exit event in the calling window.",
+      "permission": "process:spawn",
+      "scope": {
+        "name": "process",
+        "kind": "value",
+        "param": "command",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "args": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "integer",
+        "description": "Process handle."
+      }
+    },
+    {
+      "op": "process.write",
+      "module": "process",
+      "summary": "Write text to the standard input of a spawned process; close it with close: true.",
+      "permission": "process:spawn",
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "data": {
+            "type": "string"
+          },
+          "close": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "process.kill",
+      "module": "process",
+      "summary": "Stop a spawned process.",
+      "permission": "process:spawn",
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "shell.open",
+      "module": "shell",
+      "summary": "Open a URL (http, https, mailto) or a file:// URL with the default handler. The URL must match the shell scope.",
+      "permission": "shell:open",
+      "scope": {
+        "name": "shell",
+        "kind": "url",
+        "param": "url",
+        "required": true
+      },
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "url",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "store.get",
+      "module": "store",
+      "summary": "Return the value of a key, or null.",
+      "permission": "store:read",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "store": {
+            "type": "string",
+            "description": "Store name. Default \"default\".",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "result": {}
+    },
+    {
+      "op": "store.set",
+      "module": "store",
+      "summary": "Set a key to a JSON value and save the store (at most 8 MiB per store).",
+      "permission": "store:write",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "value": {},
+          "store": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "store.delete",
+      "module": "store",
+      "summary": "Delete a key. Returns false if it did not exist.",
+      "permission": "store:write",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "store": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "boolean"
+      }
+    },
+    {
+      "op": "store.keys",
+      "module": "store",
+      "summary": "List the keys of a store.",
+      "permission": "store:read",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "op": "store.clear",
+      "module": "store",
+      "summary": "Delete every key of a store.",
+      "permission": "store:write",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "tray.set",
+      "module": "tray",
+      "summary": "Show the tray icon or update it. The icon is PNG bytes (at most 1 MiB) or empty to keep the current one; menu clicks arrive as tray.menu events and icon clicks as tray.click events in the calling window.",
+      "permission": "tray:set",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "tooltip": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Returned in menu.click events. Items without an id are labels for submenus.",
+                  "maxLength": 64
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Text; \"-\" for a separator.",
+                  "maxLength": 256
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Default true."
+                },
+                "checked": {
+                  "type": "boolean",
+                  "description": "Shows a check mark when set."
+                },
+                "accelerator": {
+                  "type": "string",
+                  "description": "Shortcut shown in the menu, such as \"Ctrl+S\" (window menus only).",
+                  "maxLength": 32
+                },
+                "items": {
+                  "type": "array",
+                  "description": "Submenu items, same shape, at most 4 levels.",
+                  "maxItems": 64,
+                  "items": {}
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "tray.remove",
+      "module": "tray",
+      "summary": "Remove the tray icon.",
+      "permission": "tray:set",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "updater.check",
+      "module": "updater",
+      "summary": "Fetch and verify the update manifest. available is false and version is empty when there is none.",
+      "permission": "updater:check",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "version",
+          "notes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "updater.install",
+      "module": "updater",
+      "summary": "Download the update, verify every file and install it next to the running app, keeping the current version for rollback. The new version runs after a restart.",
+      "permission": "updater:install",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "restartRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "version",
+          "restartRequired"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "window.list",
+      "module": "window",
+      "summary": "List open windows.",
+      "permission": "window:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "width": {
+              "type": "integer"
+            },
+            "height": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "label",
+            "title",
+            "width",
+            "height"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "op": "window.getInfo",
+      "module": "window",
+      "summary": "Return the label, title and size of a window.",
+      "permission": "window:read",
+      "scope": {
+        "name": "window",
+        "kind": "value",
+        "param": "label",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Target window. Default: the calling window.",
+            "format": "window-label"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "title",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "window.create",
+      "module": "window",
+      "summary": "Open a new window on a page of the app.",
+      "permission": "window:create",
+      "scope": {
+        "name": "window",
+        "kind": "value",
+        "param": "label",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Unique label of the new window.",
+            "format": "window-label"
+          },
+          "url": {
+            "type": "string",
+            "description": "Path inside the app, for example \"/settings.html\". Default \"/index.html\".",
+            "format": "app-url"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 16384
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 16384
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "window.close",
+      "module": "window",
+      "summary": "Close a window.",
+      "permission": "window:close",
+      "scope": {
+        "name": "window",
+        "kind": "value",
+        "param": "label",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Target window. Default: the calling window.",
+            "format": "window-label"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "window.setTitle",
+      "module": "window",
+      "summary": "Set the title of a window.",
+      "permission": "window:modify",
+      "scope": {
+        "name": "window",
+        "kind": "value",
+        "param": "label",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Target window. Default: the calling window.",
+            "format": "window-label"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "window.setSize",
+      "module": "window",
+      "summary": "Set the size of a window's content area in logical pixels.",
+      "permission": "window:modify",
+      "scope": {
+        "name": "window",
+        "kind": "value",
+        "param": "label",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Target window. Default: the calling window.",
+            "format": "window-label"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 16384
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 16384
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "window.focus",
+      "module": "window",
+      "summary": "Show a window and bring it to the front.",
+      "permission": "window:modify",
+      "scope": {
+        "name": "window",
+        "kind": "value",
+        "param": "label",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Target window. Default: the calling window.",
+            "format": "window-label"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    }
+  ],
+  "events": [
+    {
+      "event": "deeplink.open",
+      "module": "deeplink",
+      "summary": "A later launch of the app forwarded a URL (modules.deeplink.singleInstance). Sent to windows with deeplink:read.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "event": "dragdrop.drop",
+      "module": "dragdrop",
+      "summary": "Files were dropped on the window.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "denied": {
+            "type": "integer",
+            "description": "Dropped paths outside the fs scope, not listed."
+          }
+        },
+        "required": [
+          "paths",
+          "denied"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "event": "fs.change",
+      "module": "fs",
+      "summary": "Paths created, modified or removed under a watched path, batched per poll.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "watch": {
+            "type": "integer"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "modify",
+                    "remove"
+                  ]
+                }
+              },
+              "required": [
+                "path",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "watch",
+          "changes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "event": "menu.click",
+      "module": "menu",
+      "summary": "The user picked an item of the window menu.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "event": "notification.click",
+      "module": "notification",
+      "summary": "The user clicked a notification of this window.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "event": "process.output",
+      "module": "process",
+      "summary": "Output of a spawned process, in order (UTF-8; invalid bytes become U+FFFD).",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string",
+            "enum": [
+              "stdout",
+              "stderr"
+            ]
+          },
+          "data": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "stream",
+          "data"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "event": "process.exit",
+      "module": "process",
+      "summary": "A spawned process ended.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "handle",
+          "code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "event": "tray.click",
+      "module": "tray",
+      "summary": "The user activated the tray icon.",
+      "payload": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "event": "tray.menu",
+      "module": "tray",
+      "summary": "The user picked an item of the tray menu.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

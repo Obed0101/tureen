@@ -1,0 +1,44 @@
+# Tureen
+
+> Tureen is an open source framework (MIT OR Apache-2.0) for desktop and mobile apps built with web technologies on the system WebView. The app is data; the runtime is a prebuilt, shared, signed host, so conventional apps need no native compiler. Development tooling (JSON CLI, built-in MCP server, inspector, live reload on paired devices, remote build workers) is designed for humans and coding agents. Status: desktop runtime, CLI, SDK, dev loop, modules, mobile hosts, agent tooling and packaging implemented and verified on Linux; no releases yet.
+
+Important: APIs and commands in these documents are proposals. Do not generate code that assumes Tureen packages exist on npm yet.
+
+## Start
+
+- [README](README.md): overview and status
+- [Specifications index](specs/README.md): map of all specs
+- [Product](specs/product/PRODUCT.md): problem, users, success criteria
+- [Architecture overview](ARCHITECTURE.md): one-page summary
+
+## Core specs
+
+- [Architecture](specs/core/ARCHITECTURE.md)
+- [IPC](specs/core/IPC.md)
+- [API design and module catalog](specs/core/API_DESIGN.md)
+- [Runtime distribution and store](specs/core/RUNTIME_DISTRIBUTION.md)
+- [Plugin system](specs/core/PLUGIN_SYSTEM.md)
+- [Language evaluation](specs/core/LANGUAGE_EVALUATION.md)
+
+## Developer experience and agents
+
+- [CLI and developer experience](specs/product/DEVELOPER_EXPERIENCE.md)
+- [Agent protocol and MCP](specs/agents/AGENT_PROTOCOL.md)
+- [Testing and evidence](specs/agents/TESTING.md)
+- [Live reload](specs/devloop/LIVE_RELOAD.md)
+- [Remote development](specs/devloop/REMOTE_DEVELOPMENT.md)
+
+## Security
+
+- [Runtime security model](specs/security/SECURITY_MODEL.md)
+- [Development security](specs/security/DEVELOPMENT_SECURITY.md)
+- [Security policy](SECURITY.md)
+
+## Optional
+
+- [Feature parity with Tauri](specs/product/FEATURE_PARITY.md)
+- [Target matrix](specs/product/TARGET_MATRIX.md)
+- [Benchmark methodology](specs/BENCHMARK_METHODOLOGY.md)
+- [Implementation plan](specs/IMPLEMENTATION_PLAN.md)
+- [Research](specs/research/RESEARCH_SOURCES.md)
+- [Contributing](CONTRIBUTING.md) and [guide for coding agents](AGENTS.md)

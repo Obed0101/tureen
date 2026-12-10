@@ -1,0 +1,31 @@
+name: RFC / design change
+description: Propose a change to a specification, protocol, ABI or architecture decision.
+labels: ["rfc"]
+body:
+  - type: input
+    id: spec
+    attributes:
+      label: Affected specification
+      placeholder: specs/core/API_DESIGN.md
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation and evidence
+      description: Measurements, platform documentation or user reports that motivate the change.
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Proposed design
+    validations:
+      required: true
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: Trade-offs
+      description: Binary size, security, compatibility, maintenance cost, migration.
+    validations:
+      required: true
