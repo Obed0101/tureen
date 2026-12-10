@@ -1,0 +1,122 @@
+name: verify and attest release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    # Linux binaries are built on the oldest supported glibc (Ubuntu 22.04).
+    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, windows]
+    env:
+      RELEASE_OUT: ${{ github.workspace }}/deliverables
+      RELEASE_TAG: ${{ github.ref_name }}
+      WV2_VERSION: 1.0.4370.26
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: |
+          echo "WORK=$RUNNER_TEMP/build" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
+      - if: matrix.platform == 'linux'
+        env:
+          STAGES: build test dist supply
+          GLIBC_FLOOR: '2.35'
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+        run: runtime/ci/linux.sh
+      - if: matrix.platform == 'windows'
+        env:
+          TOOLCHAINS: msvc
+        run: |
+          runtime/ci/windows-cross.sh
+          runtime/ci/release_outputs.sh windows
+      - name: Collect sanitized check transcripts
+        if: always()
+        run: |
+          python3 runtime/ci/release_transcripts.py "${{ matrix.platform }}" "$WORK/results" transcripts
+          git rev-parse HEAD > transcripts/revision.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: transcripts-${{ matrix.platform }}-${{ github.sha }}
+          path: transcripts/
+          if-no-files-found: error
+      - name: Lay out the unsigned release candidate
+        if: matrix.platform == 'linux'
+        run: |
+          python3 runtime/ci/release_prepare.py --outputs deliverables \
+            --tool "$WORK/release/tureen-release" --out unsigned-candidate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.platform == 'linux'
+        with:
+          name: linux-candidate-${{ github.sha }}
+          path: unsigned-candidate/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verified-${{ matrix.platform }}
+          path: deliverables/
+          if-no-files-found: error
+  candidate:
+    # Adds the Windows CLI to the Linux candidate and renders draft installers
+    # and package manifests from it. Nothing is signed or published.
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: linux-candidate-${{ github.sha }}
+          path: unsigned-candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: verified-windows
+          path: windows-deliverables
+      - name: Add the Windows CLI and render draft package manifests
+        env:
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          RELEASE_DOWNLOAD_URL: ${{ vars.RELEASE_DOWNLOAD_URL }}
+        run: |
+          python3 runtime/ci/release_add_windows.py --candidate unsigned-candidate \
+            --windows windows-deliverables/windows
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          python3 packaging/render.py --candidate unsigned-candidate --allow-unsigned \
+            --public-key "$RELEASE_PUBLIC_KEY" \
+            --base-url "${RELEASE_DOWNLOAD_URL:-$repo/releases/download/$GITHUB_REF_NAME}" \
+            --repo-url "$repo" --commit "$GITHUB_SHA" --out packaging-draft
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-candidate-${{ github.sha }}
+          path: unsigned-candidate/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: packaging-draft-${{ github.sha }}
+          path: packaging-draft/
+          if-no-files-found: error
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: verified-*
+          path: deliverables
+          merge-multiple: true
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: 'deliverables/**/*'
