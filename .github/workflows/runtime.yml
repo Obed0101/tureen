@@ -76,12 +76,12 @@ jobs:
         shell: bash
         run: |
           for app in hello stream; do
-            TUREEN_SELFTEST=1 ./build/tureen-$app.exe | tee "selftest-$app.log"
+            TUREEN_WV2_TRACE=1 TUREEN_WATCHDOG_MS=30000 TUREEN_SELFTEST=1 ./build/tureen-$app.exe 2>&1 | tee "selftest-$app.log"
             grep -q '^SELFTEST {"app":"'$app'","ok":true' "selftest-$app.log"
           done
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

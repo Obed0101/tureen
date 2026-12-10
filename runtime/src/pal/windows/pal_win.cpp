@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -21,6 +22,7 @@
 
 #include "WebView2.h"
 #include "tureen/pal.h"
+#define TRACE(...) do { if (std::getenv("TUREEN_WV2_TRACE")) { std::fprintf(stderr, "TRACE " __VA_ARGS__); std::fflush(stderr);} } while (0)
 
 namespace {
 
@@ -146,7 +148,9 @@ void add_policy_handlers(tureen_window *w) {
     a->get_Uri(&uri);
     std::string u = to_app_url(narrow(uri));
     CoTaskMemFree(uri);
-    if (w->closing || !g_cb.on_navigate(g_cb.ctx, w, u.c_str())) a->put_Cancel(TRUE);
+    bool allow = !w->closing && g_cb.on_navigate(g_cb.ctx, w, u.c_str());
+    TRACE("navstart %s allowed=%d\n", u.c_str(), (int)allow);
+    if (!allow) a->put_Cancel(TRUE);
     return S_OK;
   };
   w->wv->add_NavigationStarting(
@@ -182,6 +186,7 @@ void add_policy_handlers(tureen_window *w) {
             COREWEBVIEW2_WEB_ERROR_STATUS st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
             a->get_IsSuccess(&ok);
             a->get_WebErrorStatus(&st);
+            TRACE("navdone ok=%d st=%d\n", (int)ok, (int)st);
             // Cancelled navigations are the navigation policy at work.
             if (!ok && st != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
               std::fprintf(stderr, "tureen: WebView2 navigation failed (web error status %d)\n", static_cast<int>(st));
@@ -221,6 +226,7 @@ void add_channel_handlers(tureen_window *w) {
             if (slash != std::string::npos) origin.resize(slash);
             if (FAILED(a->TryGetWebMessageAsString(&msg)) || !msg) return S_OK;
             std::string text = narrow(msg);
+            TRACE("msg %s %.80s\n", origin.c_str(), narrow(msg).c_str());
             CoTaskMemFree(msg);
             size_t colon = text.find(':');
             if (colon == std::string::npos || colon == 0 || colon > 16) return S_OK;
@@ -246,6 +252,7 @@ void add_channel_handlers(tureen_window *w) {
             req->get_Method(&method);
             r->url = to_app_url(narrow(uri));
             r->method = method ? narrow(method) : "GET";
+            TRACE("req %s %s\n", r->method.c_str(), r->url.c_str());
             CoTaskMemFree(uri);
             CoTaskMemFree(method);
             IStream *body = nullptr;
@@ -284,6 +291,7 @@ void create_controller(tureen_window *w) {
               DestroyWindow(w->hwnd);
               return S_OK;
             }
+            TRACE("controller ok\n");
             w->ctrl = ctrl;
             ctrl->AddRef();
             ctrl->get_CoreWebView2(&w->wv);
@@ -408,6 +416,7 @@ tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {
               for (auto *w : std::set<tureen_window *>(g_waiting_env)) DestroyWindow(w->hwnd);
               return S_OK;
             }
+            TRACE("env ok\n");
             g_env = env;
             env->AddRef();
             for (auto *w : std::set<tureen_window *>(g_waiting_env)) create_controller(w);
@@ -596,6 +605,7 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
       p += n + (nl ? 1 : 0);
     }
   }
+  TRACE("resp %d %s %zu\n", status, mime ? mime : "-", len);
   IStream *s = SHCreateMemStream(data, static_cast<UINT>(len));
   ICoreWebView2WebResourceResponse *resp = nullptr;
   const char *reason = status == 200 ? "OK" : status == 204 ? "No Content" : "Error";
