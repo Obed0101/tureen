@@ -105,8 +105,8 @@ def page(out, route, title, body):
 <title>{escape(title)} | Tureen</title><link rel="stylesheet" href="{root}/site.css">
 <script defer src="{root}/search.js"></script></head><body data-root="{root}/">
 <header><strong>Tureen / Documentation</strong><nav aria-label="Documentation">{nav}</nav></header>
-<aside><label>Search documentation <input id="query" type="search"></label>
-<p role="status" id="status"></p><ul id="matches"></ul></aside><main>{body}</main></body></html>""")
+<aside><label>Search documentation <input id="search-query" type="search"></label>
+<p role="status" id="search-status"></p><ul id="search-matches"></ul></aside><main>{body}</main></body></html>""")
 
 
 if __name__ == "__main__":

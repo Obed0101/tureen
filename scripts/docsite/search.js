@@ -1,8 +1,8 @@
 "use strict";
 
-const query = document.querySelector("#query");
-const matches = document.querySelector("#matches");
-const statusLine = document.querySelector("#status");
+const query = document.querySelector("#search-query");
+const matches = document.querySelector("#search-matches");
+const statusLine = document.querySelector("#search-status");
 const root = new URL(document.body.dataset.root, document.baseURI);
 let index;
 

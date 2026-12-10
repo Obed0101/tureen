@@ -11,7 +11,7 @@ and `daemon stop` alias the corresponding session commands.
 ```text
 Usage: tureen act <action> [ref] [text] [options]
 
-Actions: click, type, select, press, hover, focus, scroll.
+Actions: click, type, select, press, hover, focus, scroll, drag (--to <ref>).
 Options: --gen <n> (generation of the ref), --window <label>, --json
 ```
 
@@ -25,10 +25,11 @@ verified prebuilt runtime from the store. Nothing is compiled.
 
   --target <t>          linux-x64 (tar.gz), windows-x64 (zip), macos-arm64 (zipped .app);
                         default: <host target>
-  --format <f>          tar.gz, zip or app (the one format of the target)
+  --format <f>          Linux: tar.gz (default), deb, rpm, appimage; Windows: zip (default), nsis, msi (x64); macOS: app
   --out <dir>           default: <project>/release
   --profile <p>         runtime profile (default: the locked one, else minimal)
   --skip-frontend       do not run frontend.buildCommand
+  --worker <wrk_id>     package on a paired worker (--sign requests worker-side signing)
   --sign-command <cmd>  run `sh -c '<cmd> "$1"'` on the staged executable (or .app) before
                         archiving; $TUREEN_SIGN_TARGET holds the target
   --offline             use the store only
@@ -112,6 +113,14 @@ Usage: tureen eval <expression> [--window <label>] [--json]
 Usage: tureen info [--project <dir>] [--json]
 ```
 
+## inspect
+
+```text
+Usage: tureen inspect [sessions|elements|console|ipc|permissions|updates|events|storage|performance]
+  [--window label] [--level level] [--since cursor] [--limit n] [--session id] [--json]
+Without a panel, prints a private URL to open in your browser. Do not share it.
+```
+
 ## logs
 
 ```text
@@ -183,6 +192,7 @@ Usage: tureen screenshot [--window <label>] [--out <file.png>] [--json]
 Usage: tureen session list [--json]
        tureen session stop [<id>] [--json]
        tureen session info [<id>] [--json]
+       tureen session lock|unlock [<id>] [--json]
 `tureen daemon status|stop` are aliases of `session list|stop`.
 ```
 
