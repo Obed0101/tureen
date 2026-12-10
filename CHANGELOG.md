@@ -133,6 +133,9 @@ once releases begin.
 
 ### Fixed
 
+- The MCP SDK checks in CI use the official Python SDK 2.3.0 and Go SDK
+  1.9.1, which fix security advisories in the test-only dependencies,
+  and accept the 2026-07-28 protocol revision that the Go SDK negotiates.
 - Pairing and worker TLS code build against OpenSSL 4.0 without deprecated
   calls; the AUR source package now builds on Arch Linux.
 - Linux release binaries are built on Ubuntu 22.04 and checked against the

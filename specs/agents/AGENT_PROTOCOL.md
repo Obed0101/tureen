@@ -205,8 +205,8 @@ The stdio client can use per-request
 and [discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover),
 or the legacy initialization handshake. The scripted client uses discovery.
 The Linux `mcpclients` stage tests the legacy handshake with the official
-[Python SDK](https://pypi.org/project/mcp/1.25.0/) and
-[Go SDK](https://github.com/modelcontextprotocol/go-sdk/tree/v1.2.0).
+[Python SDK](https://pypi.org/project/mcp/2.3.0/) and
+[Go SDK](https://github.com/modelcontextprotocol/go-sdk/tree/v1.9.1).
 Each starts a separate stdio server, lists tools and checks the structured
 `tureen_session_list` result. The SDKs are build-time test dependencies only.
 

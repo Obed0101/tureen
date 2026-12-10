@@ -364,12 +364,12 @@ Citing documents:
 ## MCP, agents and automation
 
 - <https://github.com/appium/appium-mac2-driver>
-- <https://github.com/modelcontextprotocol/go-sdk/tree/v1.2.0>
+- <https://github.com/modelcontextprotocol/go-sdk/tree/v1.9.1>
 - <https://github.com/webdriverio/desktop-mobile>
 - <https://modelcontextprotocol.io/specification/latest>
 - <https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning>
 - <https://modelcontextprotocol.io/specification/2026-07-28/server/discover>
-- <https://pypi.org/project/mcp/1.25.0/>
+- <https://pypi.org/project/mcp/2.3.0/>
 - <https://raw.githubusercontent.com/Genymobile/scrcpy/master/README.md>
 - <https://raw.githubusercontent.com/danielpaulus/go-ios/main/README.md>
 - <https://raw.githubusercontent.com/google/ios-webkit-debug-proxy/master/README.md>
