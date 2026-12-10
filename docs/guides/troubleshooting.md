@@ -1,0 +1,14 @@
+# Troubleshoot by failure stage
+
+| Symptom | First check | Next action |
+|---|---|---|
+| Dev exits with `E_CONFIG` | Run `tureen doctor` in the project. Read the field named in the error. | Fix unknown or duplicate keys. For a static frontend, verify that `frontend.root` exists relative to the project. |
+| `E_RUNTIME_MISSING` | Run `tureen info`; check which dev runtime is available. | Put the matching dev runtime beside the CLI or point `TUREEN_DEV_RUNTIME` at it. |
+| Window fails to start | Check the display and the project with `tureen doctor`. | Run `tureen dev` in the foreground to capture startup errors. |
+| Page looks stale | In a running project, inspect `tureen updates` and `tureen logs`. | Use `tureen reload --level 2` for pages. Restart the dev session after changing module settings. |
+| Operation denied | Compare the calling window and arguments with `tureen permissions explain`. | Check permission, origin, scope allows and matching denies before adding a grant. |
+| Operation returns `E_UNSUPPORTED` | Check whether the module is in the packaged profile and the platform service is implemented. | A broader permission cannot supply missing code. Windows and macOS desktop services are not implemented. |
+| Offline build cannot find a runtime | Check `tureen runtime list` against the target, flavor and profile. | Fetch the matching signed runtime before retrying offline. |
+| Signature check fails | Check the origin and the public key pinned into the CLI. | Fix the origin, artifact or trust configuration; do not bypass verification. |
+
+For session selection and diagnostics see the [CLI reference](cli.md).
