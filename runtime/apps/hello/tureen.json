@@ -1,0 +1,5 @@
+{
+  // Sample app of the Phase 2 runtime. It uses only its own commands,
+  // which need no permission, so it grants no capability.
+  "app": { "id": "dev.tureen.samples.hello", "name": "Tureen hello", "version": "0.3.0" }
+}

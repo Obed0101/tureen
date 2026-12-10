@@ -1,0 +1,18 @@
+{
+  // Reference app: a to-do list kept in the store module, exported through
+  // a save dialog (which grants write access to the chosen file only), with
+  // a window menu, keyboard shortcuts and a notification.
+  "app": { "id": "dev.tureen.samples.todo", "name": "Tureen todo", "version": "1.0.0" },
+  "windows": [{ "label": "main", "title": "Tureen todo", "url": "/index.html", "width": 520, "height": 640 }],
+  "frontend": { "root": "web" },
+  "capabilities": [
+    {
+      "id": "main",
+      "description": "Keep the list, export it to a file the user picks, show menus and a notification.",
+      "windows": ["main"],
+      "permissions": ["store:*", "dialog:save", "dialog:message", "fs:write", "menu:set", "notification:show", "path:read"],
+      "scopes": { "store": { "allow": ["default"] } }
+    }
+  ],
+  "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self'" }
+}

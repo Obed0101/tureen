@@ -1,0 +1,26 @@
+{
+  // Exercises the Phase 3 policy engine and core modules end to end.
+  "app": { "id": "dev.tureen.samples.modules", "name": "Tureen modules", "version": "0.3.0" },
+  "windows": [{ "label": "main", "title": "Tureen modules", "url": "/index.html", "width": 800, "height": 600 }],
+  "frontend": { "root": "web" },
+  "capabilities": [
+    {
+      "id": "main",
+      "description": "The main window manages windows and reads app, OS and path information.",
+      "windows": ["main"],
+      "permissions": ["app:read", "os:read", "path:read", "window:*", "event:emit"],
+      "scopes": {
+        "window": { "allow": ["main", "editor-*"], "deny": ["editor-locked"] },
+        "event": { "allow": ["app:*"] }
+      }
+    },
+    {
+      "id": "editor",
+      "description": "Editor windows may only send editor events.",
+      "windows": ["editor-*"],
+      "permissions": ["event:emit"],
+      "scopes": { "event": { "allow": ["editor:*"] } }
+    }
+  ],
+  "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:" }
+}

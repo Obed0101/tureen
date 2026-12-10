@@ -1,0 +1,19 @@
+{
+  // Reference app: a folder viewer. The app has no fs scope of its own: the
+  // user opens a folder in a dialog (a session grant for that tree) or
+  // drops files on the window (only files the scope allows are delivered).
+  "app": { "id": "dev.tureen.samples.files", "name": "Tureen files", "version": "1.0.0" },
+  "windows": [{ "label": "main", "title": "Tureen files", "url": "/index.html", "width": 720, "height": 560 }],
+  "frontend": { "root": "web" },
+  "capabilities": [
+    {
+      "id": "main",
+      "description": "Browse and watch folders the user opens, copy paths and open web links.",
+      "windows": ["main"],
+      "permissions": ["dialog:open", "dialog:grants", "fs:read", "dragdrop:receive", "clipboard:write",
+                      "clipboard:read", "shell:open", "path:read"],
+      "scopes": { "shell": { "allow": ["https://tureen.dev/**"] } }
+    }
+  ],
+  "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self'" }
+}

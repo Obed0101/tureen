@@ -1,0 +1,9 @@
+body { font: 15px system-ui, sans-serif; margin: 0; }
+main { max-width: 460px; margin: 24px auto; padding: 0 16px; }
+form { display: flex; gap: 8px; align-items: center; }
+label { position: absolute; left: -10000px; }
+input#text { flex: 1; padding: 6px; }
+ul { list-style: none; padding: 0; }
+li { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+li.done span { text-decoration: line-through; opacity: 0.6; }
+li span { flex: 1; }
