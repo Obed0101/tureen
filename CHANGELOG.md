@@ -1,0 +1,135 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+once releases begin.
+
+## [Unreleased]
+
+### Added
+
+- Phase 0 specifications: product, requirements, architecture, IPC, API
+  design, runtime distribution, plugin system, language evaluation, security
+  model, development security, live reload, remote development, inspector,
+  agent protocol, testing, benchmark methodology, branding and implementation
+  plan.
+- Research notes: Tauri community analysis, competitive analysis, automation
+  landscape, licensing, sources.
+- Architecture decision records 0001–0009.
+- Repository scaffolding: dual MIT/Apache-2.0 license, contribution guide,
+  code of conduct, security policy, governance, issue and PR templates,
+  documentation CI.
+- Phase 1 experiment plan and Linux prototypes (C, C++, Go, Zig, Rust) with
+  measurement scripts and results; C++ hardening follow-up; CLI prototype
+  (E9).
+- Phase 2 desktop runtime in `runtime/`: hardened C++17 core, PALs for
+  WebKitGTK (verified), WebView2 (cross-built) and WKWebView (not built),
+  JSON calls, binary calls, pull streams with credit, events with
+  coalescing, cancellation and timeouts; `hello`, `stream` and `bench`
+  reference apps; unit, property and sanitizer tests; four libFuzzer
+  targets; Linux and Windows cross-build CI scripts
+  ([results](runtime/RESULTS.md)).
+- Phase 2 IPC benchmark on Linux
+  ([report](benchmarks/results/2026-12-10-ipc-phase2.md)).
+- Windows cross-build with clang-cl against the MSVC headers and libraries
+  (MSVC ABI, Control Flow Guard), next to mingw-w64.
+- Phase 3: operation definitions in `runtime/ops`
+  ([ADR 0008](specs/decisions/0008-operation-definitions.md)) and
+  `tureen-opgen`, which generates the native tables, the
+  [`@tureen/api` SDK](sdk/api/README.md) and the
+  [reference docs](docs/reference/README.md); a capability, permission and
+  scope engine with explainable denials; `tureen.json` parsing; `app`,
+  `window`, `event`, `path` and `os` modules; the `modules` self-test app;
+  `tureen permissions list|explain`; property tests and a policy fuzzer.
+- Phase 4 local dev loop (Linux): the `tureen` CLI with `create`, `dev`,
+  `info`, `doctor`, `logs`, `updates`, `reload`, `snapshot`, `act`,
+  `screenshot`, `eval`, `call`, `session` and `mcp serve --stdio`;
+  `tureen-dev-runtime` with the dev bridge; live reload levels 1–3 with and
+  without Vite; per-session control sockets; `tureen doctor` warnings about
+  overlapping grants; CI stage `devloop` with the latency benchmark and the
+  scripted agent task through the CLI and MCP
+  ([results](runtime/RESULTS.md#phase-4)).
+- Phase 5 packaging and distribution (Linux): a BLAKE3 content-addressed
+  store with GC and a size budget; runtime downloads over HTTPS or from a
+  directory, verified with pinned minisign keys; `tureen.lock`;
+  `tureen runtime`, `tureen cache` (alias `store`), `tureen build` and
+  `tureen clean`; the generic `tureen-runtime` that loads a `.tpak` asset
+  pack; `tureen-release` to lay out an origin; reproducible `.tar.gz`, `.zip`
+  and zipped `.app` archives with a signing hook; `frontend.dist` and
+  `frontend.buildCommand`; third-party notices in every packaged app; CI
+  stage `dist` with tamper checks and the storage benchmark; the `pack`
+  fuzzer ([ADR 0009](specs/decisions/0009-runtime-store-and-pack-formats.md),
+  [results](runtime/RESULTS.md#phase-5)).
+- Phase 6 standard modules (Linux): `fs`, `dialog`, `clipboard`, `shell`,
+  `notification`, `menu`, `dragdrop`, `tray`, `process`, `http`, `store`,
+  `deeplink` (with single instance), `updater` (minisign and BLAKE3) and
+  `log`; session grants from native file dialogs; module settings in
+  `tureen.json`; runtime profiles `minimal`, `standard` and `full`; the
+  `todo`, `files` and `desktop` reference apps; the `modconfig` fuzzer; a
+  [module guide](docs/guides/modules.md)
+  ([ADR 0010](specs/decisions/0010-module-settings-and-session-grants.md),
+  [results](runtime/RESULTS.md#phase-6)).
+- Static documentation site generator with client-side search
+  (`scripts/docsite/`).
+- Phase 7 mobile and devices: an Android WebView host with a loopback dev
+  preview, an iOS WebKit host and a macOS worker build step, paired Linux
+  previews over TLS 1.3 with static update fan-out, and remote build
+  workers that package content-addressed builds over pinned mutual TLS;
+  Android dev enrollment by QR or USB with a Keystore identity and a
+  static preview receiver; an iOS worker adapter and device check driver;
+  loopback-only workers unless `--allow-non-loopback` is given; listener
+  lifecycle checks.
+- Phase 8 agents and testing: `tureen test` with WebView test suites,
+  failure evidence bundles and hermetic record and replay; a read-only
+  local session inspector; MCP tools for dev operations with device locks
+  and an audit log; the full agent repair loop through the CLI and MCP,
+  checked with the official Python and Go MCP SDKs.
+- Phase 9 hardening and supply chain: release verification of distribution
+  artifacts, SBOM and provenance outputs, updater rollback gated on the
+  first page load, more fuzz targets with a sharded nightly campaign,
+  GitHub Actions pinned by commit, dependency review, and the frozen
+  plugin C ABI v1 with a baseline test.
+- Phase 10 release candidate: `tureen migrate` for Tauri and Electron
+  projects, desktop installers (deb, rpm, AppImage, NSIS, MSI), reusable
+  Linux Preview runtimes, and a registered Tureen versus Tauri benchmark
+  protocol.
+- Unsigned release candidate layout (`runtime/ci/release_prepare.py`) with
+  a signing rehearsal in CI, an offline signing guide and the external
+  audit package checklist.
+- CLI installation from the signed release: `install.sh` and `install.ps1`
+  that check the minisign signature of `SHA256SUMS`, an npm wrapper for
+  `npx tureen`, `.deb` and `.rpm` packages, AUR, Nix, Homebrew, Scoop and
+  winget recipes rendered by `packaging/render.py`, and a Linux CI stage
+  that tests them against a throwaway-key candidate.
+
+### Changed
+
+- `tureen permissions` exits with 3, not 2, for configuration errors, as
+  the [exit codes](specs/product/DEVELOPER_EXPERIENCE.md#exit-codes) require.
+- Exit code 9 also covers a required artifact that is unavailable, such as
+  a runtime missing from the store with `--offline`.
+- Runtime and CLI version 0.6.0.
+- Runtime language: hardened C++ core with C ABI boundaries
+  ([ADR 0004](specs/decisions/0004-runtime-language.md), accepted
+  2026-12-09).
+- CLI language: hardened C++ with OpenSSL, linked statically
+  ([ADR 0005](specs/decisions/0005-cli-language.md), accepted 2026-12-10,
+  from experiment E9).
+- Module selection: prebuilt profiles for built-in modules, verified shared
+  libraries for third-party plugins, no link kit in 0.x
+  ([ADR 0007](specs/decisions/0007-module-selection.md)).
+- Device channel: TLS 1.3 with mutual authentication and pinned keys; QR and
+  USB pairing; code pairing deferred until a maintained standard PAKE exists
+  ([ADR 0006](specs/decisions/0006-pairing-channel.md)).
+- Target matrix: Linux minimum raised to glibc 2.35 (Ubuntu 22.04,
+  Debian 12) after checking WebKitGTK packages; Windows uses the MSVC ABI
+  with `clang-cl`.
+
+### Fixed
+
+- Pairing and worker TLS code build against OpenSSL 4.0 without deprecated
+  calls; the AUR source package now builds on Arch Linux.
+- Linux release binaries are built on Ubuntu 22.04 and checked against the
+  glibc 2.35 floor; CI tooling works with the Ubuntu 22.04 packages.
