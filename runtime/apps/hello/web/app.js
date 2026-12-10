@@ -140,10 +140,6 @@ const checks = {
   },
 };
 
-// Checks that fail on an engine for a known reason (runtime/RESULTS.md).
-// They still run and are reported, but do not fail the self-test there.
-const knownGaps = window.chrome && window.chrome.webview ? ["noEval"] : [];
-
 async function selftest() {
   const results = [];
   let ok = true;
@@ -155,9 +151,8 @@ async function selftest() {
       await fn();
       results.push({ name, ok: true, ms: Math.round(performance.now() - t0) });
     } catch (e) {
-      const knownGap = knownGaps.includes(name);
-      if (!knownGap) ok = false;
-      results.push({ name, ok: false, knownGap, error: String((e && e.message) || e) });
+      ok = false;
+      results.push({ name, ok: false, error: String((e && e.message) || e) });
     }
   }
   await T.invoke("test.report", { app: "hello", ok, results, userAgent: navigator.userAgent });

@@ -768,6 +768,15 @@ TEST(updater_signed_manifest) {
     };
     CHECK(contains(f.call("updater.install"), "E_IO"));
     CHECK(update::pointer(app_dir, ".tureen-trial").empty());
+    // The pool thread removes the failed staging directory and releases the
+    // install lock after the reply; wait for both so the next round neither
+    // sees an old directory nor gets E_BUSY.
+    fake::settle([&] {
+      for (const auto &dir : fsys::directory_iterator(app_dir))
+        if (dir.path().filename().string().rfind(".tureen-update-", 0) == 0) return false;
+      update::Lock probe(update::root(app_dir));
+      return probe.held();
+    }, 10000);
   }
   on_second_download = {};
   fsys::create_directory(app_dir + "/keep-dir");
