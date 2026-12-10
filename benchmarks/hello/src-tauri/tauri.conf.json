@@ -1,0 +1,8 @@
+{
+  "productName": "Hello",
+  "version": "0.1.0",
+  "identifier": "dev.tureen.bench",
+  "build": {"frontendDist": "../web"},
+  "app": {"windows": [{"title":"Hello","width":800,"height":600}]},
+  "bundle": {"active": true, "targets": ["deb"], "icon": ["icons/icon.png"]}
+}

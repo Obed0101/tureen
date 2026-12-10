@@ -1,0 +1,6 @@
+{
+  "app": {"id":"dev.tureen.bench","name":"Hello","version":"0.1.0"},
+  "frontend": {"root":"web"},
+  "windows": [{"label":"main","title":"Hello","width":800,"height":600}],
+  "capabilities": []
+}
