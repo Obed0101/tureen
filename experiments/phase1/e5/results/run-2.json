@@ -1,0 +1,278 @@
+{
+  "result": {
+    "timer": {
+      "crossOriginIsolated": true,
+      "resolution_ms": 1
+    },
+    "runs": {
+      "up.fetch:1024": {
+        "iters": 300,
+        "mean_ms": 0.09,
+        "median_ms": 0,
+        "p99_ms": 1,
+        "max_ms": 2,
+        "mib_per_s": 10.850694444444445
+      },
+      "up.message_b64:1024": {
+        "iters": 300,
+        "mean_ms": 0.04666666666666667,
+        "median_ms": 0,
+        "p99_ms": 1,
+        "max_ms": 1,
+        "mib_per_s": 20.926339285714285
+      },
+      "down.fetch:1024": {
+        "iters": 300,
+        "mean_ms": 0.06333333333333334,
+        "median_ms": 0,
+        "p99_ms": 1,
+        "max_ms": 1,
+        "mib_per_s": 15.419407894736842
+      },
+      "down.message_b64:1024": {
+        "iters": 300,
+        "mean_ms": 0.04,
+        "median_ms": 0,
+        "p99_ms": 1,
+        "max_ms": 1,
+        "mib_per_s": 24.4140625
+      },
+      "up.fetch:65536": {
+        "iters": 200,
+        "mean_ms": 0.125,
+        "median_ms": 0,
+        "p99_ms": 1,
+        "max_ms": 1,
+        "mib_per_s": 500
+      },
+      "up.message_b64:65536": {
+        "iters": 200,
+        "mean_ms": 0.49,
+        "median_ms": 0,
+        "p99_ms": 1,
+        "max_ms": 2,
+        "mib_per_s": 127.55102040816325
+      },
+      "down.fetch:65536": {
+        "iters": 200,
+        "mean_ms": 0.165,
+        "median_ms": 0,
+        "p99_ms": 1,
+        "max_ms": 1,
+        "mib_per_s": 378.78787878787875
+      },
+      "down.message_b64:65536": {
+        "iters": 200,
+        "mean_ms": 0.28,
+        "median_ms": 0,
+        "p99_ms": 1,
+        "max_ms": 1,
+        "mib_per_s": 223.21428571428572
+      },
+      "up.fetch:1048576": {
+        "iters": 40,
+        "mean_ms": 0.875,
+        "median_ms": 1,
+        "p99_ms": 1,
+        "max_ms": 1,
+        "mib_per_s": 1142.8571428571427
+      },
+      "up.message_b64:1048576": {
+        "iters": 40,
+        "mean_ms": 5.8,
+        "median_ms": 6,
+        "p99_ms": 7,
+        "max_ms": 7,
+        "mib_per_s": 172.41379310344826
+      },
+      "down.fetch:1048576": {
+        "iters": 40,
+        "mean_ms": 1.775,
+        "median_ms": 2,
+        "p99_ms": 3,
+        "max_ms": 3,
+        "mib_per_s": 563.3802816901409
+      },
+      "down.message_b64:1048576": {
+        "iters": 40,
+        "mean_ms": 3.425,
+        "median_ms": 3,
+        "p99_ms": 4,
+        "max_ms": 4,
+        "mib_per_s": 291.970802919708
+      },
+      "up.fetch:16777216": {
+        "iters": 8,
+        "mean_ms": 14.375,
+        "median_ms": 14,
+        "p99_ms": 16,
+        "max_ms": 16,
+        "mib_per_s": 1113.0434782608695
+      },
+      "up.message_b64:16777216": {
+        "iters": 8,
+        "mean_ms": 93.625,
+        "median_ms": 93,
+        "p99_ms": 95,
+        "max_ms": 95,
+        "mib_per_s": 170.89452603471295
+      },
+      "down.fetch:16777216": {
+        "iters": 8,
+        "mean_ms": 39.125,
+        "median_ms": 38,
+        "p99_ms": 43,
+        "max_ms": 43,
+        "mib_per_s": 408.9456869009585
+      },
+      "down.message_b64:16777216": {
+        "iters": 8,
+        "mean_ms": 66.375,
+        "median_ms": 65,
+        "p99_ms": 74,
+        "max_ms": 74,
+        "mib_per_s": 241.05461393596985
+      }
+    },
+    "stream": [
+      {
+        "bytes": 268435456,
+        "chunk": 16384,
+        "reads": 27509,
+        "ms": 878,
+        "mib_per_s": 291.57175398633257,
+        "pulled_at_pause": null,
+        "pulled_after_pause": null
+      },
+      {
+        "bytes": 268435456,
+        "chunk": 65536,
+        "reads": 26168,
+        "ms": 991,
+        "mib_per_s": 258.3249243188698,
+        "pulled_at_pause": null,
+        "pulled_after_pause": null
+      },
+      {
+        "bytes": 268435456,
+        "chunk": 1048576,
+        "reads": 20350,
+        "ms": 801,
+        "mib_per_s": 319.60049937578026,
+        "pulled_at_pause": null,
+        "pulled_after_pause": null
+      }
+    ],
+    "backpressure": {
+      "bytes": 67108864,
+      "chunk": 65536,
+      "reads": 3,
+      "ms": 2002,
+      "mib_per_s": 31.968031968031973,
+      "pulled_at_pause": 90112,
+      "pulled_after_pause": 67108864
+    },
+    "upload_stream": {
+      "supported": false,
+      "error": "NotSupportedError: ReadableStream uploading is not supported"
+    }
+  },
+  "memory": {
+    "up.fetch:1024": {
+      "start_mb": 457.9765625,
+      "peak_mb": 478.8515625,
+      "peak_above_start_mb": 20.875
+    },
+    "up.message_b64:1024": {
+      "start_mb": 478.8515625,
+      "peak_mb": 481.44921875,
+      "peak_above_start_mb": 2.59765625
+    },
+    "down.fetch:1024": {
+      "start_mb": 481.44921875,
+      "peak_mb": 484.41015625,
+      "peak_above_start_mb": 2.9609375
+    },
+    "down.message_b64:1024": {
+      "start_mb": 484.41015625,
+      "peak_mb": 487.9375,
+      "peak_above_start_mb": 3.52734375
+    },
+    "up.fetch:65536": {
+      "start_mb": 487.9375,
+      "peak_mb": 489.265625,
+      "peak_above_start_mb": 1.328125
+    },
+    "up.message_b64:65536": {
+      "start_mb": 489.265625,
+      "peak_mb": 515.6484375,
+      "peak_above_start_mb": 26.3828125
+    },
+    "down.fetch:65536": {
+      "start_mb": 515.6484375,
+      "peak_mb": 521.64453125,
+      "peak_above_start_mb": 5.99609375
+    },
+    "down.message_b64:65536": {
+      "start_mb": 521.64453125,
+      "peak_mb": 549.40234375,
+      "peak_above_start_mb": 27.7578125
+    },
+    "up.fetch:1048576": {
+      "start_mb": 549.40234375,
+      "peak_mb": 569.90625,
+      "peak_above_start_mb": 20.50390625
+    },
+    "up.message_b64:1048576": {
+      "start_mb": 569.90625,
+      "peak_mb": 589.20703125,
+      "peak_above_start_mb": 19.30078125
+    },
+    "down.fetch:1048576": {
+      "start_mb": 584.8203125,
+      "peak_mb": 597.6875,
+      "peak_above_start_mb": 12.8671875
+    },
+    "down.message_b64:1048576": {
+      "start_mb": 595.25390625,
+      "peak_mb": 706.76171875,
+      "peak_above_start_mb": 111.5078125
+    },
+    "up.fetch:16777216": {
+      "start_mb": 706.76171875,
+      "peak_mb": 848.53125,
+      "peak_above_start_mb": 141.76953125
+    },
+    "up.message_b64:16777216": {
+      "start_mb": 817.94921875,
+      "peak_mb": 796.625,
+      "peak_above_start_mb": -21.32421875
+    },
+    "down.fetch:16777216": {
+      "start_mb": 794.71484375,
+      "peak_mb": 921.66015625,
+      "peak_above_start_mb": 126.9453125
+    },
+    "down.message_b64:16777216": {
+      "start_mb": 921.66015625,
+      "peak_mb": 1018.2734375,
+      "peak_above_start_mb": 96.61328125
+    },
+    "stream": {
+      "start_mb": 1005.39453125,
+      "peak_mb": 1033.91796875,
+      "peak_above_start_mb": 28.5234375
+    },
+    "backpressure": {
+      "start_mb": 559.34765625,
+      "peak_mb": 694.9375,
+      "peak_above_start_mb": 135.58984375
+    },
+    "end": {
+      "start_mb": 592.734375,
+      "peak_mb": 360.9140625,
+      "peak_above_start_mb": -231.8203125
+    }
+  },
+  "exit": 0
+}

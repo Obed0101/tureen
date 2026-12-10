@@ -1,0 +1,189 @@
+{
+  "binaries": {
+    "cpp-dyn-full/app": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-full/modules/libtureen_clipboard.so": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": false,
+      "stack_protector": false,
+      "libstdcxx": false,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-full/modules/libtureen_dialog.so": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": false,
+      "stack_protector": false,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-full/modules/libtureen_fs.so": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": false,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-full/modules/libtureen_menu.so": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-full/modules/libtureen_notification.so": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": false,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-full/modules/libtureen_process.so": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": false,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-full/modules/libtureen_shell.so": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": false,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-full/modules/libtureen_sql.so": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": false,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-full/modules/libtureen_store.so": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": false,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-minimal/app": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-dyn-standard/app": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-kit-full/app": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-kit-minimal/app": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-kit-standard/app": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-profile-full/app": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-profile-minimal/app": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    },
+    "cpp-profile-standard/app": {
+      "pie_or_dyn": true,
+      "relro": true,
+      "bind_now": true,
+      "nx_stack": true,
+      "fortify": true,
+      "stack_protector": true,
+      "libstdcxx": true,
+      "section_tureen_mods": true
+    }
+  },
+  "kit": {
+    "files": 11,
+    "bytes": 2432632,
+    "tar_xz": 599092
+  }
+}

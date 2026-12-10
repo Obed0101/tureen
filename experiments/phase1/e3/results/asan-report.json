@@ -1,0 +1,39 @@
+{
+  "asan_errors": [],
+  "leak_reports_total": 245,
+  "by_innermost_host_function": {
+    "Indirect via main": {
+      "reports": 111,
+      "bytes": 120180,
+      "first_library": {
+        "libfontconfig.so.1": 100,
+        "libdbus-1.so.3": 9,
+        "libGLX_mesa.so.0": 2
+      }
+    },
+    "Indirect via (no host frame)": {
+      "reports": 108,
+      "bytes": 8420,
+      "first_library": {
+        "libfontconfig.so.1": 108
+      }
+    },
+    "Direct via main": {
+      "reports": 24,
+      "bytes": 4276,
+      "first_library": {
+        "libjavascriptcoregtk-4.1.so.0": 15,
+        "libdbus-1.so.3": 4,
+        "libGLX_mesa.so.0": 3,
+        "libfontconfig.so.1": 2
+      }
+    },
+    "Direct via (no host frame)": {
+      "reports": 2,
+      "bytes": 1792,
+      "first_library": {
+        "libfontconfig.so.1": 2
+      }
+    }
+  }
+}

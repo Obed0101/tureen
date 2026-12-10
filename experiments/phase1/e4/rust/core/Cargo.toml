@@ -1,0 +1,33 @@
+[package]
+name = "tureen-e4-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+tureen-e4-api.workspace = true
+wry = "0.53"
+tao = "0.34"
+gtk.workspace = true
+glib.workspace = true
+libc = "0.2"
+serde_json = "1"
+tureen-mod-fs = { path = "../mods/fs", optional = true }
+tureen-mod-clipboard = { path = "../mods/clipboard", optional = true }
+tureen-mod-dialog = { path = "../mods/dialog", optional = true }
+tureen-mod-shell = { path = "../mods/shell", optional = true }
+tureen-mod-notification = { path = "../mods/notification", optional = true }
+tureen-mod-menu = { path = "../mods/menu", optional = true }
+tureen-mod-store = { path = "../mods/store", optional = true }
+tureen-mod-process = { path = "../mods/process", optional = true }
+tureen-mod-sql = { path = "../mods/sql", optional = true }
+
+# Module profiles (see API_DESIGN module catalog): minimal = core only.
+[features]
+default = []
+standard = [
+  "dep:tureen-mod-fs", "dep:tureen-mod-clipboard", "dep:tureen-mod-dialog",
+  "dep:tureen-mod-shell", "dep:tureen-mod-notification", "dep:tureen-mod-menu",
+]
+full = ["standard", "dep:tureen-mod-store", "dep:tureen-mod-process", "dep:tureen-mod-sql"]

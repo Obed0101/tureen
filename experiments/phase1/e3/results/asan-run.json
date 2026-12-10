@@ -1,0 +1,363 @@
+{
+  "exit": 1,
+  "wall_s": 50.75,
+  "results": [
+    {
+      "phase": "main",
+      "rtt": {
+        "n": 1999,
+        "mean_us": 401.02,
+        "p50_us": 394.19,
+        "p95_us": 437.19,
+        "p99_us": 492.7,
+        "max_us": 4404.76
+      },
+      "dup": {
+        "first": "1first",
+        "second": "0E_INVALID_ARGUMENT",
+        "unknown": "E_UNSUPPORTED"
+      },
+      "burst_default_limit": {
+        "n": 10000,
+        "op": "sleep",
+        "ms": 20,
+        "limit": 1024,
+        "settled": 10000,
+        "wall_ms": 2664,
+        "ok": 10000,
+        "native": {
+          "calls_alive": 0,
+          "windows_alive": 1,
+          "streams_alive": 0,
+          "jobs_alive": 0,
+          "observed_cancel": 0,
+          "dropped_late": 0,
+          "cancelled_by_js": 0,
+          "cancelled_on_close": 0,
+          "cancelled_on_nav": 0,
+          "limit_rejects": 0,
+          "dup_rejects": 1,
+          "unknown_rejects": 1,
+          "credit_violations": 0,
+          "chunks_dropped_closed": 0,
+          "max_inflight": 695,
+          "rss_kb": 351652
+        }
+      },
+      "burst_10k": {
+        "n": 10000,
+        "op": "sleep",
+        "ms": 20,
+        "limit": 16384,
+        "settled": 10000,
+        "wall_ms": 2621,
+        "ok": 10000,
+        "native": {
+          "calls_alive": 0,
+          "windows_alive": 1,
+          "streams_alive": 0,
+          "jobs_alive": 0,
+          "observed_cancel": 0,
+          "dropped_late": 0,
+          "cancelled_by_js": 0,
+          "cancelled_on_close": 0,
+          "cancelled_on_nav": 0,
+          "limit_rejects": 0,
+          "dup_rejects": 1,
+          "unknown_rejects": 1,
+          "credit_violations": 0,
+          "chunks_dropped_closed": 0,
+          "max_inflight": 712,
+          "rss_kb": 411064
+        }
+      },
+      "burst_echo_10k": {
+        "n": 10000,
+        "op": "echo",
+        "ms": 0,
+        "limit": 16384,
+        "settled": 10000,
+        "wall_ms": 3827,
+        "ok": 10000,
+        "native": {
+          "calls_alive": 0,
+          "windows_alive": 1,
+          "streams_alive": 0,
+          "jobs_alive": 0,
+          "observed_cancel": 0,
+          "dropped_late": 0,
+          "cancelled_by_js": 0,
+          "cancelled_on_close": 0,
+          "cancelled_on_nav": 0,
+          "limit_rejects": 0,
+          "dup_rejects": 1,
+          "unknown_rejects": 1,
+          "credit_violations": 0,
+          "chunks_dropped_closed": 0,
+          "max_inflight": 0,
+          "rss_kb": 480344
+        }
+      },
+      "cancel": {
+        "calls": 1064,
+        "aborted": 532,
+        "abort_to_reject_ms": 5,
+        "per": {
+          "sleep": {
+            "ok": 500,
+            "E_CANCELLED": 500
+          },
+          "spin": {
+            "ok": 32,
+            "E_CANCELLED": 32
+          }
+        },
+        "before": {
+          "calls_alive": 0,
+          "windows_alive": 1,
+          "streams_alive": 0,
+          "jobs_alive": 0,
+          "observed_cancel": 0,
+          "dropped_late": 0,
+          "cancelled_by_js": 0,
+          "cancelled_on_close": 0,
+          "cancelled_on_nav": 0,
+          "limit_rejects": 0,
+          "dup_rejects": 1,
+          "unknown_rejects": 1,
+          "credit_violations": 0,
+          "chunks_dropped_closed": 0,
+          "max_inflight": 0,
+          "rss_kb": 480368
+        },
+        "after": {
+          "calls_alive": 0,
+          "windows_alive": 1,
+          "streams_alive": 0,
+          "jobs_alive": 0,
+          "observed_cancel": 31,
+          "dropped_late": 31,
+          "cancelled_by_js": 531,
+          "cancelled_on_close": 0,
+          "cancelled_on_nav": 0,
+          "limit_rejects": 0,
+          "dup_rejects": 1,
+          "unknown_rejects": 1,
+          "credit_violations": 0,
+          "chunks_dropped_closed": 0,
+          "max_inflight": 1064,
+          "rss_kb": 490540
+        }
+      },
+      "streams": [
+        {
+          "sid": 1,
+          "chunk": 65536,
+          "window": 4,
+          "chunks": 4096,
+          "ms": 9197,
+          "mib_per_s": 27.835163640317496
+        },
+        {
+          "sid": 2,
+          "chunk": 65536,
+          "window": 16,
+          "chunks": 4096,
+          "ms": 8679,
+          "mib_per_s": 29.49648577025003
+        },
+        {
+          "sid": 3,
+          "chunk": 1048576,
+          "window": 4,
+          "chunks": 256,
+          "ms": 4133,
+          "mib_per_s": 61.94047907089281
+        }
+      ],
+      "stream_pause": {
+        "sid": 4,
+        "chunk": 65536,
+        "window": 4,
+        "chunks": 1024,
+        "at_pause": {
+          "produced": 4,
+          "acked": 0,
+          "max_ahead": 4
+        },
+        "after_pause": {
+          "produced": 4,
+          "acked": 0,
+          "max_ahead": 4
+        },
+        "ms": 4277,
+        "mib_per_s": 14.963759644610708
+      },
+      "stream_cancel": {
+        "sid": 5,
+        "chunk": 65536,
+        "window": 4,
+        "chunks": 1024,
+        "cancelled_outstanding": 1,
+        "read_before_cancel": 100
+      },
+      "credit": {
+        "first_ok": true,
+        "beyond_ok": false
+      },
+      "settled_twice": 0,
+      "stats_before_nav": {
+        "calls_alive": 0,
+        "windows_alive": 1,
+        "streams_alive": 0,
+        "jobs_alive": 0,
+        "observed_cancel": 31,
+        "dropped_late": 31,
+        "cancelled_by_js": 531,
+        "cancelled_on_close": 0,
+        "cancelled_on_nav": 0,
+        "limit_rejects": 0,
+        "dup_rejects": 1,
+        "unknown_rejects": 1,
+        "credit_violations": 1,
+        "chunks_dropped_closed": 1,
+        "max_inflight": 1064,
+        "rss_kb": 572864
+      }
+    },
+    {
+      "phase": "after_nav",
+      "stats": {
+        "calls_alive": 0,
+        "windows_alive": 1,
+        "streams_alive": 0,
+        "jobs_alive": 0,
+        "observed_cancel": 39,
+        "dropped_late": 39,
+        "cancelled_by_js": 531,
+        "cancelled_on_close": 0,
+        "cancelled_on_nav": 508,
+        "limit_rejects": 0,
+        "dup_rejects": 1,
+        "unknown_rejects": 1,
+        "credit_violations": 1,
+        "chunks_dropped_closed": 5,
+        "max_inflight": 508,
+        "rss_kb": 574308
+      }
+    }
+  ],
+  "final": {
+    "stats": {
+      "calls_alive": 0,
+      "windows_alive": 0,
+      "streams_alive": 0,
+      "jobs_alive": 0,
+      "observed_cancel": 194,
+      "dropped_late": 199,
+      "cancelled_by_js": 531,
+      "cancelled_on_close": 9368,
+      "cancelled_on_nav": 508,
+      "limit_rejects": 0,
+      "dup_rejects": 1,
+      "unknown_rejects": 1,
+      "credit_violations": 1,
+      "chunks_dropped_closed": 45,
+      "max_inflight": 991,
+      "rss_kb": 593088
+    },
+    "cycles": [
+      {
+        "cycle": 1,
+        "rss_kb": 567328,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      },
+      {
+        "cycle": 2,
+        "rss_kb": 576868,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      },
+      {
+        "cycle": 3,
+        "rss_kb": 583368,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      },
+      {
+        "cycle": 4,
+        "rss_kb": 586956,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      },
+      {
+        "cycle": 5,
+        "rss_kb": 583584,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      },
+      {
+        "cycle": 6,
+        "rss_kb": 589868,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      },
+      {
+        "cycle": 7,
+        "rss_kb": 595912,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      },
+      {
+        "cycle": 8,
+        "rss_kb": 601128,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      },
+      {
+        "cycle": 9,
+        "rss_kb": 606480,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      },
+      {
+        "cycle": 10,
+        "rss_kb": 589568,
+        "children": 1,
+        "calls_alive": 0,
+        "windows_alive": 0,
+        "streams_alive": 0,
+        "jobs_alive": 0
+      }
+    ]
+  },
+  "stderr_tail": []
+}

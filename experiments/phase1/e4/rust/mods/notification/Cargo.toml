@@ -1,0 +1,11 @@
+[package]
+name = "tureen-mod-notification"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+tureen-e4-api.workspace = true
+gio.workspace = true
+glib.workspace = true

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Tureen E3</title></head>
+<body>
+<p id="status">running</p>
+<script>
+// E3: call lifecycle. Every call must settle exactly once in JS; the host
+// counts its own objects so leaks show up as non-zero "alive" counters.
+const H = window.webkit.messageHandlers;
+const ctl = (m) => H.ctl.postMessage(m);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const params = new URLSearchParams(location.search);
+const mode = params.get("mode");
+let nextId = 1;
+let settledTwice = 0;
+
+class CallError extends Error { constructor(code) { super(code); this.code = code; } }
+
+// SDK-like call: the promise settles once, from the reply or from abort.
+function call(op, ms = 0, arg = "x", signal) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const settle = (f, v) => { if (done) { settledTwice++; return; } done = true; f(v); };
+    if (signal) {
+      if (signal.aborted) return settle(reject, new CallError("E_CANCELLED"));
+      signal.addEventListener("abort", () => {
+        if (done) return;
+        H.ipc.postMessage(`x ${id}`);
+        settle(reject, new CallError("E_CANCELLED"));
+      }, { once: true });
+    }
+    H.ipc.postMessage(`c ${id} ${op} ${ms} ${arg}`).then((r) => {
+      if (done) return;             // late reply for a cancelled call
+      if (r[0] === "1") settle(resolve, r.slice(1)); else settle(reject, new CallError(r.slice(1)));
+    }, (e) => settle(reject, new CallError("E_INTERNAL:" + e)));
+  });
+}
+
+function tally(results) {
+  const t = { ok: 0 };
+  for (const r of results) {
+    if (r.status === "fulfilled") t.ok++;
+    else { const c = r.reason && r.reason.code || String(r.reason); t[c] = (t[c] || 0) + 1; }
+  }
+  return t;
+}
+
+async function rttPhase(n) {
+  await ctl(`rtt ${n}`);
+  for (let i = 0; i < n; i++) await call("echo", 0, "e");
+  return JSON.parse(await ctl("rtt_get"));
+}
+
+async function burst(n, op, ms, limit) {
+  await ctl(`limit ${limit}`);
+  const t0 = performance.now();
+  const results = await Promise.allSettled(Array.from({ length: n }, () => call(op, ms)));
+  const t = tally(results);
+  return { n, op, ms, limit, settled: results.length, wall_ms: performance.now() - t0, ...t,
+           native: JSON.parse(await ctl("stats")) };
+}
+
+async function cancelPhase() {
+  await ctl("limit 16384");
+  const before = JSON.parse(await ctl("stats"));
+  const acs = [], ps = [], kinds = [];
+  for (let i = 0; i < 1000; i++) { const a = new AbortController(); acs.push(a); kinds.push("sleep"); ps.push(call("sleep", 2000, "s", a.signal)); }
+  for (let i = 0; i < 64; i++) { const a = new AbortController(); acs.push(a); kinds.push("spin"); ps.push(call("spin", 200, "p", a.signal)); }
+  await sleep(100);
+  const t0 = performance.now();
+  for (let i = 0; i < acs.length; i += 2) acs[i].abort();
+  // Rejection is synchronous with abort; measure until the microtasks ran.
+  const early = await Promise.allSettled(ps.filter((_, i) => i % 2 === 0));
+  const abortToReject = performance.now() - t0;
+  const results = await Promise.allSettled(ps);
+  await sleep(300);
+  const after = JSON.parse(await ctl("stats"));
+  const per = { sleep: tally(results.filter((_, i) => kinds[i] === "sleep")), spin: tally(results.filter((_, i) => kinds[i] === "spin")) };
+  return { calls: ps.length, aborted: early.length, abort_to_reject_ms: abortToReject, per, before, after };
+}
+
+async function dupAndUnknown() {
+  // Same id twice while the first is in flight: the second must be rejected.
+  const id = 900000000;
+  const a = H.ipc.postMessage(`c ${id} sleep 100 first`);
+  const b = H.ipc.postMessage(`c ${id} sleep 100 second`);
+  const unknown = await call("nope").then(() => "resolved", (e) => e.code);
+  return { first: await a, second: await b, unknown };
+}
+
+let sid = 1;
+async function stream(chunk, win, nchunks, opts = {}) {
+  const id = sid++;
+  let acked = 0, next = 0, got = 0;
+  const inflight = new Map();
+  const url = (seq) => `tureen://app/s?sid=${id}&seq=${seq}&ack=${acked}&c=${chunk}&w=${win}&n=${nchunks}`;
+  const req = (seq) => { inflight.set(seq, fetch(url(seq)).then((r) => { if (!r.ok) throw new Error("status " + r.status); return r.arrayBuffer(); })); };
+  const t0 = performance.now();
+  const out = { sid: id, chunk, window: win, chunks: nchunks };
+  req(next++);                       // the first request creates the stream
+  for (let seq = 0; seq < nchunks; seq++) {
+    while (next < Math.min(nchunks, acked + win)) req(next++);
+    const buf = new Uint8Array(await inflight.get(seq));
+    inflight.delete(seq);
+    if (buf.length !== chunk || buf[1] !== ((31 + seq) & 255)) throw new Error(`chunk ${seq} bad`);
+    got += buf.length;
+    acked = seq + 1;
+    if (opts.pauseAfterFirst && seq === 0) {
+      out.at_pause = JSON.parse(await ctl(`produced ${id}`));
+      await sleep(opts.pauseAfterFirst);
+      out.after_pause = JSON.parse(await ctl(`produced ${id}`));
+    }
+    if (opts.cancelAt && seq + 1 === opts.cancelAt) {
+      await ctl(`scancel ${id}`);
+      const rest = await Promise.allSettled([...inflight.values()]);
+      out.cancelled_outstanding = rest.filter((r) => r.status === "rejected").length;
+      out.read_before_cancel = seq + 1;
+      return out;
+    }
+    if (opts.leaveOpenAt && seq + 1 === opts.leaveOpenAt) return out;   // requests stay outstanding
+  }
+  out.ms = performance.now() - t0;
+  out.mib_per_s = got / (1 << 20) / (out.ms / 1000);
+  return out;
+}
+
+async function creditViolation() {
+  // A request beyond the granted window must be refused.
+  const id = sid++;
+  const first = await fetch(`tureen://app/s?sid=${id}&seq=0&ack=0&c=1024&w=2&n=10`).then((r) => r.ok, () => false);
+  const beyond = await fetch(`tureen://app/s?sid=${id}&seq=5&ack=0&c=1024&w=2&n=10`).then((r) => r.ok, () => false);
+  await ctl(`scancel ${id}`);
+  return { first_ok: first, beyond_ok: beyond };
+}
+
+async function main() {
+  const out = {};
+  try {
+    out.rtt = await rttPhase(2000);
+    out.dup = await dupAndUnknown();
+    out.burst_default_limit = await burst(10000, "sleep", 20, 1024);
+    out.burst_10k = await burst(10000, "sleep", 20, 16384);
+    out.burst_echo_10k = await burst(10000, "echo", 0, 16384);
+    out.cancel = await cancelPhase();
+    out.streams = [];
+    for (const [c, w] of [[65536, 4], [65536, 16], [1 << 20, 4]]) out.streams.push(await stream(c, w, (256 << 20) / c));
+    out.stream_pause = await stream(65536, 4, 1024, { pauseAfterFirst: 2000 });
+    out.stream_cancel = await stream(65536, 4, 1024, { cancelAt: 100 });
+    out.credit = await creditViolation();
+    out.settled_twice = settledTwice;
+    out.stats_before_nav = JSON.parse(await ctl("stats"));
+  } catch (e) {
+    out.error = String(e && e.stack || e);
+  }
+  await ctl("result:" + JSON.stringify({ phase: "main", ...out }));
+  // Navigate away with calls in flight; the host must cancel them.
+  await ctl("limit 16384");
+  for (let i = 0; i < 500; i++) call("sleep", 1000, "n").catch(() => {});
+  for (let i = 0; i < 8; i++) call("spin", 300, "n").catch(() => {});
+  stream(65536, 4, 1024, { leaveOpenAt: 3 }).catch(() => {});
+  await sleep(50);
+  location.replace("page.html?mode=after_nav&cycle=0");
+}
+
+async function afterNav() {
+  await sleep(1500);
+  const stats = JSON.parse(await ctl("stats"));
+  await ctl("result:" + JSON.stringify({ phase: "after_nav", stats }));
+  await ctl("next");
+}
+
+async function cycle() {
+  // Close the window with calls and a stream in flight.
+  await ctl("limit 16384");
+  for (let i = 0; i < 1000; i++) call("sleep", 50 + (i * 7919) % 950, "c").catch(() => {});
+  for (let i = 0; i < 16; i++) call("spin", 100, "c").catch(() => {});
+  stream(65536, 4, 1024, { leaveOpenAt: 10 }).catch(() => {});
+  await sleep(100);
+  await ctl("next");
+}
+
+if (mode === "main") main();
+else if (mode === "after_nav") afterNav();
+else cycle();
+</script>
+</body>
+</html>

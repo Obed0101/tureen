@@ -1,0 +1,8 @@
+== zig profile minimal ReleaseSafe
+  TLS            0x03a960 0x000000000103b960 0x000000000103b960 0x000000 0x040018 R   0x8
+== zig profile minimal ReleaseSmall
+  no TLS segment
+== zig profile standard ReleaseSafe
+  TLS            0x03d3c0 0x000000000103e3c0 0x000000000103e3c0 0x000000 0x040018 R   0x8
+== zig profile standard ReleaseSmall
+  no TLS segment

@@ -1,0 +1,11 @@
+[package]
+name = "tureen-mod-menu"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+tureen-e4-api.workspace = true
+gtk.workspace = true
+glib.workspace = true

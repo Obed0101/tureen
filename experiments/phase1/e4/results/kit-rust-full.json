@@ -1,0 +1,16 @@
+{
+  "modules": [
+    "fs",
+    "clipboard",
+    "dialog",
+    "shell",
+    "notification",
+    "menu",
+    "store",
+    "process",
+    "sql"
+  ],
+  "link_s": 0.041,
+  "module_objects": 9,
+  "linker": "cc"
+}

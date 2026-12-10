@@ -1,0 +1,647 @@
+{
+  "cpp-dyn-full": {
+    "lang": "cpp",
+    "mechanism": "dyn",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 26920,
+          "xz": 7988
+        },
+        "modules/libtureen_clipboard.so": {
+          "bytes": 14304,
+          "xz": 1844
+        },
+        "modules/libtureen_dialog.so": {
+          "bytes": 14400,
+          "xz": 2288
+        },
+        "modules/libtureen_fs.so": {
+          "bytes": 14400,
+          "xz": 4488
+        },
+        "modules/libtureen_menu.so": {
+          "bytes": 14400,
+          "xz": 3044
+        },
+        "modules/libtureen_notification.so": {
+          "bytes": 14400,
+          "xz": 3192
+        },
+        "modules/libtureen_process.so": {
+          "bytes": 14400,
+          "xz": 2020
+        },
+        "modules/libtureen_shell.so": {
+          "bytes": 14400,
+          "xz": 2116
+        },
+        "modules/libtureen_sql.so": {
+          "bytes": 1111952,
+          "xz": 515252
+        },
+        "modules/libtureen_store.so": {
+          "bytes": 14400,
+          "xz": 2836
+        }
+      },
+      "bytes": 1253976,
+      "xz": 545068
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu",
+          "store",
+          "process",
+          "sql"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu",
+          "store": "store",
+          "process": "process",
+          "sql": "sql"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.46.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 49.896612000000005,
+        "p95": 52.164164,
+        "min": 47.781088
+      },
+      "gtk_init_us": {
+        "median": 23604.0835,
+        "p95": 24572.322,
+        "min": 22493.152
+      },
+      "module_init_us": {
+        "median": 1131.0825,
+        "p95": 1166.491,
+        "min": 998.228
+      }
+    }
+  },
+  "cpp-dyn-minimal": {
+    "lang": "cpp",
+    "mechanism": "dyn",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 26920,
+          "xz": 7988
+        }
+      },
+      "bytes": 26920,
+      "xz": 7988
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 48.154493,
+        "p95": 49.310372,
+        "min": 46.425614
+      },
+      "gtk_init_us": {
+        "median": 23212.091,
+        "p95": 24053.503,
+        "min": 22415.466
+      },
+      "module_init_us": {
+        "median": 13.0795,
+        "p95": 15.273,
+        "min": 10.997
+      }
+    }
+  },
+  "cpp-dyn-standard": {
+    "lang": "cpp",
+    "mechanism": "dyn",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 26920,
+          "xz": 7988
+        },
+        "modules/libtureen_clipboard.so": {
+          "bytes": 14304,
+          "xz": 1844
+        },
+        "modules/libtureen_dialog.so": {
+          "bytes": 14400,
+          "xz": 2288
+        },
+        "modules/libtureen_fs.so": {
+          "bytes": 14400,
+          "xz": 4488
+        },
+        "modules/libtureen_menu.so": {
+          "bytes": 14400,
+          "xz": 3044
+        },
+        "modules/libtureen_notification.so": {
+          "bytes": 14400,
+          "xz": 3192
+        },
+        "modules/libtureen_shell.so": {
+          "bytes": 14400,
+          "xz": 2116
+        }
+      },
+      "bytes": 113224,
+      "xz": 24960
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 48.2685995,
+        "p95": 49.369561,
+        "min": 46.166495
+      },
+      "gtk_init_us": {
+        "median": 23625.120499999997,
+        "p95": 24294.335,
+        "min": 23126.352
+      },
+      "module_init_us": {
+        "median": 736.1395,
+        "p95": 757.717,
+        "min": 705.879
+      }
+    }
+  },
+  "cpp-kit-full": {
+    "lang": "cpp",
+    "mechanism": "kit",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 1141016,
+          "xz": 527800
+        }
+      },
+      "bytes": 1141016,
+      "xz": 527800
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu",
+          "store",
+          "process",
+          "sql"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu",
+          "store": "store",
+          "process": "process",
+          "sql": "sql"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.54.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 48.364959,
+        "p95": 50.340568,
+        "min": 44.8239
+      },
+      "gtk_init_us": {
+        "median": 23550.283499999998,
+        "p95": 23946.402,
+        "min": 22076.096
+      },
+      "module_init_us": {
+        "median": 8.407,
+        "p95": 9.143,
+        "min": 7.121
+      }
+    }
+  },
+  "cpp-kit-minimal": {
+    "lang": "cpp",
+    "mechanism": "kit",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 26920,
+          "xz": 8484
+        }
+      },
+      "bytes": 26920,
+      "xz": 8484
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 48.5593505,
+        "p95": 49.820367,
+        "min": 46.665935
+      },
+      "gtk_init_us": {
+        "median": 22606.7975,
+        "p95": 23755.997,
+        "min": 22235.916
+      },
+      "module_init_us": {
+        "median": 4.737,
+        "p95": 5.298,
+        "min": 2.374
+      }
+    }
+  },
+  "cpp-kit-standard": {
+    "lang": "cpp",
+    "mechanism": "kit",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 43352,
+          "xz": 13664
+        }
+      },
+      "bytes": 43352,
+      "xz": 13664
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 48.9023945,
+        "p95": 51.309753,
+        "min": 46.555028
+      },
+      "gtk_init_us": {
+        "median": 24029.377,
+        "p95": 24873.384,
+        "min": 22703.137
+      },
+      "module_init_us": {
+        "median": 4.582,
+        "p95": 5.067,
+        "min": 4.096
+      }
+    }
+  },
+  "cpp-profile-full": {
+    "lang": "cpp",
+    "mechanism": "profile",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 1141016,
+          "xz": 526308
+        }
+      },
+      "bytes": 1141016,
+      "xz": 526308
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu",
+          "store",
+          "process",
+          "sql"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu",
+          "store": "store",
+          "process": "process",
+          "sql": "sql"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.54.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 48.806006,
+        "p95": 50.678135,
+        "min": 46.638813
+      },
+      "gtk_init_us": {
+        "median": 23969.737999999998,
+        "p95": 24706.183,
+        "min": 22437.418
+      },
+      "module_init_us": {
+        "median": 6.9155,
+        "p95": 7.832,
+        "min": 6.32
+      }
+    }
+  },
+  "cpp-profile-minimal": {
+    "lang": "cpp",
+    "mechanism": "profile",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 26920,
+          "xz": 7988
+        }
+      },
+      "bytes": 26920,
+      "xz": 7988
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 48.477102,
+        "p95": 49.697163,
+        "min": 46.058884
+      },
+      "gtk_init_us": {
+        "median": 23429.0515,
+        "p95": 24148.136,
+        "min": 22571.269
+      },
+      "module_init_us": {
+        "median": 3.4204999999999997,
+        "p95": 3.796,
+        "min": 2.704
+      }
+    }
+  },
+  "cpp-profile-standard": {
+    "lang": "cpp",
+    "mechanism": "profile",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 43360,
+          "xz": 12696
+        }
+      },
+      "bytes": 43360,
+      "xz": 12696
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 49.8514895,
+        "p95": 51.953258,
+        "min": 46.024592
+      },
+      "gtk_init_us": {
+        "median": 23791.8205,
+        "p95": 25144.68,
+        "min": 22884.98
+      },
+      "module_init_us": {
+        "median": 3.946,
+        "p95": 4.437,
+        "min": 3.284
+      }
+    }
+  }
+}

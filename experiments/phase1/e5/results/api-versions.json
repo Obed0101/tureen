@@ -1,0 +1,14 @@
+{
+  "gir": "/usr/share/gir-1.0/WebKit2-4.1.gir",
+  "since": {
+    "webkit_uri_scheme_request_get_http_body": "2.40",
+    "webkit_uri_scheme_request_get_http_method": "2.36",
+    "webkit_uri_scheme_response_new": "2.36",
+    "webkit_uri_scheme_response_set_http_headers": "2.36",
+    "webkit_uri_scheme_request_finish_with_response": "2.36",
+    "webkit_user_content_manager_register_script_message_handler_with_reply": "2.40",
+    "webkit_script_message_reply_return_value": "2.40",
+    "webkit_web_view_evaluate_javascript": "2.40",
+    "webkit_security_manager_register_uri_scheme_as_cors_enabled": "present, no version"
+  }
+}
