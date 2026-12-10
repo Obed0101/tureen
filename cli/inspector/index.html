@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tureen · Session inspector</title>
+<link rel="stylesheet" href="/inspector.css">
+<header><strong>Tureen</strong> / Session inspector <span>Read-only</span></header>
+<main>
+<nav aria-label="Panels"></nav>
+<section aria-labelledby="title">
+<h1 id="title">Sessions &amp; devices</h1>
+<div class="tools"><label>Window <select id="window"><option value="">Default / all</option></select></label>
+<label id="severity" hidden>Minimum level <select id="level"><option value="">All</option><option>info</option><option>warn</option><option>error</option></select></label>
+<button id="refresh">Refresh</button><button id="next" hidden>Read next</button></div>
+<p role="status" id="status">Connecting…</p><div id="output"></div>
+</section></main>
+<script src="/inspector.js" defer></script>
+</html>
