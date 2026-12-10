@@ -297,7 +297,7 @@ const wchar_t kNoStringCode[] = LR"js((() => {
     const orig = window[k];
     fix(window, k, function (fn, ...rest) {
       if (typeof fn !== "function") no();
-      return orig.call(this, fn, ...rest);
+      return orig.call(window, fn, ...rest);
     });
   }
 })();)js";
