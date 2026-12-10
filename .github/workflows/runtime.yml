@@ -1,0 +1,99 @@
+name: runtime
+
+on:
+  pull_request:
+    paths: ["runtime/**", "cli/**", ".github/workflows/runtime.yml"]
+  push:
+    branches: [main]
+    paths: ["runtime/**", "cli/**", ".github/workflows/runtime.yml"]
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build, tests, sanitizers, fuzzers, app self-tests, sockets
+        env:
+          STAGES: ${{ github.event_name == 'schedule' && 'build test sanitize apps sockets agenttests mcp mcpclients' || 'build test sanitize fuzz apps sockets agenttests mcp mcpclients' }}
+          FUZZ_SECONDS: 60
+          RES: ${{ github.workspace }}/results
+        run: runtime/ci/linux.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: runtime-linux
+          path: results/
+
+  windows-cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: mingw-w64 build and core tests under Wine
+        env:
+          RES: ${{ github.workspace }}/results
+        run: runtime/ci/windows-cross.sh
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: WebView2 SDK
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, urllib.request, zipfile, io, re, os
+          base = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2"
+          vs = json.load(urllib.request.urlopen(f"{base}/index.json"))["versions"]
+          ver = [v for v in vs if re.fullmatch(r"[0-9.]+", v)][-1]
+          z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(f"{base}/{ver}/microsoft.web.webview2.{ver}.nupkg").read()))
+          os.makedirs("wv2", exist_ok=True)
+          for name, dest in [("build/native/include/WebView2.h", "WebView2.h"),
+                             ("build/native/x64/WebView2LoaderStatic.lib", "WebView2LoaderStatic.lib")]:
+              open(f"wv2/{dest}", "wb").write(z.read(name))
+          print("webview2 sdk", ver)
+          PY
+      - name: Build (MSVC, static WebView2 loader)
+        run: |
+          cmake -S runtime -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTUREEN_PAL=win `
+            -DTUREEN_WEBVIEW2_DIR="$env:GITHUB_WORKSPACE/wv2" -DTUREEN_WV2_STATIC=ON
+          cmake --build build
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+      - name: App self-tests
+        shell: bash
+        run: |
+          for app in hello stream; do
+            TUREEN_SELFTEST=1 ./build/tureen-$app.exe | tee "selftest-$app.log"
+            grep -q '^SELFTEST {"app":"'$app'","ok":true' "selftest-$app.log"
+          done
+
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build
+        run: |
+          cmake -S runtime -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j 4
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+      - name: App self-tests
+        run: |
+          for app in hello stream; do
+            TUREEN_SELFTEST=1 ./build/tureen-$app | tee "selftest-$app.log"
+            grep -q '^SELFTEST {"app":"'$app'","ok":true' "selftest-$app.log"
+          done
