@@ -1,9 +1,8 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/tureen-wordmark-dark.svg">
-    <img src="assets/brand/tureen-wordmark.svg" alt="Tureen" width="256" height="64">
-  </picture>
+  <img src="assets/brand/tureen-mark.png" alt="Tureen logo" width="160" height="160">
 </p>
+
+<h1 align="center">Tureen</h1>
 
 <p align="center"><strong>Web apps, natively served.</strong></p>
 

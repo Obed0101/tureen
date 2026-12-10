@@ -15,6 +15,7 @@ from markdown.treeprocessors import Treeprocessor
 from cli_reference import ROOT, reference
 
 ASSETS = Path(__file__).resolve().parent
+BRAND = ROOT / "assets" / "brand"
 SCHEMA = Path("docs/reference/operations.json")
 HOME = Path("index.html")
 SPECS = ("core/API_DESIGN.md", "security/SECURITY_MODEL.md",
@@ -89,6 +90,8 @@ def main(out):
     shutil.copyfile(ROOT / SCHEMA, out / SCHEMA)
     for name in ("search.js", "site.css"):
         shutil.copyfile(ASSETS / name, out / name)
+    for name in ("favicon.ico", "apple-touch-icon.png"):
+        shutil.copyfile(BRAND / name, out / name)
     (out / "search.json").write_text(json.dumps(index, ensure_ascii=False))
     print(f"Built {len(index)} indexed documents and a home page")
 
@@ -103,6 +106,7 @@ def page(out, route, title, body):
     dest.write_text(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)} | Tureen</title><link rel="stylesheet" href="{root}/site.css">
+<link rel="icon" href="{root}/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="{root}/apple-touch-icon.png">
 <script defer src="{root}/search.js"></script></head><body data-root="{root}/">
 <header><strong>Tureen / Documentation</strong><nav aria-label="Documentation">{nav}</nav></header>
 <aside><label>Search documentation <input id="search-query" type="search"></label>

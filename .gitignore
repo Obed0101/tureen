@@ -59,3 +59,4 @@ AGENTS.local.md
 
 # Phase 1 experiment work directories (toolchains, builds)
 experiments/**/_work/
+.venv/
