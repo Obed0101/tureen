@@ -275,6 +275,33 @@ void add_channel_handlers(tureen_window *w) {
       &tok);
 }
 
+// On the hosted runner WebView2 blocked frames and remote fetches by the
+// CSP but still ran eval and new Function under script-src 'self'. Until
+// the cause is known, this script runs before any page script and removes
+// the usual ways to turn strings into code. It narrows the gap; it is not
+// a guarantee like engine-level CSP enforcement.
+const wchar_t kNoStringCode[] = LR"js((() => {
+  "use strict";
+  const no = () => { throw new EvalError("code from strings is blocked by the Content-Security-Policy"); };
+  const fix = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: false, configurable: false });
+  const ctors = [Function, (async function () {}).constructor, (function* () {}).constructor,
+                 (async function* () {}).constructor];
+  for (const C of ctors) {
+    const G = function () { return no(); };
+    G.prototype = C.prototype;
+    fix(C.prototype, "constructor", G);
+    if (C === Function) fix(window, "Function", G);
+  }
+  fix(window, "eval", no);
+  for (const k of ["setTimeout", "setInterval"]) {
+    const orig = window[k];
+    fix(window, k, function (fn, ...rest) {
+      if (typeof fn !== "function") no();
+      return orig.call(this, fn, ...rest);
+    });
+  }
+})();)js";
+
 void create_controller(tureen_window *w) {
   g_env->CreateCoreWebView2Controller(
       w->hwnd,
@@ -306,6 +333,7 @@ void create_controller(tureen_window *w) {
             s->put_IsStatusBarEnabled(FALSE);
             s->put_IsWebMessageEnabled(TRUE);
             s->Release();
+            w->wv->AddScriptToExecuteOnDocumentCreated(kNoStringCode, nullptr);
             if (!w->init_js.empty()) w->wv->AddScriptToExecuteOnDocumentCreated(widen(w->init_js).c_str(), nullptr);
             add_policy_handlers(w);
             add_channel_handlers(w);
@@ -314,16 +342,16 @@ void create_controller(tureen_window *w) {
           }));
 }
 
-// WebView2 (checked on the hosted Windows runner, Edge WebView2 runtime of
-// December 2026) differs from WebKit for responses made in
-// WebResourceRequested:
+// WebView2 (hosted Windows runner, December 2026) differs from WebKit for
+// responses made in WebResourceRequested:
 // - with Cross-Origin-Opener-Policy or Cross-Origin-Embedder-Policy the
 //   document loses window.chrome.webview and the scripts added with
 //   AddScriptToExecuteOnDocumentCreated, so the bridge never starts. Both
 //   headers are dropped; pages are not cross-origin isolated on Windows.
-// - the Content-Security-Policy header is not enforced. The policy is also
-//   put in a <meta> element at the start of <head>, which Chromium enforces.
-//   frame-ancestors is not valid in <meta>; navigation policy covers it.
+// - the policy is also delivered in a <meta> element at the start of
+//   <head>, so it holds even if the header of an intercepted response is
+//   not applied. frame-ancestors, report-uri and sandbox are not valid in
+//   <meta>; the navigation policy covers frames.
 bool starts_with_ci(const std::string &s, const char *prefix) {
   size_t n = std::strlen(prefix);
   if (s.size() < n) return false;
@@ -540,7 +568,7 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   if (g_env_failed) return TUREEN_UNSUPPORTED;
   auto *w = new tureen_window{};
   w->url = d->url;
-  if (d->init_js) w->init_js.assign(d->init_js, d->init_js_len);
+  w->devtools = d->devtools != 0;
   w->devtools = d->devtools != 0 && !std::getenv("TUREEN_WV2_NODEVTOOLS");  // wip experiment
   std::string title = d->title ? d->title : "Tureen";
   w->hwnd = CreateWindowExW(0, L"TureenWindow", widen(title).c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
