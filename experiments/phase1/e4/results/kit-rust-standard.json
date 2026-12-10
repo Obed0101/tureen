@@ -1,0 +1,13 @@
+{
+  "modules": [
+    "fs",
+    "clipboard",
+    "dialog",
+    "shell",
+    "notification",
+    "menu"
+  ],
+  "link_s": 0.045,
+  "module_objects": 6,
+  "linker": "cc"
+}

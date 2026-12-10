@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Tureen E8</title></head>
+<body>
+<p id="status">running</p>
+<script>
+// E8 page: served by the native core through shouldInterceptRequest; calls
+// go through the "tureen" web message listener to the native core via JNI.
+const queue = [];
+tureen.onmessage = (e) => queue.shift()(e.data);
+const call = (m) => new Promise((resolve) => { queue.push(resolve); tureen.postMessage(m); });
+(async () => {
+  const r = {};
+  try {
+    r.lang = await call("lang");
+    r.echo_ok = (await call("echo hello")) === "1hello";
+    r.add = await call("add 2 -7");
+    r.unknown = await call("nope");
+    const big = "x".repeat(65536);
+    r.echo_64k_ok = (await call("echo " + big)) === "1" + big;
+    for (let i = 0; i < 100; i++) await call("echo w");
+    const n = 1000;
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) await call("echo x");
+    r.rtt_ms_mean = (performance.now() - t0) / n;
+    r.missing_status = (await fetch("/missing.js")).status;
+  } catch (e) {
+    r.error = String(e);
+  }
+  document.getElementById("status").textContent = "done";
+  tureen.postMessage("result:" + JSON.stringify(r));
+})();
+</script>
+</body>
+</html>

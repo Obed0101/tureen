@@ -1,0 +1,18 @@
+{
+ "note": "build_s for cl.exe includes Wine start-up; not comparable with native compilers",
+ "cl_plain": {
+  "bytes": 150528,
+  "xz_bytes": 67808,
+  "build_s": 0.57
+ },
+ "cl_hardened": {
+  "bytes": 150528,
+  "xz_bytes": 67864,
+  "build_s": 0.46
+ },
+ "clang_cl_hardened": {
+  "bytes": 159744,
+  "xz_bytes": 69644,
+  "build_s": 0.48
+ }
+}

@@ -1,0 +1,12 @@
+== 18e3bbb007c89873671f8b7c972dfdee66dc1829 (63 bytes): {"id":5,"op":"fs.readTextFile","args":{"path":"///..//../../"}}
+/usr/lib/gcc/x86_64-linux-gnu/14/../../../../include/c++/14/bits/basic_string.h:495:51: runtime error: unsigned integer overflow: 1 - 10 cannot be represented in type 'size_type' (aka 'unsigned long')
+    #0 0x55ec04343929  (build/e2/replay-diag+0x38929) (BuildId: f800e353aeda3d0a94ac3b0ec4032df2256488bf)
+    #1 0x55ec0433f7f2  (build/e2/replay-diag+0x347f2) (BuildId: f800e353aeda3d0a94ac3b0ec4032df2256488bf)
+    #2 0x55ec043117a6  (build/e2/replay-diag+0x67a6) (BuildId: f800e353aeda3d0a94ac3b0ec4032df2256488bf)
+    #3 0x7f2032a35ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+== 29a60cbd0b790e9871ff17dd5232e26803c632e8 (51 bytes): {"id":4,"op":"fs.readTextFile","args":{"path":"/"}}
+/usr/lib/gcc/x86_64-linux-gnu/14/../../../../include/c++/14/bits/basic_string.h:495:51: runtime error: unsigned integer overflow: 1 - 10 cannot be represented in type 'size_type' (aka 'unsigned long')
+    #0 0x55faf6e56929  (build/e2/replay-diag+0x38929) (BuildId: f800e353aeda3d0a94ac3b0ec4032df2256488bf)
+    #1 0x55faf6e527f2  (build/e2/replay-diag+0x347f2) (BuildId: f800e353aeda3d0a94ac3b0ec4032df2256488bf)
+    #2 0x55faf6e247a6  (build/e2/replay-diag+0x67a6) (BuildId: f800e353aeda3d0a94ac3b0ec4032df2256488bf)
+    #3 0x7fb66f545ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)

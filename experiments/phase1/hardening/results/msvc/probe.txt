@@ -1,0 +1,7 @@
+date: 2026-12-10T00:19:21Z
+kernel: Linux 6.18
+arch: x86_64
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+cpus: 4
+memory: 7964 MiB
+disk free: 11G

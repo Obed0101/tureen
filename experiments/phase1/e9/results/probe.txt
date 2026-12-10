@@ -1,0 +1,8 @@
+date: 2026-12-10T00:32:15Z
+Linux 6.18.60-builder
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+cpus: 4
+Mem:            7964         513        7120           2         559        7451
+c++: c++ (Debian 14.2.0-19) 14.2.0
+openssl: OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+libzstd: 1.5.7

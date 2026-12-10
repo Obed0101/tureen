@@ -1,0 +1,4 @@
+g++: g++ (Debian 14.2.0-19) 14.2.0
+clang++: Debian clang version 19.1.7 (3+b1)
+mingw g++: x86_64-w64-mingw32-g++ (GCC) 14-win32
+glibc: ldd (Debian GLIBC 2.41-12+deb13u6) 2.41

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tureen E4</title>
+<style>body{font:16px system-ui,sans-serif;margin:2rem}</style>
+</head>
+<body>
+<h1>Tureen E4</h1>
+<p id="status">loading</p>
+<script>
+// Same page for every build. Messages are "id\nop\narg"; replies are ok + string.
+//  - WebKitGTK cores (Zig): script message handler "tureen" with reply,
+//    reply string is "1<value>" or "0<error>".
+//  - wry (Rust): window.ipc.postMessage + evaluate_script("window.__reply(id, ok, value)").
+const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tureen;
+const pending = new Map();
+let nextId = 1;
+window.__reply = (id, ok, v) => { const p = pending.get(id); pending.delete(id); if (p) p({ ok: !!ok, v }); };
+async function call(op, arg = "") {
+  const id = nextId++;
+  const msg = id + "\n" + op + "\n" + arg;
+  if (handler) {
+    const r = await handler.postMessage(msg);
+    return { ok: r[0] === "1", v: r.slice(1) };
+  }
+  return new Promise((resolve) => { pending.set(id, resolve); window.ipc.postMessage(msg); });
+}
+
+async function test() {
+  const out = { modules: [], ping: {}, ops: {} };
+  const mods = (await call("core.modules")).v.split(",").filter(Boolean);
+  out.modules = mods;
+  for (const m of mods) out.ping[m] = (await call(m + ".ping")).v;
+  const has = (m) => mods.includes(m);
+  const rec = async (name, op, arg) => { const r = await call(op, arg); out.ops[name] = r.ok ? r.v : "ERR " + r.v; };
+  if (has("fs")) {
+    const p = "/tmp/tureen-e4-" + Date.now() + ".txt";
+    await rec("fs.write", "fs.writeTextFile", p + "\nhello é");
+    await rec("fs.read", "fs.readTextFile", p);
+    await rec("fs.stat", "fs.stat", p);
+    await rec("fs.remove", "fs.remove", p);
+  }
+  if (has("clipboard")) {
+    await rec("clipboard.write", "clipboard.writeText", "clip é");
+    await rec("clipboard.read", "clipboard.readText", "");
+  }
+  if (has("menu")) await rec("menu.set", "menu.set", "File\nEdit");
+  if (has("store")) {
+    await rec("store.set", "store.set", "k\nv");
+    await rec("store.get", "store.get", "k");
+  }
+  if (has("process")) await rec("process.run", "process.run", "echo hi");
+  if (has("sql")) {
+    await rec("sql.exec", "sql.exec", "select 1+1");
+    await rec("sql.version", "sql.version", "");
+  }
+  out.unknown = (await call("nope.op")).ok ? "accepted" : "rejected";
+  return out;
+}
+
+requestAnimationFrame(() => requestAnimationFrame(async () => {
+  await call("core.ready");
+  document.getElementById("status").textContent = "ready";
+  let out;
+  try { out = await test(); } catch (e) { out = { error: String(e) }; }
+  await call("core.result", JSON.stringify(out));
+  await call("core.done");
+}));
+</script>
+</body>
+</html>

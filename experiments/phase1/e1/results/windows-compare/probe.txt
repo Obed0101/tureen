@@ -1,0 +1,8 @@
+date: 2026-12-09T14:18:48Z
+Linux builder 6.18-builder #1 SMP PREEMPT_DYNAMIC 2026-10-30 00:00:00 UTC x86_64 GNU/Linux
+cpus: 4
+               total        used        free      shared  buff/cache   available
+Mem:            7964         564        6938           2         737        7399
+/dev/root        16G  7.8G  7.0G  53% /
+kvm: absent
+cpu virt flags (count): 0

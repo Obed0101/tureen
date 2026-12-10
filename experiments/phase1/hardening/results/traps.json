@@ -1,0 +1,266 @@
+{
+  "gcc-plain": {
+    "vector": {
+      "stopped": false,
+      "how": "exit 0",
+      "stdout": "continued: 0",
+      "stderr": ""
+    },
+    "string_view": {
+      "stopped": false,
+      "how": "exit 0",
+      "stdout": "continued: 0",
+      "stderr": ""
+    },
+    "array": {
+      "stopped": false,
+      "how": "exit 0",
+      "stdout": "continued: 1600677166",
+      "stderr": ""
+    },
+    "signed_add": {
+      "stopped": false,
+      "how": "exit 0",
+      "stdout": "continued: -2147483645",
+      "stderr": ""
+    },
+    "unsigned_add": {
+      "stopped": false,
+      "how": "exit 0",
+      "stdout": "continued: 3",
+      "stderr": ""
+    },
+    "shift": {
+      "stopped": false,
+      "how": "exit 0",
+      "stdout": "continued: 256",
+      "stderr": ""
+    },
+    "memcpy": {
+      "stopped": true,
+      "how": "signal SIGSEGV",
+      "stdout": "",
+      "stderr": ""
+    }
+  },
+  "gcc-hard": {
+    "vector": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "/usr/include/c++/14/bits/stl_vector.h:1130: std::vector<_Tp, _Alloc>::reference std::vector<_Tp, _Alloc>::operator[](siz"
+    },
+    "string_view": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "/usr/include/c++/14/string_view:256: constexpr const std::basic_string_view<_CharT, _Traits>::value_type& std::basic_str"
+    },
+    "array": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "signed_add": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "unsigned_add": {
+      "stopped": false,
+      "how": "exit 0",
+      "stdout": "continued: 3",
+      "stderr": ""
+    },
+    "shift": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "memcpy": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "*** buffer overflow detected ***: terminated"
+    }
+  },
+  "clang-hard": {
+    "vector": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../../include/c++/14/bits/stl_vector.h:1130: reference std::vector<int>::operator"
+    },
+    "string_view": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../../include/c++/14/string_view:256: const_reference std::basic_string_view<char"
+    },
+    "array": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "signed_add": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "unsigned_add": {
+      "stopped": false,
+      "how": "exit 0",
+      "stdout": "continued: 3",
+      "stderr": ""
+    },
+    "shift": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "memcpy": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "*** buffer overflow detected ***: terminated"
+    }
+  },
+  "clang-hard-u": {
+    "vector": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../../include/c++/14/bits/stl_vector.h:1130: reference std::vector<int>::operator"
+    },
+    "string_view": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "/usr/lib/gcc/x86_64-linux-gnu/14/../../../../include/c++/14/string_view:256: const_reference std::basic_string_view<char"
+    },
+    "array": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "signed_add": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "unsigned_add": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "shift": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "memcpy": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "*** buffer overflow detected ***: terminated"
+    }
+  },
+  "libcxx-hard": {
+    "vector": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "string_view": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "array": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "signed_add": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "unsigned_add": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "shift": {
+      "stopped": true,
+      "how": "signal SIGILL",
+      "stdout": "",
+      "stderr": ""
+    },
+    "memcpy": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "",
+      "stderr": "*** buffer overflow detected ***: terminated"
+    }
+  },
+  "zig-tuned": {
+    "vector": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "panic: index out of bounds: index 4, len 4",
+      "stderr": ""
+    },
+    "string_view": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "panic: index out of bounds: index 4, len 4",
+      "stderr": ""
+    },
+    "array": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "panic: index out of bounds: index 4, len 4",
+      "stderr": ""
+    },
+    "signed_add": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "panic: integer overflow",
+      "stderr": ""
+    },
+    "unsigned_add": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "panic: integer overflow",
+      "stderr": ""
+    },
+    "shift": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "panic: integer does not fit in destination type",
+      "stderr": ""
+    },
+    "memcpy": {
+      "stopped": true,
+      "how": "signal SIGABRT",
+      "stdout": "panic: index out of bounds: index 32, len 8",
+      "stderr": ""
+    }
+  }
+}

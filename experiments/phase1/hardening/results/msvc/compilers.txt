@@ -1,0 +1,8 @@
+msvc-wine: 5dd1150
+MSVC tools: 14.52.37025
+Windows SDK: 10.0.26100.0
+cl: Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37032 for x64
+clang-cl: Debian clang version 22.1.8 (1~deb13u5)
+wine: wine-10.0 (Debian 10.0~repack-6)
+mingw g++: x86_64-w64-mingw32-g++ (GCC) 14-win32
+headers that mention _MSVC_STL_HARDENING: __msvc_string_view.hpp array bitset deque expected forward_list iterator list mdspan memory optional span stacktrace valarray vector xstring xutility yvals.h 

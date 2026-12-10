@@ -1,0 +1,19 @@
+[package]
+name = "tureen-bridge-rs"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+# Same safety posture as Zig ReleaseSafe: optimized, with overflow checks
+# and debug assertions; panics abort so the fuzzer sees them as crashes.
+[profile.release]
+opt-level = 2
+overflow-checks = true
+debug-assertions = true
+panic = "abort"
+debug = 1

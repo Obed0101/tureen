@@ -1,0 +1,21 @@
+[package]
+name = "tureen-e1"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Versions are resolved on the build machine and recorded from Cargo.lock in
+# the results; the run script reports the versions actually used.
+[dependencies]
+wry = "0.53"
+tao = "0.34"
+libc = "0.2"
+
+# Size-oriented release profile, as recommended for small Tauri/wry apps.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

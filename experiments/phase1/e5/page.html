@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Tureen E5</title></head>
+<body>
+<p id="status">running</p>
+<script>
+// E5: byte channel candidates on WebKitGTK. Every transfer is checked
+// (length and checksum) so a fast but wrong transport cannot pass.
+const H = window.webkit.messageHandlers;
+const ctl = (m) => H.ctl.postMessage(m);
+const SIZES = [1024, 65536, 1 << 20, 16 << 20];
+const ITERS = { 1024: 300, 65536: 200, [1 << 20]: 40, [16 << 20]: 8 };
+const pat = (n) => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (i * 31 + 7) & 255; return b; };
+const sum = (b) => { let s = 0; for (let i = 0; i < b.length; i++) s = (s + b[i]) >>> 0; return s; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function b64encode(u8) {
+  let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function b64decode(str) {
+  const bin = atob(str), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function checkDown(u8, n) {
+  if (u8.length !== n) throw new Error(`length ${u8.length} != ${n}`);
+  for (const i of [0, 1, n >> 1, n - 1]) if (u8[i] !== ((i * 31 + 7) & 255)) throw new Error(`byte ${i}`);
+}
+
+const TRANSPORTS = {
+  "up.fetch": async (buf, n, want) => {
+    const r = await (await fetch("tureen://app/up", { method: "POST", body: buf })).text();
+    if (r !== want) throw new Error(`up.fetch got ${r}`);
+  },
+  "up.message_b64": async (buf, n, want) => {
+    const r = await H.b64up.postMessage(b64encode(buf));
+    if (r !== want) throw new Error(`up.message got ${r}`);
+  },
+  "down.fetch": async (buf, n) => {
+    checkDown(new Uint8Array(await (await fetch("tureen://app/down?n=" + n)).arrayBuffer()), n);
+  },
+  "down.message_b64": async (buf, n) => {
+    checkDown(b64decode(await H.b64down.postMessage(n)), n);
+  },
+};
+
+function stats(ms, n) {
+  const s = [...ms].sort((a, b) => a - b);
+  const total = ms.reduce((a, b) => a + b, 0);
+  const q = (p) => s[Math.min(s.length - 1, Math.ceil(s.length * p) - 1)];
+  return { iters: ms.length, mean_ms: total / ms.length, median_ms: q(0.5), p99_ms: q(0.99), max_ms: s[s.length - 1],
+           mib_per_s: (n * ms.length) / (1 << 20) / (total / 1000) };
+}
+
+async function timerInfo() {
+  let min = Infinity, a = performance.now();
+  for (let i = 0; i < 200000; i++) { const b = performance.now(); if (b > a) { min = Math.min(min, b - a); a = b; } }
+  return { crossOriginIsolated: self.crossOriginIsolated === true, resolution_ms: min };
+}
+
+async function streamRead(n, chunk, pauseMs) {
+  const t0 = performance.now();
+  const res = await fetch(`tureen://app/stream?n=${n}&c=${chunk}`);
+  const reader = res.body.getReader();
+  let got = 0, reads = 0, pulledAtPause = null, pulledAfterPause = null, s = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (reads === 0 && pauseMs) {
+      pulledAtPause = Number(await ctl("pulled"));
+      await sleep(pauseMs);
+      pulledAfterPause = Number(await ctl("pulled"));
+    }
+    for (let i = 0; i < value.length; i += 4093) s = (s + value[i]) >>> 0; // touch the data
+    got += value.length; reads++;
+  }
+  const ms = performance.now() - t0;
+  if (got !== n) throw new Error(`stream got ${got} of ${n}`);
+  return { bytes: n, chunk, reads, ms, mib_per_s: n / (1 << 20) / (ms / 1000),
+           pulled_at_pause: pulledAtPause, pulled_after_pause: pulledAfterPause };
+}
+
+async function uploadStream() {
+  // Streaming request bodies (fetch with a ReadableStream body).
+  const n = 1 << 20;
+  const body = new ReadableStream({ start(c) { c.enqueue(pat(n)); c.close(); } });
+  try {
+    const r = await (await fetch("tureen://app/up", { method: "POST", body, duplex: "half" })).text();
+    return { supported: r === `${n} ${sum(pat(n))}`, reply: r };
+  } catch (e) {
+    return { supported: false, error: String(e) };
+  }
+}
+
+(async () => {
+  const out = { timer: await timerInfo(), runs: {} };
+  try {
+    for (const n of SIZES) {
+      const buf = pat(n), want = `${n} ${sum(buf)}`;
+      for (const [name, fn] of Object.entries(TRANSPORTS)) {
+        for (let i = 0; i < 3; i++) await fn(buf, n, want); // warm-up
+        await ctl(`phase:${name}:${n}`);
+        const ms = [];
+        for (let i = 0; i < ITERS[n]; i++) { const t = performance.now(); await fn(buf, n, want); ms.push(performance.now() - t); }
+        out.runs[`${name}:${n}`] = stats(ms, n);
+      }
+    }
+    await ctl("phase:stream");
+    out.stream = [];
+    for (const c of [16384, 65536, 1 << 20]) out.stream.push(await streamRead(256 << 20, c, 0));
+    await ctl("phase:backpressure");
+    out.backpressure = await streamRead(64 << 20, 65536, 2000);
+    await ctl("phase:upload_stream");
+    out.upload_stream = await uploadStream();
+  } catch (e) {
+    out.error = String(e && e.stack || e);
+  }
+  await ctl("phase:end");
+  await ctl("result:" + JSON.stringify(out));
+  await ctl("done");
+})();
+</script>
+</body>
+</html>

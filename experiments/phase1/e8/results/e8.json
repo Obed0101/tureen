@@ -1,0 +1,128 @@
+{
+  "sdk_install_s": 26.02,
+  "versions": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "zig": "0.17.1",
+    "gradle": "8.11.1",
+    "ndk": "27.3.13750724",
+    "java": "openjdk version \"21.0.13.1\" 2026-11-17",
+    "ndk_clang": "Android (13691557, +pgo, +bolt, +lto, +mlgo, based on r522817d) clang version 18.0.4 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)"
+  },
+  "toolchain_mib": {
+    "ndk": 1958.6,
+    "platforms": 97.9,
+    "build-tools": 146.2,
+    "platform-tools": 21.8,
+    "cmdline-tools": 164.1,
+    "rust_std_aarch64-linux-android": 145.6,
+    "rust_std_x86_64-linux-android": 145.9
+  },
+  "jni_index_check": "passed (NDK and JDK headers)",
+  "zig_build": {
+    "ReleaseSafe/arm64-v8a": {
+      "s": 5.7,
+      "method": "zig build-lib"
+    },
+    "ReleaseSafe/x86_64": {
+      "s": 5.84,
+      "method": "zig build-lib"
+    },
+    "ReleaseSmall/arm64-v8a": {
+      "s": 2.65,
+      "method": "zig build-lib"
+    },
+    "ReleaseSmall/x86_64": {
+      "s": 2.5,
+      "method": "zig build-lib"
+    },
+    "ReleaseSafeTuned/arm64-v8a": {
+      "s": 2.86,
+      "method": "zig build-lib"
+    },
+    "ReleaseSafeTuned/x86_64": {
+      "s": 3.03,
+      "method": "zig build-lib"
+    }
+  },
+  "rust_fetch_s": 0.4,
+  "rust_build_s": {
+    "arm64-v8a": 6.29,
+    "x86_64": 5.98
+  },
+  "android_16k_check": "passed: LOAD alignment and GNU_RELRO end",
+  "lib_sizes": {
+    "host/librust.so": {
+      "raw": 274232,
+      "xz": 117952
+    },
+    "host/libzig-ReleaseSafe.so": {
+      "raw": 264472,
+      "xz": 78928
+    },
+    "host/libzig-ReleaseSafeTuned.so": {
+      "raw": 9704,
+      "xz": 4076
+    },
+    "host/libzig-ReleaseSmall.so": {
+      "raw": 7096,
+      "xz": 2912
+    },
+    "rust/arm64-v8a": {
+      "raw": 270208,
+      "xz": 112332
+    },
+    "rust/x86_64": {
+      "raw": 299120,
+      "xz": 127136
+    },
+    "zig-ReleaseSafe/arm64-v8a": {
+      "raw": 220944,
+      "xz": 73544
+    },
+    "zig-ReleaseSafe/x86_64": {
+      "raw": 290584,
+      "xz": 89656
+    },
+    "zig-ReleaseSafeTuned/arm64-v8a": {
+      "raw": 10240,
+      "xz": 4300
+    },
+    "zig-ReleaseSafeTuned/x86_64": {
+      "raw": 9480,
+      "xz": 3988
+    },
+    "zig-ReleaseSmall/arm64-v8a": {
+      "raw": 7248,
+      "xz": 2892
+    },
+    "zig-ReleaseSmall/x86_64": {
+      "raw": 6920,
+      "xz": 2884
+    }
+  },
+  "zig_apk_mode": "ReleaseSafeTuned",
+  "gradle_zig_release_s": 58.63,
+  "gradle_rust_release_s": 19.7,
+  "gradle_home_mib": 822,
+  "code_lines": {
+    "kotlin_host": {
+      "android/app/src/main/java/tureen/e8/MainActivity.kt": 54,
+      "android/app/src/main/java/tureen/e8/Native.kt": 8
+    },
+    "android_build_config": {
+      "android/settings.gradle.kts": 16,
+      "android/build.gradle.kts": 4,
+      "android/gradle.properties": 3,
+      "android/app/build.gradle.kts": 44,
+      "android/app/proguard-rules.pro": 1,
+      "android/app/src/main/AndroidManifest.xml": 15
+    },
+    "zig_core_with_jni": {
+      "core/zig/core.zig": 102
+    },
+    "rust_core_with_jni": {
+      "core/rust/src/lib.rs": 56,
+      "core/rust/Cargo.toml": 17
+    }
+  }
+}

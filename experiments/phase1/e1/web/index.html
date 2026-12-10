@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tureen E1</title>
+<style>body{font:16px system-ui,sans-serif;margin:2rem}</style>
+</head>
+<body>
+<h1>Tureen E1</h1>
+<p id="status">loading</p>
+<script>
+// One page for every implementation. Native side:
+//  - WebKitGTK shims (C, Zig): script message handler "tureen" with reply.
+//  - wry (Rust): window.ipc.postMessage + evaluate_script("window.__resolve('ok')").
+//  - WebView2 shim (C, Zig on Windows): chrome.webview.postMessage + PostWebMessageAsString.
+const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tureen;
+let send;
+if (handler) {
+  send = (m) => handler.postMessage(m);
+} else if (window.ipc) {
+  send = (m) => new Promise((resolve) => { window.__resolve = resolve; window.ipc.postMessage(m); });
+} else {
+  window.chrome.webview.addEventListener("message", (e) => window.__resolve && window.__resolve(e.data));
+  send = (m) => new Promise((resolve) => { window.__resolve = resolve; window.chrome.webview.postMessage(m); });
+}
+
+const mode = new URLSearchParams(location.search).get("mode") || "startup";
+const N = 1000;
+
+function pct(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]; }
+
+requestAnimationFrame(() => requestAnimationFrame(async () => {
+  await send("ready");
+  document.getElementById("status").textContent = "ready";
+  if (mode === "ipc") {
+    // performance.now() is coarsened by the engine (about 1 ms), so time
+    // batches of calls and report per-call averages per batch.
+    const BATCH = 20, BATCHES = N / BATCH;
+    for (let i = 0; i < 50; i++) await send("ping");          // warm-up
+    const per = [];
+    const t0 = performance.now();
+    for (let b = 0; b < BATCHES; b++) {
+      const s = performance.now();
+      for (let i = 0; i < BATCH; i++) await send("ping");
+      per.push((performance.now() - s) * 1000 / BATCH);        // microseconds per call
+    }
+    const mean = (performance.now() - t0) * 1000 / N;
+    per.sort((a, b) => a - b);
+    await send("result:" + JSON.stringify({ n: N, batch: BATCH, mean_us: mean, p50_us: pct(per, 0.5), p95_us: pct(per, 0.95), p99_us: pct(per, 0.99) }));
+  }
+  await send("done");
+}));
+</script>
+</body>
+</html>

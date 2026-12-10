@@ -1,0 +1,10 @@
+[package]
+name = "tureen-mod-sql"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+tureen-e4-api.workspace = true
+rusqlite = { version = "*", features = ["bundled"] }

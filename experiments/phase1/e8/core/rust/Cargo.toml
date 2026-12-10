@@ -1,0 +1,22 @@
+[package]
+name = "tureen-e8"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "tureen_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+# The JNI binding most Rust Android code uses (wry and tao included).
+jni = "=0.21.1"
+
+# Same size-oriented release profile as E1 and E4.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

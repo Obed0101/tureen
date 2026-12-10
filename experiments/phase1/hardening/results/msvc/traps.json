@@ -1,0 +1,227 @@
+{
+ "cl-plain": {
+  "sanity (vector 0)": "continued: 1",
+  "vector": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 115",
+   "stderr": ""
+  },
+  "string_view": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 0",
+   "stderr": ""
+  },
+  "array": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 1250019629",
+   "stderr": ""
+  },
+  "signed_add": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: -2147483645",
+   "stderr": ""
+  },
+  "unsigned_add": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 3",
+   "stderr": ""
+  },
+  "shift": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 256",
+   "stderr": ""
+  },
+  "memcpy": {
+   "outcome": "continues, then ends with exit 9",
+   "exit": 9,
+   "stdout": "continued: 120",
+   "stderr": ""
+  }
+ },
+ "cl-hard": {
+  "sanity (vector 0)": "continued: 1",
+  "vector": {
+   "outcome": "stops (exit 9)",
+   "exit": 9,
+   "stdout": "",
+   "stderr": ""
+  },
+  "string_view": {
+   "outcome": "stops (exit 9)",
+   "exit": 9,
+   "stdout": "",
+   "stderr": ""
+  },
+  "array": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: -1789739731",
+   "stderr": ""
+  },
+  "signed_add": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: -2147483645",
+   "stderr": ""
+  },
+  "unsigned_add": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 3",
+   "stderr": ""
+  },
+  "shift": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 256",
+   "stderr": ""
+  },
+  "memcpy": {
+   "outcome": "continues, then ends with exit 9",
+   "exit": 9,
+   "stdout": "continued: 120",
+   "stderr": ""
+  }
+ },
+ "clang-cl-hard": {
+  "sanity (vector 0)": "continued: 1",
+  "vector": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 0000000140001267 (thread 01f4), starting debugger..."
+  },
+  "string_view": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 0000000140001267 (thread 01fc), starting debugger..."
+  },
+  "array": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 000000014000126D (thread 0204), starting debugger..."
+  },
+  "signed_add": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 0000000140001269 (thread 020c), starting debugger..."
+  },
+  "unsigned_add": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 3",
+   "stderr": ""
+  },
+  "shift": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 0000000140001272 (thread 021c), starting debugger..."
+  },
+  "memcpy": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 120",
+   "stderr": ""
+  }
+ },
+ "clang-cl-hard-u": {
+  "sanity (vector 0)": "continued: 1",
+  "vector": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 0000000140001268 (thread 0234), starting debugger..."
+  },
+  "string_view": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 0000000140001268 (thread 023c), starting debugger..."
+  },
+  "array": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 000000014000126E (thread 0244), starting debugger..."
+  },
+  "signed_add": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 00000001400010D8 (thread 024c), starting debugger..."
+  },
+  "unsigned_add": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 000000014000126A (thread 0254), starting debugger..."
+  },
+  "shift": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 0000000140001273 (thread 025c), starting debugger..."
+  },
+  "memcpy": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 120",
+   "stderr": ""
+  }
+ },
+ "mingw-hard": {
+  "sanity (vector 0)": "continued: 1",
+  "vector": {
+   "outcome": "stops (exit 3)",
+   "exit": 3,
+   "stdout": "",
+   "stderr": "/usr/lib/gcc/x86_64-w64-mingw32/14-win32/include/c++/bits/stl_vector.h:1130: std::vector<_Tp, _Alloc>::reference std::vector<_Tp, _Alloc>::operator[](size_type) [with _Tp = int; _Alloc = std::allocator<int>; reference = int&; size_type = long long unsigned int]: Assertion '__n < this->size()' failed"
+  },
+  "string_view": {
+   "outcome": "stops (exit 3)",
+   "exit": 3,
+   "stdout": "",
+   "stderr": "/usr/lib/gcc/x86_64-w64-mingw32/14-win32/include/c++/string_view:256: constexpr const std::basic_string_view<_CharT, _Traits>::value_type& std::basic_string_view<_CharT, _Traits>::operator[](size_type) const [with _CharT = char; _Traits = std::char_traits<char>; const_reference = const char&; size_t"
+  },
+  "array": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 00000001400163EF (thread 0284), starting debugger..."
+  },
+  "signed_add": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 00000001400163EF (thread 028c), starting debugger..."
+  },
+  "unsigned_add": {
+   "outcome": "continues",
+   "exit": 0,
+   "stdout": "continued: 3",
+   "stderr": ""
+  },
+  "shift": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 00000001400163EF (thread 029c), starting debugger..."
+  },
+  "memcpy": {
+   "outcome": "stops (exit 29)",
+   "exit": 29,
+   "stdout": "",
+   "stderr": "wine: Unhandled illegal instruction at address 00000001400166C0 (thread 02a4), starting debugger..."
+  }
+ }
+}

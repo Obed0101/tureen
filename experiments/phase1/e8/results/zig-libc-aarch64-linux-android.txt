@@ -1,0 +1,29 @@
+# The directory that contains `stdlib.h`.
+# On POSIX, can be found with: `cc -E -Wp,-v -xc /dev/null`
+include_dir=<work>/android-sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include
+
+# The system-specific include directory. May be the same as `include_dir`.
+# On Windows, it's the directory that includes `vcruntime.h`.
+# On POSIX, it's the directory that includes `sys/errno.h`.
+sys_include_dir=<work>/android-sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android
+
+# The directory that contains `crtbegin.o` and `crtend.o`. May be the same as `crt_dir`.
+# On POSIX, can be found with `cc -print-file-name=crtbegin.o`.
+# Only needed when targeting Haiku, Linux, or SerenityOS.
+cc_dir=<work>/android-sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26
+
+# The directory that contains `crt1.o` or `crt2.o`.
+# On POSIX, can be found with `cc -print-file-name=crt1.o`.
+crt_dir=<work>/android-sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26
+
+# The directory that contains `vcruntime.lib`.
+# Only needed when targeting MSVC on Windows.
+msvc_lib_dir=
+
+# The directory that contains `kernel32.lib`.
+# Only needed when targeting MSVC on Windows.
+kernel32_lib_dir=
+
+# The directory that contains `SDKSettings.json`
+# Only needed when targeting Darwin.
+darwin_sdk_dir=

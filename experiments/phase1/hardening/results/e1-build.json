@@ -1,0 +1,26 @@
+{
+  "linux": {
+    "plain": {
+      "bytes": 18832,
+      "xz": 4576,
+      "build_s": 0.57
+    },
+    "hardened": {
+      "bytes": 22576,
+      "xz": 5152,
+      "build_s": 0.54
+    }
+  },
+  "windows": {
+    "plain": {
+      "bytes": 188928,
+      "xz": 70664,
+      "build_s": 0.16
+    },
+    "hardened": {
+      "bytes": 188928,
+      "xz": 70792,
+      "build_s": 0.16
+    }
+  }
+}

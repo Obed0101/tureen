@@ -1,0 +1,8 @@
+os: Debian GNU/Linux 13 (trixie)
+kernel: 6.18.60-builder
+arch: x86_64
+cpus: 4
+memory: 7964 MiB
+disk free: 10417 MiB
+kvm: absent
+cpu virtualization flags: 0

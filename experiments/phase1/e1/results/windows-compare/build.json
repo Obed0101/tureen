@@ -1,0 +1,137 @@
+{
+  "webview2_sdk": "1.0.4370.26",
+  "WebView2Loader.dll": {
+    "bytes": 195424,
+    "xz": 81772
+  },
+  "A_c": {
+    "bytes": 49664,
+    "xz": 25452,
+    "zstd19": 26594,
+    "clean_build_s": 0.85,
+    "imports": [
+      "KERNEL32.dll",
+      "SHLWAPI.dll",
+      "USER32.dll",
+      "msvcrt.dll",
+      "ole32.dll"
+    ]
+  },
+  "A2_cpp": {
+    "bytes": 188928,
+    "xz": 70656,
+    "zstd19": 75636,
+    "clean_build_s": 1.01,
+    "imports": [
+      "KERNEL32.dll",
+      "SHLWAPI.dll",
+      "USER32.dll",
+      "msvcrt.dll",
+      "ole32.dll"
+    ],
+    "version": "x86_64-w64-mingw32-g++ (GCC) 14-win32"
+  },
+  "G_go": {
+    "bytes": 1706496,
+    "xz": 626676,
+    "zstd19": 677382,
+    "clean_build_s": 4.55,
+    "imports": [
+      "KERNEL32.dll",
+      "SHLWAPI.dll",
+      "USER32.dll",
+      "msvcrt.dll",
+      "ole32.dll"
+    ],
+    "version": "go version go1.27.5 linux/amd64"
+  },
+  "C_zig_safe": {
+    "bytes": 576000,
+    "xz": 130772,
+    "zstd19": 139419,
+    "clean_build_s": 43.08,
+    "imports": [
+      "KERNEL32.dll",
+      "SHLWAPI.dll",
+      "USER32.dll",
+      "api-ms-win-crt-environment-l1-1-0.dll",
+      "api-ms-win-crt-heap-l1-1-0.dll",
+      "api-ms-win-crt-locale-l1-1-0.dll",
+      "api-ms-win-crt-math-l1-1-0.dll",
+      "api-ms-win-crt-runtime-l1-1-0.dll",
+      "api-ms-win-crt-stdio-l1-1-0.dll",
+      "api-ms-win-crt-string-l1-1-0.dll",
+      "ntdll.dll",
+      "ole32.dll"
+    ]
+  },
+  "C_zig_small": {
+    "bytes": 70656,
+    "xz": 32416,
+    "zstd19": 34593,
+    "clean_build_s": null,
+    "imports": [
+      "KERNEL32.dll",
+      "SHLWAPI.dll",
+      "USER32.dll",
+      "api-ms-win-crt-environment-l1-1-0.dll",
+      "api-ms-win-crt-heap-l1-1-0.dll",
+      "api-ms-win-crt-locale-l1-1-0.dll",
+      "api-ms-win-crt-math-l1-1-0.dll",
+      "api-ms-win-crt-runtime-l1-1-0.dll",
+      "api-ms-win-crt-stdio-l1-1-0.dll",
+      "api-ms-win-crt-string-l1-1-0.dll",
+      "ole32.dll"
+    ]
+  },
+  "C_zig_tuned": {
+    "bytes": 88576,
+    "xz": 38556,
+    "zstd19": 41069,
+    "clean_build_s": 34.74,
+    "imports": [
+      "KERNEL32.dll",
+      "SHLWAPI.dll",
+      "USER32.dll",
+      "api-ms-win-crt-environment-l1-1-0.dll",
+      "api-ms-win-crt-heap-l1-1-0.dll",
+      "api-ms-win-crt-locale-l1-1-0.dll",
+      "api-ms-win-crt-math-l1-1-0.dll",
+      "api-ms-win-crt-runtime-l1-1-0.dll",
+      "api-ms-win-crt-stdio-l1-1-0.dll",
+      "api-ms-win-crt-string-l1-1-0.dll",
+      "ole32.dll"
+    ]
+  },
+  "R_rust": {
+    "bytes": 627200,
+    "xz": 248012,
+    "zstd19": 267388,
+    "clean_build_s": 30.06,
+    "imports": [
+      "KERNEL32.dll",
+      "WebView2Loader.dll",
+      "advapi32.dll",
+      "api-ms-win-core-synch-l1-2-0.dll",
+      "bcryptprimitives.dll",
+      "comctl32.dll",
+      "dwmapi.dll",
+      "gdi32.dll",
+      "msvcrt.dll",
+      "ntdll.dll",
+      "ole32.dll",
+      "oleaut32.dll",
+      "shell32.dll",
+      "shlwapi.dll",
+      "user32.dll"
+    ],
+    "fetch_s": 2.68,
+    "target_dir_bytes": 365908729,
+    "crate_count": 279,
+    "versions": {
+      "wry": "0.53.5",
+      "tao": "0.34.8",
+      "webview2-com": "0.38.2"
+    }
+  }
+}

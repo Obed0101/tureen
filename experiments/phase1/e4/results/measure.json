@@ -1,0 +1,1487 @@
+{
+  "rust-dyn-full": {
+    "lang": "rust",
+    "mechanism": "dyn",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 701872,
+          "xz": 255588
+        },
+        "modules/libtureen_clipboard.so": {
+          "bytes": 265896,
+          "xz": 114100
+        },
+        "modules/libtureen_dialog.so": {
+          "bytes": 267496,
+          "xz": 114584
+        },
+        "modules/libtureen_fs.so": {
+          "bytes": 284664,
+          "xz": 121720
+        },
+        "modules/libtureen_menu.so": {
+          "bytes": 280576,
+          "xz": 119520
+        },
+        "modules/libtureen_notification.so": {
+          "bytes": 269760,
+          "xz": 115292
+        },
+        "modules/libtureen_process.so": {
+          "bytes": 314400,
+          "xz": 134612
+        },
+        "modules/libtureen_shell.so": {
+          "bytes": 268480,
+          "xz": 115140
+        },
+        "modules/libtureen_sql.so": {
+          "bytes": 1343280,
+          "xz": 623784
+        },
+        "modules/libtureen_store.so": {
+          "bytes": 276688,
+          "xz": 117804
+        }
+      },
+      "bytes": 4273112,
+      "xz": 1832144
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu",
+          "store",
+          "process",
+          "sql"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu",
+          "store": "store",
+          "process": "process",
+          "sql": "sql"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.54.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 63.7601255,
+        "p95": 66.785457,
+        "min": 60.419783
+      },
+      "gtk_init_us": {
+        "median": 30954.567000000003,
+        "p95": 32111.943,
+        "min": 30509.211
+      },
+      "module_init_us": {
+        "median": 1256.156,
+        "p95": 1406.691,
+        "min": 1216.31
+      }
+    }
+  },
+  "rust-dyn-minimal": {
+    "lang": "rust",
+    "mechanism": "dyn",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 701872,
+          "xz": 255588
+        }
+      },
+      "bytes": 701872,
+      "xz": 255588
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 59.536937,
+        "p95": 65.368847,
+        "min": 58.526122
+      },
+      "gtk_init_us": {
+        "median": 30305.512,
+        "p95": 31791.533,
+        "min": 29855.471
+      },
+      "module_init_us": {
+        "median": 18.115000000000002,
+        "p95": 23.0,
+        "min": 16.24
+      }
+    }
+  },
+  "rust-dyn-standard": {
+    "lang": "rust",
+    "mechanism": "dyn",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 701872,
+          "xz": 255588
+        },
+        "modules/libtureen_clipboard.so": {
+          "bytes": 265896,
+          "xz": 114100
+        },
+        "modules/libtureen_dialog.so": {
+          "bytes": 267496,
+          "xz": 114584
+        },
+        "modules/libtureen_fs.so": {
+          "bytes": 284664,
+          "xz": 121720
+        },
+        "modules/libtureen_menu.so": {
+          "bytes": 280576,
+          "xz": 119520
+        },
+        "modules/libtureen_notification.so": {
+          "bytes": 269760,
+          "xz": 115292
+        },
+        "modules/libtureen_shell.so": {
+          "bytes": 268480,
+          "xz": 115140
+        }
+      },
+      "bytes": 2338744,
+      "xz": 955944
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 61.4246085,
+        "p95": 63.997075,
+        "min": 59.549022
+      },
+      "gtk_init_us": {
+        "median": 30589.337,
+        "p95": 31133.442,
+        "min": 30077.621
+      },
+      "module_init_us": {
+        "median": 1008.2159999999999,
+        "p95": 1027.631,
+        "min": 985.021
+      }
+    }
+  },
+  "rust-kit-full": {
+    "lang": "rust",
+    "mechanism": "kit",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 2009040,
+          "xz": 822988
+        }
+      },
+      "bytes": 2009040,
+      "xz": 822988
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu",
+          "store",
+          "process",
+          "sql"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu",
+          "store": "store",
+          "process": "process",
+          "sql": "sql"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.54.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 59.9753525,
+        "p95": 61.100163,
+        "min": 58.882842
+      },
+      "gtk_init_us": {
+        "median": 30454.012,
+        "p95": 30788.232,
+        "min": 29925.431
+      },
+      "module_init_us": {
+        "median": 19.439999999999998,
+        "p95": 28.62,
+        "min": 16.2
+      }
+    }
+  },
+  "rust-kit-minimal": {
+    "lang": "rust",
+    "mechanism": "kit",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 1898312,
+          "xz": 786960
+        }
+      },
+      "bytes": 1898312,
+      "xz": 786960
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 59.990627,
+        "p95": 62.038394,
+        "min": 58.861282
+      },
+      "gtk_init_us": {
+        "median": 30524.561,
+        "p95": 30864.972,
+        "min": 30043.761
+      },
+      "module_init_us": {
+        "median": 5.365,
+        "p95": 8.8,
+        "min": 4.72
+      }
+    }
+  },
+  "rust-kit-standard": {
+    "lang": "rust",
+    "mechanism": "kit",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 1935576,
+          "xz": 796696
+        }
+      },
+      "bytes": 1935576,
+      "xz": 796696
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 59.933207499999995,
+        "p95": 62.302984,
+        "min": 58.977841
+      },
+      "gtk_init_us": {
+        "median": 30530.8465,
+        "p95": 30843.651,
+        "min": 30040.292
+      },
+      "module_init_us": {
+        "median": 14.68,
+        "p95": 19.79,
+        "min": 12.55
+      }
+    }
+  },
+  "rust-profile-full": {
+    "lang": "rust",
+    "mechanism": "profile",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 1832864,
+          "xz": 784024
+        }
+      },
+      "bytes": 1832864,
+      "xz": 784024
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "clipboard",
+          "dialog",
+          "fs",
+          "menu",
+          "notification",
+          "process",
+          "shell",
+          "sql",
+          "store"
+        ],
+        "ping": {
+          "core": "core",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "fs": "fs",
+          "menu": "menu",
+          "notification": "notification",
+          "process": "process",
+          "shell": "shell",
+          "sql": "sql",
+          "store": "store"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.54.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 63.4652045,
+        "p95": 65.119886,
+        "min": 58.681691
+      },
+      "gtk_init_us": {
+        "median": 31380.012000000002,
+        "p95": 32390.393,
+        "min": 29928.882
+      },
+      "module_init_us": {
+        "median": 23.875,
+        "p95": 25.49,
+        "min": 21.53
+      }
+    }
+  },
+  "rust-profile-minimal": {
+    "lang": "rust",
+    "mechanism": "profile",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 701872,
+          "xz": 255588
+        }
+      },
+      "bytes": 701872,
+      "xz": 255588
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 60.249603,
+        "p95": 63.987285,
+        "min": 59.331232
+      },
+      "gtk_init_us": {
+        "median": 30837.857,
+        "p95": 31237.222,
+        "min": 30320.511
+      },
+      "module_init_us": {
+        "median": 10.239999999999998,
+        "p95": 13.37,
+        "min": 7.21
+      }
+    }
+  },
+  "rust-profile-standard": {
+    "lang": "rust",
+    "mechanism": "profile",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 728768,
+          "xz": 265032
+        }
+      },
+      "bytes": 728768,
+      "xz": 265032
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "clipboard",
+          "dialog",
+          "fs",
+          "menu",
+          "notification",
+          "shell"
+        ],
+        "ping": {
+          "core": "core",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "fs": "fs",
+          "menu": "menu",
+          "notification": "notification",
+          "shell": "shell"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 60.804513,
+        "p95": 63.384054,
+        "min": 59.676283
+      },
+      "gtk_init_us": {
+        "median": 30977.647,
+        "p95": 31333.263,
+        "min": 30573.312
+      },
+      "module_init_us": {
+        "median": 18.674999999999997,
+        "p95": 23.15,
+        "min": 16.01
+      }
+    }
+  },
+  "zig-dyn-full": {
+    "lang": "zig",
+    "mechanism": "dyn",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 266328,
+          "xz": 80284
+        },
+        "modules/libtureen_clipboard.so": {
+          "bytes": 5856,
+          "xz": 1816
+        },
+        "modules/libtureen_dialog.so": {
+          "bytes": 6752,
+          "xz": 2132
+        },
+        "modules/libtureen_fs.so": {
+          "bytes": 265136,
+          "xz": 78228
+        },
+        "modules/libtureen_menu.so": {
+          "bytes": 262936,
+          "xz": 77536
+        },
+        "modules/libtureen_notification.so": {
+          "bytes": 262952,
+          "xz": 77576
+        },
+        "modules/libtureen_process.so": {
+          "bytes": 5712,
+          "xz": 1856
+        },
+        "modules/libtureen_shell.so": {
+          "bytes": 5912,
+          "xz": 1928
+        },
+        "modules/libtureen_sql.so": {
+          "bytes": 1072288,
+          "xz": 503032
+        },
+        "modules/libtureen_store.so": {
+          "bytes": 263176,
+          "xz": 77652
+        }
+      },
+      "bytes": 2417048,
+      "xz": 902040
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu",
+          "store",
+          "process",
+          "sql"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu",
+          "store": "store",
+          "process": "process",
+          "sql": "sql"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.46.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 60.616088000000005,
+        "p95": 62.496405,
+        "min": 58.895322
+      },
+      "gtk_init_us": {
+        "median": 29928.521,
+        "p95": 30612.992,
+        "min": 29226.96
+      },
+      "module_init_us": {
+        "median": 1224.571,
+        "p95": 1288.531,
+        "min": 1188.131
+      }
+    }
+  },
+  "zig-dyn-minimal": {
+    "lang": "zig",
+    "mechanism": "dyn",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 266328,
+          "xz": 80284
+        }
+      },
+      "bytes": 266328,
+      "xz": 80284
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 59.599862,
+        "p95": 60.661173,
+        "min": 56.81905
+      },
+      "gtk_init_us": {
+        "median": 29689.436,
+        "p95": 30184.602,
+        "min": 28881.391
+      },
+      "module_init_us": {
+        "median": 8.385,
+        "p95": 9.25,
+        "min": 7.57
+      }
+    }
+  },
+  "zig-dyn-standard": {
+    "lang": "zig",
+    "mechanism": "dyn",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 266328,
+          "xz": 80284
+        },
+        "modules/libtureen_clipboard.so": {
+          "bytes": 5856,
+          "xz": 1816
+        },
+        "modules/libtureen_dialog.so": {
+          "bytes": 6752,
+          "xz": 2132
+        },
+        "modules/libtureen_fs.so": {
+          "bytes": 265136,
+          "xz": 78228
+        },
+        "modules/libtureen_menu.so": {
+          "bytes": 262936,
+          "xz": 77536
+        },
+        "modules/libtureen_notification.so": {
+          "bytes": 262952,
+          "xz": 77576
+        },
+        "modules/libtureen_shell.so": {
+          "bytes": 5912,
+          "xz": 1928
+        }
+      },
+      "bytes": 1075872,
+      "xz": 319500
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 60.467578,
+        "p95": 62.668814,
+        "min": 57.980411
+      },
+      "gtk_init_us": {
+        "median": 29821.2765,
+        "p95": 30531.881,
+        "min": 28884.26
+      },
+      "module_init_us": {
+        "median": 873.04,
+        "p95": 918.301,
+        "min": 840.601
+      }
+    }
+  },
+  "zig-kit-full": {
+    "lang": "zig",
+    "mechanism": "kit",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 2007000,
+          "xz": 616392
+        }
+      },
+      "bytes": 2007000,
+      "xz": 616392
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu",
+          "store",
+          "process",
+          "sql"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu",
+          "store": "store",
+          "process": "process",
+          "sql": "sql"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.54.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 58.587661499999996,
+        "p95": 60.205703,
+        "min": 56.86293
+      },
+      "gtk_init_us": {
+        "median": 29457.031000000003,
+        "p95": 29920.631,
+        "min": 28736.831
+      },
+      "module_init_us": {
+        "median": 20.71,
+        "p95": 22.5,
+        "min": 18.69
+      }
+    }
+  },
+  "zig-kit-minimal": {
+    "lang": "zig",
+    "mechanism": "kit",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 216048,
+          "xz": 76832
+        }
+      },
+      "bytes": 216048,
+      "xz": 76832
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 59.603426999999996,
+        "p95": 61.217863,
+        "min": 57.816772
+      },
+      "gtk_init_us": {
+        "median": 29899.552,
+        "p95": 30229.541,
+        "min": 29071.66
+      },
+      "module_init_us": {
+        "median": 3.95,
+        "p95": 4.47,
+        "min": 3.17
+      }
+    }
+  },
+  "zig-kit-standard": {
+    "lang": "zig",
+    "mechanism": "kit",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 803912,
+          "xz": 109572
+        }
+      },
+      "bytes": 803912,
+      "xz": 109572
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 59.7297625,
+        "p95": 61.983664,
+        "min": 58.065521
+      },
+      "gtk_init_us": {
+        "median": 29951.616,
+        "p95": 30511.022,
+        "min": 29255.211
+      },
+      "module_init_us": {
+        "median": 14.440000000000001,
+        "p95": 16.05,
+        "min": 12.99
+      }
+    }
+  },
+  "zig-kitcc-full": {
+    "lang": "zig",
+    "mechanism": "kitcc",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 2097648,
+          "xz": 628392
+        }
+      },
+      "bytes": 2097648,
+      "xz": 628392
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu",
+          "store",
+          "process",
+          "sql"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu",
+          "store": "store",
+          "process": "process",
+          "sql": "sql"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.54.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 60.386303,
+        "p95": 61.424184,
+        "min": 58.120261
+      },
+      "gtk_init_us": {
+        "median": 30035.051,
+        "p95": 30534.112,
+        "min": 29399.721
+      },
+      "module_init_us": {
+        "median": 20.799999999999997,
+        "p95": 23.69,
+        "min": 18.6
+      }
+    }
+  },
+  "zig-kitcc-minimal": {
+    "lang": "zig",
+    "mechanism": "kitcc",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 230720,
+          "xz": 77392
+        }
+      },
+      "bytes": 230720,
+      "xz": 77392
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 60.569767999999996,
+        "p95": 62.734105,
+        "min": 59.070762
+      },
+      "gtk_init_us": {
+        "median": 30177.201,
+        "p95": 31031.842,
+        "min": 29597.121
+      },
+      "module_init_us": {
+        "median": 6.195,
+        "p95": 7.57,
+        "min": 5.23
+      }
+    }
+  },
+  "zig-kitcc-standard": {
+    "lang": "zig",
+    "mechanism": "kitcc",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 845456,
+          "xz": 115880
+        }
+      },
+      "bytes": 845456,
+      "xz": 115880
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core",
+          "fs",
+          "clipboard",
+          "dialog",
+          "shell",
+          "notification",
+          "menu"
+        ],
+        "ping": {
+          "core": "core",
+          "fs": "fs",
+          "clipboard": "clipboard",
+          "dialog": "dialog",
+          "shell": "shell",
+          "notification": "notification",
+          "menu": "menu"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 61.3016435,
+        "p95": 63.542085,
+        "min": 58.950712
+      },
+      "gtk_init_us": {
+        "median": 30458.1665,
+        "p95": 31332.592,
+        "min": 29552.841
+      },
+      "module_init_us": {
+        "median": 14.495000000000001,
+        "p95": 15.84,
+        "min": 13.42
+      }
+    }
+  },
+  "zig-profile-full": {
+    "lang": "zig",
+    "mechanism": "profile",
+    "profile": "full",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 1285960,
+          "xz": 579880
+        }
+      },
+      "bytes": 1285960,
+      "xz": 579880
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "sql",
+          "process",
+          "store",
+          "menu",
+          "notification",
+          "shell",
+          "dialog",
+          "clipboard",
+          "fs",
+          "core"
+        ],
+        "ping": {
+          "sql": "sql",
+          "process": "process",
+          "store": "store",
+          "menu": "menu",
+          "notification": "notification",
+          "shell": "shell",
+          "dialog": "dialog",
+          "clipboard": "clipboard",
+          "fs": "fs",
+          "core": "core"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2",
+          "store.set": "",
+          "store.get": "v",
+          "process.run": "hi\n",
+          "sql.exec": "2",
+          "sql.version": "3.54.1"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 10,
+      "wall_ms": {
+        "median": 58.269740999999996,
+        "p95": 60.068622,
+        "min": 56.35864
+      },
+      "gtk_init_us": {
+        "median": 29305.431,
+        "p95": 29841.292,
+        "min": 28907.581
+      },
+      "module_init_us": {
+        "median": 6.08,
+        "p95": 6.86,
+        "min": 5.43
+      }
+    }
+  },
+  "zig-profile-minimal": {
+    "lang": "zig",
+    "mechanism": "profile",
+    "profile": "minimal",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 266328,
+          "xz": 80284
+        }
+      },
+      "bytes": 266328,
+      "xz": 80284
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "core"
+        ],
+        "ping": {
+          "core": "core"
+        },
+        "ops": {},
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 1,
+      "wall_ms": {
+        "median": 58.199576,
+        "p95": 59.936702,
+        "min": 57.045041
+      },
+      "gtk_init_us": {
+        "median": 29443.181,
+        "p95": 29879.701,
+        "min": 28891.39
+      },
+      "module_init_us": {
+        "median": 1.41,
+        "p95": 1.7,
+        "min": 1.13
+      }
+    }
+  },
+  "zig-profile-standard": {
+    "lang": "zig",
+    "mechanism": "profile",
+    "profile": "standard",
+    "size": {
+      "files": {
+        "app": {
+          "bytes": 277704,
+          "xz": 83540
+        }
+      },
+      "bytes": 277704,
+      "xz": 83540
+    },
+    "func": {
+      "ok": true,
+      "problems": [],
+      "result": {
+        "modules": [
+          "menu",
+          "notification",
+          "shell",
+          "dialog",
+          "clipboard",
+          "fs",
+          "core"
+        ],
+        "ping": {
+          "menu": "menu",
+          "notification": "notification",
+          "shell": "shell",
+          "dialog": "dialog",
+          "clipboard": "clipboard",
+          "fs": "fs",
+          "core": "core"
+        },
+        "ops": {
+          "fs.write": "",
+          "fs.read": "hello \u00e9",
+          "fs.stat": "8",
+          "fs.remove": "",
+          "clipboard.write": "",
+          "clipboard.read": "clip \u00e9",
+          "menu.set": "2"
+        },
+        "unknown": "rejected"
+      }
+    },
+    "init": {
+      "n": 30,
+      "modules_initialized": 7,
+      "wall_ms": {
+        "median": 59.536907,
+        "p95": 63.143875,
+        "min": 57.344311
+      },
+      "gtk_init_us": {
+        "median": 29724.8215,
+        "p95": 31313.102,
+        "min": 29201.08
+      },
+      "module_init_us": {
+        "median": 1.9249999999999998,
+        "p95": 2.06,
+        "min": 1.51
+      }
+    }
+  }
+}

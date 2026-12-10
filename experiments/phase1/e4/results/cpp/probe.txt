@@ -1,0 +1,9 @@
+date: 2026-12-10T00:15:31Z
+Linux 6.18.60-builder
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+cpus: 4
+Mem:            7964         599        6547           2        1060        7364
+webkitgtk: 2.54.3
+gtk3: 3.24.49
+c++: c++ (Debian 14.2.0-19) 14.2.0
+ld: GNU ld (GNU Binutils for Debian) 2.44

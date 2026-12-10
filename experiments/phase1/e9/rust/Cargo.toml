@@ -1,0 +1,20 @@
+[package]
+name = "tureen-e9"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Throwaway E9 prototype. Same behaviour as ../cpp/main.cpp.
+[dependencies]
+blake3 = "1.8"
+ed25519-dalek = "3"
+hex = "0.4"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+zstd = "0.14"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

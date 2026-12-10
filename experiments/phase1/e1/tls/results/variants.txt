@@ -1,0 +1,17 @@
+variant               bytes       xz tls
+experiments/phase1/e1/tls/diag.sh: line 53:  5588 Aborted                 ( "$d/ovf" > "$d/ovf.out" 2>&1 )
+default              260944    78068 0x040015  overflow test: exit=134 thread 5588 panic: integer overflow Cannot print stack trace: stack tracing is d
+experiments/phase1/e1/tls/diag.sh: line 53:  5630 Aborted                 ( "$d/ovf" > "$d/ovf.out" 2>&1 )
+simple_panic         247320    72760 0x04000d  overflow test: exit=134 integer overflowIllegal instruction at address 0x10353bd Cannot print stack trac
+experiments/phase1/e1/tls/diag.sh: line 53:  5672 Aborted                 ( "$d/ovf" > "$d/ovf.out" 2>&1 )
+trap_panic            11280     3844 none      overflow test: exit=134 Illegal instruction at address 0x101239f Cannot print stack trace: stack tracing
+experiments/phase1/e1/tls/diag.sh: line 53:  5732 Aborted                 ( "$d/ovf" > "$d/ovf.out" 2>&1 )
+no_sigstack          260632    77732 0x000015  overflow test: exit=134 thread 5732 panic: integer overflow Cannot print stack trace: stack tracing is d
+experiments/phase1/e1/tls/diag.sh: line 53:  5774 Aborted                 ( "$d/ovf" > "$d/ovf.out" 2>&1 )
+no_segv              260304    77692 0x040015  overflow test: exit=134 thread 5774 panic: integer overflow Cannot print stack trace: stack tracing is d
+experiments/phase1/e1/tls/diag.sh: line 53:  5816 Illegal instruction     ( "$d/ovf" > "$d/ovf.out" 2>&1 )
+no_segv_simple       247320    72760 0x04000d  overflow test: exit=132 integer overflow
+experiments/phase1/e1/tls/diag.sh: line 53:  5858 Illegal instruction     ( "$d/ovf" > "$d/ovf.out" 2>&1 )
+no_segv_trap          11280     3844 none      overflow test: exit=132 
+experiments/phase1/e1/tls/diag.sh: line 53:  5900 Aborted                 ( "$d/ovf" > "$d/ovf.out" 2>&1 )
+tuned                 11528     3944 none      overflow test: exit=134 panic: integer overflow 

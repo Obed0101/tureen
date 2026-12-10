@@ -1,0 +1,5 @@
+WebView2 SDK: 1.0.4370.26
+## e1-clang-cl-hard.exe: 159744 bytes, 69652 xz
+KERNEL32.dll SHLWAPI.dll USER32.dll ole32.dll 
+## e1-clang-cl-hard-static-loader.exe: 200704 bytes, 87024 xz
+ADVAPI32.dll KERNEL32.dll SHLWAPI.dll USER32.dll ole32.dll 

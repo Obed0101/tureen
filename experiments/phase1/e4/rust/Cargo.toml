@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = ["api", "core", "mods/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Versions are resolved on the build machine; the run script records them
+# from Cargo.lock. gtk/glib/gio 0.18 are the versions tao 0.34 uses.
+[workspace.dependencies]
+tureen-e4-api = { path = "api" }
+gtk = "0.18"
+gdk = "0.18"
+glib = "0.18"
+gio = "0.18"
+
+# Profiles mechanism: one LTO build per profile (as in E1).
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+# Link kit mechanism: same options without LTO, so each crate's objects can
+# be linked later by a plain linker.
+[profile.kit]
+inherits = "release"
+lto = false

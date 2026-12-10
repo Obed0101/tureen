@@ -1,0 +1,16 @@
+cl /GS ok
+cl /sdl ok
+cl /guard:cf ok
+cl /guard:ehcont ok
+cl /D_MSVC_STL_HARDENING=1 ok
+link /DYNAMICBASE ok
+link /NXCOMPAT ok
+link /HIGHENTROPYVA ok
+link /GUARD:CF ok
+link /CETCOMPAT ok
+clang-cl /GS ok
+clang-cl /guard:cf ok
+clang-cl /D_MSVC_STL_HARDENING=1 ok
+clang-cl -ftrivial-auto-var-init=zero ok
+clang-cl -fsanitize=signed-integer-overflow,bounds,shift ok
+clang-cl -fsanitize=unsigned-integer-overflow ok

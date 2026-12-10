@@ -1,0 +1,386 @@
+{
+  "e1-c": {
+    "anon_by_size": [
+      {
+        "size_kb": 43588,
+        "count": 1,
+        "pss_kb": 724
+      },
+      {
+        "size_kb": 636,
+        "count": 1,
+        "pss_kb": 620
+      },
+      {
+        "size_kb": 21504,
+        "count": 1,
+        "pss_kb": 576
+      },
+      {
+        "size_kb": 428,
+        "count": 1,
+        "pss_kb": 408
+      },
+      {
+        "size_kb": 8192,
+        "count": 29,
+        "pss_kb": 344
+      },
+      {
+        "size_kb": 200,
+        "count": 1,
+        "pss_kb": 200
+      },
+      {
+        "size_kb": 8,
+        "count": 25,
+        "pss_kb": 168
+      },
+      {
+        "size_kb": 132,
+        "count": 26,
+        "pss_kb": 152
+      },
+      {
+        "size_kb": 140,
+        "count": 1,
+        "pss_kb": 140
+      },
+      {
+        "size_kb": 240,
+        "count": 1,
+        "pss_kb": 116
+      },
+      {
+        "size_kb": 16,
+        "count": 9,
+        "pss_kb": 88
+      },
+      {
+        "size_kb": 76,
+        "count": 1,
+        "pss_kb": 72
+      }
+    ],
+    "anon_count": 200,
+    "top_anon": [
+      {
+        "name": "[anon]",
+        "size_kb": 43588,
+        "perms": "rw-p",
+        "pss_kb": 724,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 636,
+        "perms": "rw-p",
+        "pss_kb": 620,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 21504,
+        "perms": "rw-p",
+        "pss_kb": 576,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 428,
+        "perms": "rw-p",
+        "pss_kb": 408,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 200,
+        "perms": "rw-p",
+        "pss_kb": 200,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 140,
+        "perms": "rw-p",
+        "pss_kb": 140,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 240,
+        "perms": "rw-p",
+        "pss_kb": 116,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 8192,
+        "perms": "rw-p",
+        "pss_kb": 84,
+        "anonhugepages_kb": 0
+      }
+    ],
+    "stack_limit": [
+      "Max stack size            8388608              unlimited            bytes"
+    ],
+    "threads": 30,
+    "thp": "always [madvise] never"
+  },
+  "e1-zig-ReleaseSafe": {
+    "anon_by_size": [
+      {
+        "size_kb": 8192,
+        "count": 29,
+        "pss_kb": 7768
+      },
+      {
+        "size_kb": 31744,
+        "count": 1,
+        "pss_kb": 1176
+      },
+      {
+        "size_kb": 636,
+        "count": 1,
+        "pss_kb": 620
+      },
+      {
+        "size_kb": 432,
+        "count": 1,
+        "pss_kb": 412
+      },
+      {
+        "size_kb": 344,
+        "count": 1,
+        "pss_kb": 332
+      },
+      {
+        "size_kb": 200,
+        "count": 1,
+        "pss_kb": 200
+      },
+      {
+        "size_kb": 132,
+        "count": 26,
+        "pss_kb": 156
+      },
+      {
+        "size_kb": 140,
+        "count": 1,
+        "pss_kb": 140
+      },
+      {
+        "size_kb": 580,
+        "count": 1,
+        "pss_kb": 128
+      },
+      {
+        "size_kb": 240,
+        "count": 1,
+        "pss_kb": 116
+      },
+      {
+        "size_kb": 8,
+        "count": 17,
+        "pss_kb": 108
+      },
+      {
+        "size_kb": 212,
+        "count": 1,
+        "pss_kb": 76
+      }
+    ],
+    "anon_count": 193,
+    "top_anon": [
+      {
+        "name": "[anon]",
+        "size_kb": 31744,
+        "perms": "rw-p",
+        "pss_kb": 1176,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 636,
+        "perms": "rw-p",
+        "pss_kb": 620,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 432,
+        "perms": "rw-p",
+        "pss_kb": 412,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 8192,
+        "perms": "rw-p",
+        "pss_kb": 340,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 344,
+        "perms": "rw-p",
+        "pss_kb": 332,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 8192,
+        "perms": "rw-p",
+        "pss_kb": 272,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 8192,
+        "perms": "rw-p",
+        "pss_kb": 268,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 8192,
+        "perms": "rw-p",
+        "pss_kb": 268,
+        "anonhugepages_kb": 0
+      }
+    ],
+    "stack_limit": [
+      "Max stack size            8388608              unlimited            bytes"
+    ],
+    "threads": 30,
+    "thp": "always [madvise] never"
+  },
+  "e1-zig-ReleaseSmall": {
+    "anon_by_size": [
+      {
+        "size_kb": 37444,
+        "count": 1,
+        "pss_kb": 728
+      },
+      {
+        "size_kb": 636,
+        "count": 1,
+        "pss_kb": 620
+      },
+      {
+        "size_kb": 27648,
+        "count": 1,
+        "pss_kb": 576
+      },
+      {
+        "size_kb": 432,
+        "count": 1,
+        "pss_kb": 412
+      },
+      {
+        "size_kb": 8192,
+        "count": 29,
+        "pss_kb": 344
+      },
+      {
+        "size_kb": 200,
+        "count": 1,
+        "pss_kb": 200
+      },
+      {
+        "size_kb": 132,
+        "count": 26,
+        "pss_kb": 160
+      },
+      {
+        "size_kb": 140,
+        "count": 1,
+        "pss_kb": 140
+      },
+      {
+        "size_kb": 240,
+        "count": 1,
+        "pss_kb": 116
+      },
+      {
+        "size_kb": 8,
+        "count": 19,
+        "pss_kb": 116
+      },
+      {
+        "size_kb": 76,
+        "count": 1,
+        "pss_kb": 72
+      },
+      {
+        "size_kb": 52,
+        "count": 2,
+        "pss_kb": 72
+      }
+    ],
+    "anon_count": 193,
+    "top_anon": [
+      {
+        "name": "[anon]",
+        "size_kb": 37444,
+        "perms": "rw-p",
+        "pss_kb": 728,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 636,
+        "perms": "rw-p",
+        "pss_kb": 620,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 27648,
+        "perms": "rw-p",
+        "pss_kb": 576,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 432,
+        "perms": "rw-p",
+        "pss_kb": 412,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 200,
+        "perms": "rw-p",
+        "pss_kb": 200,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 140,
+        "perms": "rw-p",
+        "pss_kb": 140,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 240,
+        "perms": "rw-p",
+        "pss_kb": 116,
+        "anonhugepages_kb": 0
+      },
+      {
+        "name": "[anon]",
+        "size_kb": 8192,
+        "perms": "rw-p",
+        "pss_kb": 84,
+        "anonhugepages_kb": 0
+      }
+    ],
+    "stack_limit": [
+      "Max stack size            8388608              unlimited            bytes"
+    ],
+    "threads": 30,
+    "thp": "always [madvise] never"
+  }
+}
