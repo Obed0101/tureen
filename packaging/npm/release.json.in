@@ -1,0 +1,9 @@
+{
+  "version": "@VERSION@",
+  "baseUrl": "@BASE_URL@",
+  "publicKey": "@PUBLIC_KEY@",
+  "assets": {
+    "linux-x64": "assets/tureen",
+    "win32-x64": "assets/windows-x64/tureen.exe"
+  }
+}

@@ -1,0 +1,14 @@
+{
+    "version": "@VERSION@",
+    "description": "Developer CLI for apps on the shared Tureen runtime",
+    "homepage": "@REPO_URL@",
+    "license": "MIT|Apache-2.0",
+    "notes": "The runtime store and `tureen build` are not implemented on Windows yet.",
+    "architecture": {
+        "64bit": {
+            "url": "@URL_WINDOWS_X64@",
+            "hash": "@SHA256_WINDOWS_X64@"
+        }
+    },
+    "bin": "tureen.exe"
+}

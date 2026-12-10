@@ -1,0 +1,12 @@
+# Rendered by packaging/render.py from the signed SHA256SUMS of Tureen @VERSION@.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: Tureen.Tureen
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: Tureen Contributors
+PackageName: Tureen
+License: MIT OR Apache-2.0
+ShortDescription: Developer CLI for apps on the shared Tureen runtime
+PackageUrl: @REPO_URL@
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

@@ -1,0 +1,33 @@
+# Formula for a Homebrew tap. Rendered by packaging/render.py from the
+# signed SHA256SUMS of Tureen @VERSION@.
+# Status: UNVERIFIED. No macOS build is published, so the formula is
+# Linux-only; it has not been tested with Homebrew on Linux either.
+class Tureen < Formula
+  desc "Developer CLI for apps on the shared Tureen runtime"
+  homepage "@REPO_URL@"
+  url "@URL_LINUX_X64@"
+  version "@VERSION@"
+  sha256 "@SHA256_LINUX_X64@"
+  license any_of: ["MIT", "Apache-2.0"]
+
+  # The prebuilt CLI links the system OpenSSL 3, zlib, libsoup 3, libsecret
+  # and qrcodegen libraries; see the installation guide.
+  depends_on arch: :x86_64
+  depends_on :linux
+
+  def install
+    bin.install "tureen"
+  end
+
+  def caveats
+    <<~EOS
+      Runtimes are downloaded by the CLI and checked against the release key
+      pinned in it. Fetch the default one with:
+        tureen runtime fetch --origin @RUNTIME_ORIGIN@ --no-lock
+    EOS
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/tureen version --json")
+  end
+end

@@ -1,0 +1,30 @@
+# Rendered by packaging/render.py from the signed SHA256SUMS of Tureen @VERSION@.
+# Built by build-packages.sh, which checks both sources against SHA256SUMS first.
+%global debug_package %{nil}
+%global __strip /bin/true
+
+Name:           tureen
+Version:        @RPMVER@
+Release:        1
+Summary:        Developer CLI for apps on the shared Tureen runtime
+License:        MIT OR Apache-2.0
+URL:            @REPO_URL@
+Source0:        tureen
+Source1:        THIRD_PARTY_NOTICES.txt
+ExclusiveArch:  x86_64
+
+%description
+Creates, runs, tests and packages Tureen apps. Runtimes are downloaded into a
+per-user store and checked against the release key pinned in the CLI.
+
+%prep
+
+%build
+
+%install
+install -Dm755 %{SOURCE0} %{buildroot}%{_bindir}/tureen
+install -Dm644 %{SOURCE1} %{buildroot}%{_datadir}/licenses/%{name}/THIRD_PARTY_NOTICES.txt
+
+%files
+%{_bindir}/tureen
+%license %{_datadir}/licenses/%{name}/THIRD_PARTY_NOTICES.txt
