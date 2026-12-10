@@ -1,0 +1,24 @@
+{
+  "name": "tureen",
+  "version": "@VERSION@",
+  "description": "Runs the Tureen CLI after downloading it and checking its minisign signature and SHA-256",
+  "license": "MIT OR Apache-2.0",
+  "homepage": "@REPO_URL@",
+  "bin": {
+    "tureen": "bin/tureen.js"
+  },
+  "files": [
+    "bin/tureen.js",
+    "release.json"
+  ],
+  "os": [
+    "linux",
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

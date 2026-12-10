@@ -1,0 +1,111 @@
+#!/bin/sh
+# Install the Tureen CLI @VERSION@ for the current user.
+# Rendered by packaging/render.py from the release SHA256SUMS.
+#
+#   sh install.sh [--dir <dir>] [--with-runtime] [--runtime-origin <origin>] [--base-url <url>]
+#
+#   --dir             install directory (default: $TUREEN_INSTALL_DIR or ~/.local/bin)
+#   --with-runtime    also fetch the minimal release runtime into the user store
+#   --runtime-origin  runtime origin for --with-runtime (default: @RUNTIME_ORIGIN@)
+#   --base-url        mirror that serves the same release files
+#                     (default: $TUREEN_INSTALL_BASE_URL or @BASE_URL@)
+#
+# The script downloads SHA256SUMS and its minisign signature, checks the
+# signature with the public key pinned below, checks that SHA256SUMS belongs
+# to version @VERSION@, then checks the SHA-256 of the CLI before installing
+# it. A mirror cannot change the key. Nothing is installed if a check fails.
+# Needs minisign, curl or wget, and sha256sum or shasum.
+set -eu
+
+VERSION='@VERSION@'
+PUBLIC_KEY='@PUBLIC_KEY@'
+BASE_URL=${TUREEN_INSTALL_BASE_URL:-'@BASE_URL@'}
+RUNTIME_ORIGIN='@RUNTIME_ORIGIN@'
+DIR=${TUREEN_INSTALL_DIR:-${HOME:?}/.local/bin}
+WITH_RUNTIME=0
+
+say() { printf 'tureen-install: %s\n' "$*" >&2; }
+die() { say "error: $*"; exit 1; }
+usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --dir|--runtime-origin|--base-url)
+      [ $# -ge 2 ] || die "$1 needs a value"
+      case $1 in
+        --dir) DIR=$2 ;;
+        --runtime-origin) RUNTIME_ORIGIN=$2 ;;
+        --base-url) BASE_URL=$2 ;;
+      esac
+      shift 2 ;;
+    --with-runtime) WITH_RUNTIME=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+BASE_URL=${BASE_URL%/}
+
+os=$(uname -s)
+arch=$(uname -m)
+case "$os/$arch" in
+  Linux/x86_64|Linux/amd64) asset=assets/tureen ;;
+  Darwin/*) die "no macOS build of tureen $VERSION is published yet" ;;
+  *) die "no tureen $VERSION build is published for $os $arch" ;;
+esac
+name=${asset##*/}
+
+command -v minisign >/dev/null 2>&1 ||
+  die "minisign is required to verify the download (https://jedisct1.github.io/minisign/)"
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$1" | cut -d ' ' -f 1; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+else
+  die "sha256sum or shasum is required"
+fi
+if command -v curl >/dev/null 2>&1; then
+  fetch() { curl -fsSL --retry 2 -o "$2" "$1"; }
+elif command -v wget >/dev/null 2>&1; then
+  fetch() { wget -q -O "$2" "$1"; }
+else
+  die "curl or wget is required"
+fi
+
+tmp=$(mktemp -d 2>/dev/null || mktemp -d -t tureen-install)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 130' INT TERM
+
+say "downloading tureen $VERSION from $BASE_URL"
+fetch "$BASE_URL/SHA256SUMS" "$tmp/SHA256SUMS" || die "cannot download SHA256SUMS"
+fetch "$BASE_URL/SHA256SUMS.minisig" "$tmp/SHA256SUMS.minisig" || die "cannot download SHA256SUMS.minisig"
+minisign -V -q -P "$PUBLIC_KEY" -m "$tmp/SHA256SUMS" ||
+  die "SHA256SUMS is not signed by the pinned release key; nothing was installed"
+grep -q "  origin/v$VERSION/" "$tmp/SHA256SUMS" ||
+  die "the signed SHA256SUMS is not for version $VERSION; nothing was installed"
+expected=$(awk -v p="$asset" '$2 == p { print $1 }' "$tmp/SHA256SUMS")
+[ -n "$expected" ] || die "SHA256SUMS does not list $asset"
+
+fetch "$BASE_URL/$name" "$tmp/$name" || die "cannot download $name"
+actual=$(sha256 "$tmp/$name")
+[ "$actual" = "$expected" ] || die "$name does not match the signed SHA256SUMS; nothing was installed"
+chmod 755 "$tmp/$name"
+"$tmp/$name" version --json >"$tmp/version.json" 2>&1 ||
+  die "the verified CLI does not start; see the system libraries in the installation guide: $(head -c 300 "$tmp/version.json")"
+grep -Eq "\"version\" *: *\"$VERSION\"" "$tmp/version.json" || die "the CLI does not report version $VERSION"
+
+mkdir -p "$DIR"
+cp "$tmp/$name" "$DIR/.tureen.$$"
+mv -f "$DIR/.tureen.$$" "$DIR/tureen"
+say "installed $DIR/tureen ($VERSION)"
+
+if [ "$WITH_RUNTIME" = 1 ]; then
+  # The CLI checks the runtime manifest signature with its own pinned key.
+  say "fetching the minimal release runtime from $RUNTIME_ORIGIN"
+  "$DIR/tureen" runtime fetch --origin "$RUNTIME_ORIGIN" --version "$VERSION" --profile minimal \
+    --flavor release --no-lock || die "the runtime fetch failed; the CLI stays installed"
+fi
+
+case ":${PATH:-}:" in
+  *":$DIR:"*) ;;
+  *) say "add $DIR to PATH to run tureen" ;;
+esac

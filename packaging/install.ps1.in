@@ -1,0 +1,80 @@
+# Install the Tureen CLI @VERSION@ for the current Windows user.
+# Rendered by packaging/render.py from the release SHA256SUMS.
+#
+#   powershell -ExecutionPolicy Bypass -File install.ps1 [-InstallDir <dir>] [-BaseUrl <url>] [-NoPathUpdate]
+#
+# The script downloads SHA256SUMS and its minisign signature, checks the
+# signature with the public key pinned below, checks that SHA256SUMS belongs
+# to version @VERSION@, then checks the SHA-256 of tureen.exe before
+# installing it. A mirror cannot change the key. Nothing is installed if a
+# check fails. Needs minisign.exe on PATH (for example `winget install
+# jedisct1.minisign` or `scoop install minisign`).
+# Status: UNVERIFIED. No native Windows run has tested this script.
+[CmdletBinding()]
+param(
+    [string]$InstallDir = $(if ($env:TUREEN_INSTALL_DIR) { $env:TUREEN_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\Tureen\bin' }),
+    [string]$BaseUrl = $(if ($env:TUREEN_INSTALL_BASE_URL) { $env:TUREEN_INSTALL_BASE_URL } else { '@BASE_URL@' }),
+    [switch]$NoPathUpdate
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 3.0
+
+$Version = '@VERSION@'
+$PublicKey = '@PUBLIC_KEY@'
+$Asset = 'assets/windows-x64/tureen.exe'
+$BaseUrl = $BaseUrl.TrimEnd('/')
+
+if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+    throw "No tureen $Version build is published for $($env:PROCESSOR_ARCHITECTURE) Windows."
+}
+$minisign = Get-Command minisign -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $minisign) {
+    throw 'minisign is required to verify the download: winget install jedisct1.minisign, or scoop install minisign.'
+}
+
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('tureen-install-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $tmp | Out-Null
+try {
+    $ProgressPreference = 'SilentlyContinue'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $sums = Join-Path $tmp 'SHA256SUMS'
+    Write-Host "Downloading tureen $Version from $BaseUrl"
+    Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/SHA256SUMS" -OutFile $sums
+    Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/SHA256SUMS.minisig" -OutFile "$sums.minisig"
+    & $minisign.Source -V -q -P $PublicKey -m $sums
+    if ($LASTEXITCODE -ne 0) { throw 'SHA256SUMS is not signed by the pinned release key; nothing was installed.' }
+
+    $expected = $null
+    $forVersion = $false
+    foreach ($line in [IO.File]::ReadAllLines($sums)) {
+        if ($line -match '^([0-9a-f]{64})  (\S+)$') {
+            if ($Matches[2] -eq $Asset) { $expected = $Matches[1] }
+            if ($Matches[2].StartsWith("origin/v$Version/")) { $forVersion = $true }
+        }
+    }
+    if (-not $forVersion) { throw "The signed SHA256SUMS is not for version $Version; nothing was installed." }
+    if (-not $expected) { throw "SHA256SUMS does not list $Asset." }
+
+    $exe = Join-Path $tmp 'tureen.exe'
+    Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/tureen.exe" -OutFile $exe
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) { throw 'tureen.exe does not match the signed SHA256SUMS; nothing was installed.' }
+
+    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+    $staged = Join-Path $InstallDir ".tureen-$PID.exe"
+    Copy-Item -LiteralPath $exe -Destination $staged -Force
+    Move-Item -LiteralPath $staged -Destination (Join-Path $InstallDir 'tureen.exe') -Force
+    Write-Host "Installed $(Join-Path $InstallDir 'tureen.exe') ($Version)"
+
+    if (-not $NoPathUpdate) {
+        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+        $parts = @($userPath -split ';' | Where-Object { $_ })
+        if ($parts -notcontains $InstallDir) {
+            [Environment]::SetEnvironmentVariable('Path', (($parts + $InstallDir) -join ';'), 'User')
+            Write-Host "Added $InstallDir to the user PATH; open a new terminal to use tureen."
+        }
+    }
+}
+finally {
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}

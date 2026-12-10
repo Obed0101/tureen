@@ -1,0 +1,57 @@
+# Rendered by packaging/render.py from the signed SHA256SUMS of Tureen @VERSION@.
+# Prebuilt CLI from the release, patched for the Nix store.
+{
+  description = "Developer CLI for apps on the shared Tureen runtime (prebuilt @VERSION@)";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+      # The release CLI links the shared qrcodegen C library (soname
+      # libqrcodegen.so.1, as Debian ships it); nixpkgs only has the static one.
+      qrcodegen-shared = pkgs.stdenv.mkDerivation {
+        pname = "qrcodegen-shared";
+        inherit (pkgs.qrcodegen) version src;
+        sourceRoot = "${pkgs.qrcodegen.src.name}/c";
+        buildPhase = ''
+          $CC -O2 -fPIC -shared -Wl,-soname,libqrcodegen.so.1 qrcodegen.c -o libqrcodegen.so.1
+        '';
+        installPhase = ''
+          install -Dm755 libqrcodegen.so.1 $out/lib/libqrcodegen.so.1
+        '';
+      };
+      tureen = pkgs.stdenv.mkDerivation {
+        pname = "tureen";
+        version = "@VERSION@";
+        src = pkgs.fetchurl {
+          url = "@URL_LINUX_X64@";
+          hash = "@SRI_LINUX_X64@";
+        };
+        dontUnpack = true;
+        nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+        buildInputs = with pkgs; [ stdenv.cc.cc.lib openssl zlib libsoup_3 libsecret qrcodegen-shared ];
+        installPhase = ''
+          runHook preInstall
+          install -Dm755 $src $out/bin/tureen
+          runHook postInstall
+        '';
+        doInstallCheck = true;
+        installCheckPhase = ''
+          $out/bin/tureen version --json | grep -q '"version":"@VERSION@"'
+        '';
+        meta = {
+          description = "Developer CLI for apps on the shared Tureen runtime";
+          homepage = "@REPO_URL@";
+          license = with pkgs.lib.licenses; [ mit asl20 ];
+          platforms = [ "x86_64-linux" ];
+          sourceProvenance = [ pkgs.lib.sourceTypes.binaryNativeCode ];
+          mainProgram = "tureen";
+        };
+      };
+    in {
+      packages.${system}.default = tureen;
+      apps.${system}.default = { type = "app"; program = "${tureen}/bin/tureen"; };
+    };
+}

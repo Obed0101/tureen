@@ -1,0 +1,13 @@
+# Rendered by packaging/render.py from the signed SHA256SUMS of Tureen @VERSION@.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: Tureen.Tureen
+PackageVersion: @VERSION@
+InstallerType: portable
+Commands:
+  - tureen
+Installers:
+  - Architecture: x64
+    InstallerUrl: @URL_WINDOWS_X64@
+    InstallerSha256: @SHA256_WINDOWS_X64@
+ManifestType: installer
+ManifestVersion: 1.6.0
