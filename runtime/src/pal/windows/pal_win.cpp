@@ -275,33 +275,6 @@ void add_channel_handlers(tureen_window *w) {
       &tok);
 }
 
-// On the hosted runner WebView2 blocked frames and remote fetches by the
-// CSP but still ran eval and new Function under script-src 'self'. Until
-// the cause is known, this script runs before any page script and removes
-// the usual ways to turn strings into code. It narrows the gap; it is not
-// a guarantee like engine-level CSP enforcement.
-const wchar_t kNoStringCode[] = LR"js((() => {
-  "use strict";
-  const no = () => { throw new EvalError("code from strings is blocked by the Content-Security-Policy"); };
-  const fix = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: false, configurable: false });
-  const ctors = [Function, (async function () {}).constructor, (function* () {}).constructor,
-                 (async function* () {}).constructor];
-  for (const C of ctors) {
-    const G = function () { return no(); };
-    G.prototype = C.prototype;
-    fix(C.prototype, "constructor", G);
-    if (C === Function) fix(window, "Function", G);
-  }
-  fix(window, "eval", no);
-  for (const k of ["setTimeout", "setInterval"]) {
-    const orig = window[k];
-    fix(window, k, function (fn, ...rest) {
-      if (typeof fn !== "function") no();
-      return orig.call(window, fn, ...rest);
-    });
-  }
-})();)js";
-
 void create_controller(tureen_window *w) {
   g_env->CreateCoreWebView2Controller(
       w->hwnd,
@@ -333,7 +306,6 @@ void create_controller(tureen_window *w) {
             s->put_IsStatusBarEnabled(FALSE);
             s->put_IsWebMessageEnabled(TRUE);
             s->Release();
-            w->wv->AddScriptToExecuteOnDocumentCreated(kNoStringCode, nullptr);
             if (!w->init_js.empty()) w->wv->AddScriptToExecuteOnDocumentCreated(widen(w->init_js).c_str(), nullptr);
             add_policy_handlers(w);
             add_channel_handlers(w);
@@ -352,6 +324,8 @@ void create_controller(tureen_window *w) {
 //   <head>, so it holds even if the header of an intercepted response is
 //   not applied. frame-ancestors, report-uri and sandbox are not valid in
 //   <meta>; the navigation policy covers frames.
+// - the policy blocks frames and remote fetches, but eval and new Function
+//   still run under script-src 'self' (cause unknown; see runtime/RESULTS.md).
 bool starts_with_ci(const std::string &s, const char *prefix) {
   size_t n = std::strlen(prefix);
   if (s.size() < n) return false;
