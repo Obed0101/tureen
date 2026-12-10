@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Obed0101/tureen/security/advisories/new
+    about: Report vulnerabilities privately. Never open a public issue.
+  - name: Questions and ideas
+    url: https://github.com/Obed0101/tureen/discussions
+    about: Ask questions and discuss ideas before opening an RFC.
