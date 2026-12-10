@@ -1,0 +1,181 @@
+{
+  "module": "path",
+  "summary": "Resolve well-known directories. Returns paths only; it does not create, read or write files.",
+  "tier": "core",
+  "permissions": {
+    "path:read": "Resolve well-known directories."
+  },
+  "ops": [
+    {
+      "op": "path.appDataDir",
+      "summary": "Per-app data directory: $XDG_DATA_HOME/<id> on Linux, %APPDATA%\\<id> on Windows, ~/Library/Application Support/<id> on macOS.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "path.appConfigDir",
+      "summary": "Per-app configuration directory: $XDG_CONFIG_HOME/<id> on Linux, %APPDATA%\\<id> on Windows, ~/Library/Application Support/<id> on macOS.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "path.appCacheDir",
+      "summary": "Per-app cache directory: $XDG_CACHE_HOME/<id> on Linux, %LOCALAPPDATA%\\<id> on Windows, ~/Library/Caches/<id> on macOS.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "path.appLogDir",
+      "summary": "Per-app log directory: $XDG_DATA_HOME/<id>/logs on Linux, %LOCALAPPDATA%\\<id>\\logs on Windows, ~/Library/Logs/<id> on macOS.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "path.homeDir",
+      "summary": "The user's home directory.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "path.tempDir",
+      "summary": "The temporary directory.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "path.resourceDir",
+      "summary": "The directory that contains the app executable and its resources.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "path.documentDir",
+      "summary": "The user's documents directory.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "path.downloadDir",
+      "summary": "The user's downloads directory.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "path:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.3.0",
+      "stability": "experimental"
+    }
+  ]
+}

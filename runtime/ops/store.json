@@ -1,0 +1,186 @@
+{
+  "module": "store",
+  "summary": "A persistent key-value store per app, saved as JSON in the app data directory.",
+  "tier": "opt",
+  "permissions": {
+    "store:read": "Read keys and values.",
+    "store:write": "Set, delete and clear keys."
+  },
+  "ops": [
+    {
+      "op": "store.get",
+      "summary": "Return the value of a key, or null.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "store": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Store name. Default \"default\"."
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "result": {},
+      "permission": "store:read",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "store.set",
+      "summary": "Set a key to a JSON value and save the store (at most 8 MiB per store).",
+      "params": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "value": {},
+          "store": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ]
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "store:write",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "store.delete",
+      "summary": "Delete a key. Returns false if it did not exist.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "store": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "result": {
+        "type": "boolean"
+      },
+      "permission": "store:write",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "store.keys",
+      "summary": "List the keys of a store.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "permission": "store:read",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "store.clear",
+      "summary": "Delete every key of a store.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "store:write",
+      "scope": {
+        "name": "store",
+        "kind": "value",
+        "param": "store",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ]
+}

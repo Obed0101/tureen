@@ -1,0 +1,41 @@
+{
+  "module": "shell",
+  "summary": "Open URLs and files with the user's default handler. Spawning programs belongs to the process module.",
+  "tier": "std",
+  "permissions": {
+    "shell:open": "Open URLs and files in scope with the default handler."
+  },
+  "ops": [
+    {
+      "op": "shell.open",
+      "summary": "Open a URL (http, https, mailto) or a file:// URL with the default handler. The URL must match the shell scope.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "url",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "shell:open",
+      "scope": {
+        "name": "shell",
+        "kind": "url",
+        "param": "url"
+      },
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "module": "clipboard",
+  "summary": "Read and write the system clipboard: plain text, HTML and PNG images.",
+  "tier": "std",
+  "permissions": {
+    "clipboard:read": "Read the clipboard.",
+    "clipboard:write": "Replace the clipboard contents."
+  },
+  "ops": [
+    {
+      "op": "clipboard.readText",
+      "summary": "Return the clipboard text; an empty string if it holds no text.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "clipboard:read",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "clipboard.writeText",
+      "summary": "Replace the clipboard with text.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "clipboard:write",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "clipboard.readHtml",
+      "summary": "Return the clipboard HTML; an empty string if it holds none.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "clipboard:read",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "clipboard.writeHtml",
+      "summary": "Replace the clipboard with HTML and a plain-text alternative.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "html": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "Plain-text alternative. Default: empty."
+          }
+        },
+        "required": [
+          "html"
+        ]
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "clipboard:write",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "clipboard.readImage",
+      "summary": "Return the clipboard image as PNG bytes; empty if it holds no image.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "bytes"
+      },
+      "permission": "clipboard:read",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "clipboard.writeImage",
+      "summary": "Replace the clipboard with an image given as PNG bytes.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "clipboard:write",
+      "platforms": [
+        "linux"
+      ],
+      "body": true,
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "module": "dragdrop",
+  "summary": "File drop events. When files are dropped on a window, the runtime sends their paths to the page, but only the paths in the fs scope of that window for fs:read; the others are counted, not named.",
+  "tier": "std",
+  "permissions": {
+    "dragdrop:receive": "Receive the paths of files dropped on the window."
+  },
+  "ops": [
+    {
+      "op": "dragdrop.enable",
+      "summary": "Start sending dragdrop.drop events to the calling window.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "dragdrop:receive",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "dragdrop.disable",
+      "summary": "Stop sending dragdrop.drop events to the calling window.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "dragdrop:receive",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "dragdrop.drop",
+      "summary": "Files were dropped on the window.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "denied": {
+            "type": "integer",
+            "description": "Dropped paths outside the fs scope, not listed."
+          }
+        },
+        "required": [
+          "paths",
+          "denied"
+        ]
+      }
+    }
+  ]
+}

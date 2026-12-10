@@ -1,0 +1,73 @@
+{
+  "module": "updater",
+  "summary": "Check for, download and install signed updates of a packaged app (modules.updater in tureen.json). Manifests are minisign-signed; files are checked by size and BLAKE3; the previous version is kept for rollback.",
+  "tier": "opt",
+  "permissions": {
+    "updater:check": "Check whether an update is available.",
+    "updater:install": "Download, verify and install an update."
+  },
+  "ops": [
+    {
+      "op": "updater.check",
+      "summary": "Fetch and verify the update manifest. available is false and version is empty when there is none.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "version",
+          "notes"
+        ]
+      },
+      "permission": "updater:check",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "updater.install",
+      "summary": "Download the update, verify every file and install it next to the running app, keeping the current version for rollback. The new version runs after a restart.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "restartRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "version",
+          "restartRequired"
+        ]
+      },
+      "permission": "updater:install",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ]
+}

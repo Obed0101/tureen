@@ -1,0 +1,283 @@
+{
+  "module": "dialog",
+  "summary": "Native file and message dialogs. Paths the user picks are added to the fs scope of the calling window until it closes (open: fs:read, save: fs:write); the window still needs the fs permission. Grants can be listed and revoked.",
+  "tier": "std",
+  "permissions": {
+    "dialog:open": "Show the open-file and open-folder dialog.",
+    "dialog:save": "Show the save-file dialog.",
+    "dialog:message": "Show message and confirmation dialogs.",
+    "dialog:grants": "List and revoke the paths this window was given through dialogs."
+  },
+  "ops": [
+    {
+      "op": "dialog.open",
+      "summary": "Ask the user to pick files or a folder. Returns the picked paths; an empty array if the user cancelled. A picked folder grants its whole subtree.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "directory": {
+            "type": "boolean",
+            "description": "Pick folders instead of files. Default false."
+          },
+          "multiple": {
+            "type": "boolean",
+            "description": "Allow several picks. Default false."
+          },
+          "defaultPath": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096,
+            "description": "Folder to start in."
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "extensions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "name",
+                "extensions"
+              ]
+            },
+            "maxItems": 32,
+            "description": "File type filters, for example { name: \"Images\", extensions: [\"png\", \"jpg\"] }."
+          }
+        }
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "permission": "dialog:open",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "dialog.save",
+      "summary": "Ask the user for a file to save to. Returns the path; an empty string if the user cancelled.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "defaultPath": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096,
+            "description": "Folder to start in."
+          },
+          "defaultName": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "extensions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "name",
+                "extensions"
+              ]
+            },
+            "maxItems": 32,
+            "description": "File type filters, for example { name: \"Images\", extensions: [\"png\", \"jpg\"] }."
+          }
+        }
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "dialog:save",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "dialog.message",
+      "summary": "Show a message with an OK button.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "dialog:message",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "dialog.confirm",
+      "summary": "Ask a yes/no question. Returns true if the user confirmed.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "result": {
+        "type": "boolean"
+      },
+      "permission": "dialog:message",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "dialog.listGrants",
+      "summary": "List the session grants of the calling window.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "path": {
+              "type": "string"
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write"
+              ]
+            },
+            "recursive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "path",
+            "access",
+            "recursive"
+          ]
+        }
+      },
+      "permission": "dialog:grants",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "dialog.revokeGrant",
+      "summary": "Revoke a session grant of the calling window. Returns false if there is no such grant.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "type": "boolean"
+      },
+      "permission": "dialog:grants",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ]
+}

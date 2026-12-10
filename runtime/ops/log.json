@@ -1,0 +1,51 @@
+{
+  "module": "log",
+  "summary": "Structured logs: JSON lines in the app log directory (rotated at 4 MiB) and on standard error.",
+  "tier": "opt",
+  "permissions": {
+    "log:write": "Write log records."
+  },
+  "ops": [
+    {
+      "op": "log.write",
+      "summary": "Write a log record.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "trace",
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "fields": {
+            "description": "Extra structured fields: an object."
+          }
+        },
+        "required": [
+          "level",
+          "message"
+        ]
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "log:write",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "module": "app",
+  "summary": "Information about the running app and its lifecycle.",
+  "tier": "core",
+  "permissions": {
+    "app:read": "Read the app id, name and versions.",
+    "app:exit": "Quit the app."
+  },
+  "ops": [
+    {
+      "op": "app.getInfo",
+      "summary": "Return the app id, name and version from tureen.json and the runtime version.",
+      "params": { "type": "object", "properties": {} },
+      "result": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "version": { "type": "string" },
+          "runtimeVersion": { "type": "string" }
+        },
+        "required": ["id", "name", "version", "runtimeVersion"]
+      },
+      "permission": "app:read",
+      "platforms": ["linux", "windows", "macos", "android"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "app.exit",
+      "summary": "Close every window and quit with an exit code.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Process exit code. Default 0." }
+        }
+      },
+      "result": { "type": "null" },
+      "permission": "app:exit",
+      "platforms": ["linux", "windows", "macos", "android"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    }
+  ]
+}

@@ -1,0 +1,279 @@
+{
+  "module": "fs",
+  "summary": "Read and write files and directories inside the paths granted by the fs scope. Paths are absolute; symlinks are resolved and the resolved path must be in scope too.",
+  "tier": "std",
+  "permissions": {
+    "fs:read": "Read files, list directories, stat and watch paths in scope.",
+    "fs:write": "Create, write, rename, copy and remove files and directories in scope."
+  },
+  "ops": [
+    {
+      "op": "fs.readTextFile",
+      "summary": "Read a UTF-8 text file (at most 16 MiB).",
+      "params": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 } },
+        "required": ["path"]
+      },
+      "result": { "type": "string" },
+      "permission": "fs:read",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.readFile",
+      "summary": "Read a file as bytes, optionally a range of it.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 },
+          "offset": { "type": "integer", "minimum": 0, "description": "First byte to read. Default 0." },
+          "length": { "type": "integer", "minimum": 0, "maximum": 268435456, "description": "Bytes to read. Default: to the end, at most 256 MiB." }
+        },
+        "required": ["path"]
+      },
+      "result": { "type": "bytes" },
+      "permission": "fs:read",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.writeTextFile",
+      "summary": "Write a UTF-8 text file, replacing it or appending to it.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 },
+          "contents": { "type": "string" },
+          "append": { "type": "boolean", "description": "Append instead of replacing. Default false." },
+          "createNew": { "type": "boolean", "description": "Fail with E_ALREADY_EXISTS if the file exists. Default false." }
+        },
+        "required": ["path", "contents"]
+      },
+      "result": { "type": "null" },
+      "permission": "fs:write",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.writeFile",
+      "summary": "Write bytes to a file, replacing it or appending to it.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 },
+          "append": { "type": "boolean", "description": "Append instead of replacing. Default false." },
+          "createNew": { "type": "boolean", "description": "Fail with E_ALREADY_EXISTS if the file exists. Default false." }
+        },
+        "required": ["path"]
+      },
+      "result": { "type": "null" },
+      "permission": "fs:write",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "body": true,
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.stat",
+      "summary": "Return the type, size and modification time of a path.",
+      "params": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 } },
+        "required": ["path"]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "enum": ["file", "dir", "symlink", "other"] },
+          "size": { "type": "integer" },
+          "mtimeMs": { "type": "integer" },
+          "readonly": { "type": "boolean" }
+        },
+        "required": ["type", "size", "mtimeMs", "readonly"]
+      },
+      "permission": "fs:read",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.exists",
+      "summary": "Return whether a path exists.",
+      "params": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 } },
+        "required": ["path"]
+      },
+      "result": { "type": "boolean" },
+      "permission": "fs:read",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.readDir",
+      "summary": "List a directory (at most 65,536 entries), sorted by name. Symlinks are reported, not followed.",
+      "params": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 } },
+        "required": ["path"]
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "type": { "type": "string", "enum": ["file", "dir", "symlink", "other"] },
+            "size": { "type": "integer" }
+          },
+          "required": ["name", "type", "size"]
+        }
+      },
+      "permission": "fs:read",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.mkdir",
+      "summary": "Create a directory.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 },
+          "recursive": { "type": "boolean", "description": "Create missing parents; no error if it exists. Default false." }
+        },
+        "required": ["path"]
+      },
+      "result": { "type": "null" },
+      "permission": "fs:write",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.remove",
+      "summary": "Remove a file, a symlink or an empty directory; with recursive, a directory tree. Symlinks inside the tree are removed, not followed.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 },
+          "recursive": { "type": "boolean", "description": "Remove non-empty directories. Default false." }
+        },
+        "required": ["path"]
+      },
+      "result": { "type": "null" },
+      "permission": "fs:write",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.rename",
+      "summary": "Rename or move a path. Both paths must be in the fs scope for fs:write.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "from": { "type": "string", "format": "tureen-path", "maxLength": 4096 },
+          "to": { "type": "string", "format": "tureen-path", "maxLength": 4096 }
+        },
+        "required": ["from", "to"]
+      },
+      "result": { "type": "null" },
+      "permission": "fs:write",
+      "scope": { "name": "fs", "kind": "path", "param": "from" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.copyFile",
+      "summary": "Copy a file. The source must be in scope for fs:read and the target for fs:write.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "from": { "type": "string", "format": "tureen-path", "maxLength": 4096 },
+          "to": { "type": "string", "format": "tureen-path", "maxLength": 4096 },
+          "overwrite": { "type": "boolean", "description": "Replace an existing target. Default false." }
+        },
+        "required": ["from", "to"]
+      },
+      "result": { "type": "null" },
+      "permission": "fs:write",
+      "scope": { "name": "fs", "kind": "path", "param": "to" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.watch",
+      "summary": "Watch a file or directory for changes; changes arrive as fs.change events. The runtime polls every 250 ms and watches at most 10,000 entries per watch.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "format": "tureen-path", "maxLength": 4096 },
+          "recursive": { "type": "boolean", "description": "Watch subdirectories too (symlinked directories are not followed). Default false." }
+        },
+        "required": ["path"]
+      },
+      "result": { "type": "integer", "description": "Watch id for fs.unwatch and fs.change events." },
+      "permission": "fs:read",
+      "scope": { "name": "fs", "kind": "path", "param": "path" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "fs.unwatch",
+      "summary": "Stop a watch started by this window.",
+      "params": {
+        "type": "object",
+        "properties": { "watch": { "type": "integer", "minimum": 1 } },
+        "required": ["watch"]
+      },
+      "result": { "type": "null" },
+      "permission": "fs:read",
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "fs.change",
+      "summary": "Paths created, modified or removed under a watched path, batched per poll.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "watch": { "type": "integer" },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": { "type": "string" },
+                "kind": { "type": "string", "enum": ["create", "modify", "remove"] }
+              },
+              "required": ["path", "kind"]
+            }
+          }
+        },
+        "required": ["watch", "changes"]
+      }
+    }
+  ]
+}
