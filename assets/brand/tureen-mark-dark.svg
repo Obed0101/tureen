@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Tureen</title>
+  <path d="M9 28 A23 13 0 0 1 55 28" fill="none" stroke="#F6F3EE" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="32" cy="11" r="4.5" fill="#E07A3F"/>
+  <path d="M7 31 H57 A25 19 0 0 1 7 31 Z" fill="#F6F3EE"/>
+  <rect x="21" y="47" width="22" height="7" rx="2.5" fill="#F6F3EE"/>
+</svg>
