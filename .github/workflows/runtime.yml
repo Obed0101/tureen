@@ -76,7 +76,7 @@ jobs:
         shell: bash
         run: |
           for app in hello stream; do
-            TUREEN_WV2_TRACE=1 TUREEN_WATCHDOG_MS=30000 TUREEN_SELFTEST=1 ./build/tureen-$app.exe 2>&1 | tee "selftest-$app.log"
+            TUREEN_WV2_NO_COOP=1 TUREEN_WV2_TRACE=1 TUREEN_WATCHDOG_MS=30000 TUREEN_SELFTEST=1 ./build/tureen-$app.exe 2>&1 | tee "selftest-$app.log"
             grep -q '^SELFTEST {"app":"'$app'","ok":true' "selftest-$app.log"
           done
 

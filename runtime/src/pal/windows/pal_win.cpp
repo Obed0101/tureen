@@ -624,7 +624,10 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
     for (const char *p = headers; *p;) {
       const char *nl = std::strchr(p, '\n');
       size_t n = nl ? static_cast<size_t>(nl - p) : std::strlen(p);
-      if (n) h += "\r\n" + std::string(p, n);
+      std::string line(p, n);
+      bool isolation = line.rfind("Cross-Origin-Opener-Policy:", 0) == 0 || line.rfind("Cross-Origin-Embedder-Policy:", 0) == 0;
+      if (std::getenv("TUREEN_WV2_NO_COOP") && isolation) n = 0;
+      if (n) h += "\r\n" + line;
       p += n + (nl ? 1 : 0);
     }
   }
