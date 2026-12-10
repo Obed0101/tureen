@@ -20,6 +20,7 @@
 #include "core_modules.h"
 #include "fake_pal.h"
 #include "manifest.h"
+#include "ops.h"
 #include "runtime.h"
 #include "std_modules.h"
 
@@ -135,6 +136,17 @@ void write_file(const std::string &path, const std::string &text) { std::ofstrea
 
 }  // namespace
 
+// Dialogs, clipboard, shell, notifications, menus, tray, drag and drop and
+// http.fetch are declared for Linux only (runtime/ops); elsewhere the runtime
+// answers E_UNSUPPORTED before the fake PAL is reached.
+#define LINUX_MODULES_ONLY()                                                     \
+  do {                                                                           \
+    if (ops::current_platform() != ops::kLinux) {                                \
+      std::printf("  skipped: uses modules declared for Linux only\n");          \
+      return;                                                                    \
+    }                                                                            \
+  } while (0)
+
 TEST(module_config) {
   std::string error;
   auto parse = [&](const char *text) {
@@ -206,6 +218,7 @@ TEST(fs_scope) {
 }
 
 TEST(dialog_session_grants) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   std::string picked = f.outside + "/picked.txt";
   write_file(picked, "chosen");
@@ -242,6 +255,7 @@ TEST(dialog_session_grants) {
 }
 
 TEST(dialog_identity_and_navigation) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   std::string picked = f.outside + "/folder/file";
   fsys::create_directory(f.outside + "/folder");
@@ -259,6 +273,7 @@ TEST(dialog_identity_and_navigation) {
 }
 
 TEST(watch_ends_with_its_grant) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   fake::next_file_dialog({f.outside});
   CHECK(contains(f.call("dialog.open", R"({"directory":true})"), quote(f.outside)));
@@ -276,6 +291,7 @@ TEST(watch_ends_with_its_grant) {
 }
 
 TEST(subtree_denials) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   std::string folder = f.root + "/folder";
   fsys::create_directory(folder);
@@ -300,6 +316,7 @@ TEST(subtree_denials) {
 }
 
 TEST(desktop_services) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   CHECK(f.ok(f.call("clipboard.writeText", R"({"text":"copied"})")));
   CHECK(contains(f.call("clipboard.readText"), R"("value":"copied")"));
@@ -403,6 +420,7 @@ TEST(queued_callbacks_after_runtime_teardown) {
 }
 
 TEST(standard_profile_has_no_optional_modules) {
+  LINUX_MODULES_ONLY();
   Fixture f(Profile::Standard);
   CHECK(f.ok(f.call("clipboard.writeText", R"({"text":"x"})")));
   CHECK(!f.ok(f.call("store.keys")));
@@ -487,6 +505,7 @@ TEST(process_stdin_closed_by_child) {
 }
 
 TEST(http_scope_and_redirects) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   fake::set_http([](const fake::HttpCall &c) {
     fake::HttpReply r;
@@ -515,6 +534,7 @@ TEST(http_scope_and_redirects) {
 }
 
 TEST(http_native_boundaries) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   auto scoped = f.rt->policy();
   scoped.capabilities.front().scopes["http"].allow.push_back("https://*.example.net/**");
@@ -551,6 +571,7 @@ TEST(http_native_boundaries) {
 }
 
 TEST(native_event_provenance) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   CHECK(f.ok(f.call("event.emit", R"({"name":"app:ready"})")));
   CHECK(contains(f.call("event.emit", R"({"name":"deeplink.open"})"), "E_PERMISSION_DENIED"));

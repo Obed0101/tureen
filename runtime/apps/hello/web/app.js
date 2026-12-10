@@ -90,7 +90,16 @@ const checks = {
     } catch (e) {
       blocked = true;
     }
-    if (!blocked) throw new Error("CSP allowed eval");
+    if (!blocked) {
+      let fn = "blocked";
+      try {
+        fn = String(new Function("return 1")());
+      } catch (e) {
+        /* blocked */
+      }
+      const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+      throw new Error("CSP allowed eval (Function: " + fn + ", meta: " + (meta ? meta.content : "none") + ")");
+    }
   },
   async noRemoteFetch() {
     let blocked = false;
