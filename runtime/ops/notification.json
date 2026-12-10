@@ -1,0 +1,78 @@
+{
+  "module": "notification",
+  "summary": "Show desktop notifications.",
+  "tier": "std",
+  "permissions": {
+    "notification:show": "Show notifications and read whether they are allowed."
+  },
+  "ops": [
+    {
+      "op": "notification.permissionState",
+      "summary": "Return whether notifications can be shown: granted, denied, or unavailable when no notification service runs.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "denied",
+          "unavailable"
+        ]
+      },
+      "permission": "notification:show",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "notification.show",
+      "summary": "Show a notification. Returns its id; a click arrives as a notification.click event.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "result": {
+        "type": "integer"
+      },
+      "permission": "notification:show",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "notification.click",
+      "summary": "The user clicked a notification of this window.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  ]
+}

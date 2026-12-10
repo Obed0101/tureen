@@ -1,0 +1,229 @@
+{
+  "module": "process",
+  "summary": "Run the programs declared in modules.process.commands of tureen.json with typed arguments. There is no shell; the environment is built explicitly.",
+  "tier": "opt",
+  "permissions": {
+    "process:run": "Run declared commands and wait for them.",
+    "process:spawn": "Start declared commands, write to them and stop them."
+  },
+  "ops": [
+    {
+      "op": "process.run",
+      "summary": "Run a declared command, wait for it and return its exit code and output (each stream at most 16 MiB).",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "maxItems": 64,
+            "description": "Values for the variable arguments of the command, in order."
+          },
+          "stdin": {
+            "type": "string",
+            "description": "Text written to standard input. Default: none."
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600000
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "description": "Exit code; -1 if killed by a signal or the timeout."
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timedOut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "stdout",
+          "stderr",
+          "timedOut"
+        ]
+      },
+      "permission": "process:run",
+      "scope": {
+        "name": "process",
+        "kind": "value",
+        "param": "command",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "process.spawn",
+      "summary": "Start a declared command. Output arrives as process.output events and the end as a process.exit event in the calling window.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "maxItems": 64
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "result": {
+        "type": "integer",
+        "description": "Process handle."
+      },
+      "permission": "process:spawn",
+      "scope": {
+        "name": "process",
+        "kind": "value",
+        "param": "command",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "process.write",
+      "summary": "Write text to the standard input of a spawned process; close it with close: true.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "data": {
+            "type": "string"
+          },
+          "close": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "handle"
+        ]
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "process:spawn",
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "process.kill",
+      "summary": "Stop a spawned process.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "handle"
+        ]
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "process:spawn",
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "process.output",
+      "summary": "Output of a spawned process, in order (UTF-8; invalid bytes become U+FFFD).",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string",
+            "enum": [
+              "stdout",
+              "stderr"
+            ]
+          },
+          "data": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "stream",
+          "data"
+        ]
+      }
+    },
+    {
+      "event": "process.exit",
+      "summary": "A spawned process ended.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "handle",
+          "code"
+        ]
+      }
+    }
+  ]
+}

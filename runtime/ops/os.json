@@ -1,0 +1,43 @@
+{
+  "module": "os",
+  "summary": "Information about the operating system and the features the runtime supports on it.",
+  "tier": "core",
+  "permissions": {
+    "os:read": "Read the platform, architecture, OS version and locale."
+  },
+  "ops": [
+    {
+      "op": "os.info",
+      "summary": "Return the platform, CPU architecture, OS version and user locale.",
+      "params": { "type": "object", "properties": {} },
+      "result": {
+        "type": "object",
+        "properties": {
+          "platform": { "type": "string", "enum": ["linux", "windows", "macos", "android", "ios"] },
+          "arch": { "type": "string", "enum": ["x64", "arm64", "unknown"] },
+          "version": { "type": "string" },
+          "locale": { "type": "string" }
+        },
+        "required": ["platform", "arch", "version", "locale"]
+      },
+      "permission": "os:read",
+      "platforms": ["linux", "windows", "macos", "android"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "os.supports",
+      "summary": "Return whether an operation is available on this platform, for example \"window.setSize\".",
+      "params": {
+        "type": "object",
+        "properties": { "op": { "type": "string", "maxLength": 128 } },
+        "required": ["op"]
+      },
+      "result": { "type": "boolean" },
+      "permission": "os:read",
+      "platforms": ["linux", "windows", "macos", "android"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    }
+  ]
+}

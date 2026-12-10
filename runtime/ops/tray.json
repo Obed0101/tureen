@@ -1,0 +1,116 @@
+{
+  "module": "tray",
+  "summary": "A system tray icon with a tooltip and a menu (StatusNotifierItem on Linux).",
+  "tier": "opt",
+  "permissions": {
+    "tray:set": "Show, change and remove the app's tray icon."
+  },
+  "ops": [
+    {
+      "op": "tray.set",
+      "summary": "Show the tray icon or update it. The icon is PNG bytes (at most 1 MiB) or empty to keep the current one; menu clicks arrive as tray.menu events and icon clicks as tray.click events in the calling window.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "tooltip": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "Returned in menu.click events. Items without an id are labels for submenus."
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 256,
+                  "description": "Text; \"-\" for a separator."
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Default true."
+                },
+                "checked": {
+                  "type": "boolean",
+                  "description": "Shows a check mark when set."
+                },
+                "accelerator": {
+                  "type": "string",
+                  "maxLength": 32,
+                  "description": "Shortcut shown in the menu, such as \"Ctrl+S\" (window menus only)."
+                },
+                "items": {
+                  "type": "array",
+                  "items": {},
+                  "maxItems": 64,
+                  "description": "Submenu items, same shape, at most 4 levels."
+                }
+              },
+              "required": [
+                "label"
+              ]
+            },
+            "maxItems": 64
+          }
+        }
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "tray:set",
+      "platforms": [
+        "linux"
+      ],
+      "body": true,
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "tray.remove",
+      "summary": "Remove the tray icon.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "tray:set",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "tray.click",
+      "summary": "The user activated the tray icon.",
+      "payload": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "event": "tray.menu",
+      "summary": "The user picked an item of the tray menu.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  ]
+}

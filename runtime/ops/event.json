@@ -1,0 +1,29 @@
+{
+  "module": "event",
+  "summary": "Send events to other windows and to native listeners. Pages receive events with __tureen.on or the SDK's listen().",
+  "tier": "core",
+  "permissions": {
+    "event:emit": "Send events to other windows and to native listeners."
+  },
+  "ops": [
+    {
+      "op": "event.emit",
+      "summary": "Send an event to every window, or to one window by label, and to native listeners.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "format": "event-name" },
+          "payload": { "description": "Any JSON value. Default null." },
+          "target": { "type": "string", "format": "window-label", "description": "Only this window. Default: every window." }
+        },
+        "required": ["name"]
+      },
+      "result": { "type": "null" },
+      "permission": "event:emit",
+      "scope": { "name": "event", "kind": "value", "param": "name" },
+      "platforms": ["linux", "windows", "macos", "android"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    }
+  ]
+}

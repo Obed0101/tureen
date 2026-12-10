@@ -1,0 +1,49 @@
+{
+  "module": "deeplink",
+  "summary": "Receive URLs with the schemes declared in modules.deeplink.schemes. The OS starts the app with the URL as an argument. With modules.deeplink.singleInstance (Linux), a later launch hands its URLs to the running instance and exits. Registering the scheme with the OS is part of packaging and is not implemented.",
+  "tier": "opt",
+  "permissions": {
+    "deeplink:read": "Read deep-link URLs the app was opened with."
+  },
+  "ops": [
+    {
+      "op": "deeplink.getCurrent",
+      "summary": "Return the deep-link URLs the app was started with.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "permission": "deeplink:read",
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "deeplink.open",
+      "summary": "A later launch of the app forwarded a URL (modules.deeplink.singleInstance). Sent to windows with deeplink:read.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  ]
+}

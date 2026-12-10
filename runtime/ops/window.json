@@ -1,0 +1,150 @@
+{
+  "module": "window",
+  "summary": "Open, inspect and change app windows. Windows are addressed by label; operations without a label act on the calling window.",
+  "tier": "core",
+  "permissions": {
+    "window:read": "List windows and read their title and size.",
+    "window:create": "Open new windows on pages of the app.",
+    "window:close": "Close windows.",
+    "window:modify": "Change the title, size and focus of windows."
+  },
+  "ops": [
+    {
+      "op": "window.list",
+      "summary": "List open windows.",
+      "params": { "type": "object", "properties": {} },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": { "type": "string" },
+            "title": { "type": "string" },
+            "width": { "type": "integer" },
+            "height": { "type": "integer" }
+          },
+          "required": ["label", "title", "width", "height"]
+        }
+      },
+      "permission": "window:read",
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "window.getInfo",
+      "summary": "Return the label, title and size of a window.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "format": "window-label", "description": "Target window. Default: the calling window." }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string" },
+          "title": { "type": "string" },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" }
+        },
+        "required": ["label", "title", "width", "height"]
+      },
+      "permission": "window:read",
+      "scope": { "name": "window", "kind": "value", "param": "label" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "window.create",
+      "summary": "Open a new window on a page of the app.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "format": "window-label", "description": "Unique label of the new window." },
+          "url": { "type": "string", "format": "app-url", "description": "Path inside the app, for example \"/settings.html\". Default \"/index.html\"." },
+          "title": { "type": "string", "maxLength": 1024 },
+          "width": { "type": "integer", "minimum": 100, "maximum": 16384 },
+          "height": { "type": "integer", "minimum": 100, "maximum": 16384 }
+        },
+        "required": ["label"]
+      },
+      "result": { "type": "null" },
+      "permission": "window:create",
+      "scope": { "name": "window", "kind": "value", "param": "label" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "window.close",
+      "summary": "Close a window.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "format": "window-label", "description": "Target window. Default: the calling window." }
+        }
+      },
+      "result": { "type": "null" },
+      "permission": "window:close",
+      "scope": { "name": "window", "kind": "value", "param": "label" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "window.setTitle",
+      "summary": "Set the title of a window.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "format": "window-label", "description": "Target window. Default: the calling window." },
+          "title": { "type": "string", "maxLength": 1024 }
+        },
+        "required": ["title"]
+      },
+      "result": { "type": "null" },
+      "permission": "window:modify",
+      "scope": { "name": "window", "kind": "value", "param": "label" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "window.setSize",
+      "summary": "Set the size of a window's content area in logical pixels.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "format": "window-label", "description": "Target window. Default: the calling window." },
+          "width": { "type": "integer", "minimum": 100, "maximum": 16384 },
+          "height": { "type": "integer", "minimum": 100, "maximum": 16384 }
+        },
+        "required": ["width", "height"]
+      },
+      "result": { "type": "null" },
+      "permission": "window:modify",
+      "scope": { "name": "window", "kind": "value", "param": "label" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "window.focus",
+      "summary": "Show a window and bring it to the front.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "format": "window-label", "description": "Target window. Default: the calling window." }
+        }
+      },
+      "result": { "type": "null" },
+      "permission": "window:modify",
+      "scope": { "name": "window", "kind": "value", "param": "label" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.3.0",
+      "stability": "experimental"
+    }
+  ]
+}

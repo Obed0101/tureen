@@ -1,0 +1,151 @@
+{
+  "module": "menu",
+  "summary": "Window menu bars and context menus. Item clicks arrive as menu.click events in the window that owns the menu.",
+  "tier": "std",
+  "permissions": {
+    "menu:set": "Set or remove the menu bar of the calling window and show context menus."
+  },
+  "ops": [
+    {
+      "op": "menu.setWindowMenu",
+      "summary": "Set the menu bar of the calling window; an empty array removes it. Top-level items are menus with submenus.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "Returned in menu.click events. Items without an id are labels for submenus."
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 256,
+                  "description": "Text; \"-\" for a separator."
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Default true."
+                },
+                "checked": {
+                  "type": "boolean",
+                  "description": "Shows a check mark when set."
+                },
+                "accelerator": {
+                  "type": "string",
+                  "maxLength": 32,
+                  "description": "Shortcut shown in the menu, such as \"Ctrl+S\" (window menus only)."
+                },
+                "items": {
+                  "type": "array",
+                  "items": {},
+                  "maxItems": 64,
+                  "description": "Submenu items, same shape, at most 4 levels."
+                }
+              },
+              "required": [
+                "label"
+              ]
+            },
+            "maxItems": 32
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "result": {
+        "type": "null"
+      },
+      "permission": "menu:set",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "menu.popup",
+      "summary": "Show a context menu at the pointer in the calling window. Returns the id of the clicked item, or an empty string if the menu was dismissed.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "Returned in menu.click events. Items without an id are labels for submenus."
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 256,
+                  "description": "Text; \"-\" for a separator."
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Default true."
+                },
+                "checked": {
+                  "type": "boolean",
+                  "description": "Shows a check mark when set."
+                },
+                "accelerator": {
+                  "type": "string",
+                  "maxLength": 32,
+                  "description": "Shortcut shown in the menu, such as \"Ctrl+S\" (window menus only)."
+                },
+                "items": {
+                  "type": "array",
+                  "items": {},
+                  "maxItems": 64,
+                  "description": "Submenu items, same shape, at most 4 levels."
+                }
+              },
+              "required": [
+                "label"
+              ]
+            },
+            "maxItems": 64
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "result": {
+        "type": "string"
+      },
+      "permission": "menu:set",
+      "platforms": [
+        "linux"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "menu.click",
+      "summary": "The user picked an item of the window menu.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  ]
+}
