@@ -1,0 +1,42 @@
+{
+  "apk_bytes": 81610,
+  "groups": {
+    "META-INF": {
+      "files": 7,
+      "stored_bytes": 141,
+      "uncompressed_bytes": 133
+    },
+    "dex": {
+      "files": 1,
+      "stored_bytes": 23377,
+      "uncompressed_bytes": 54348
+    },
+    "lib/arm64-v8a": {
+      "files": 1,
+      "stored_bytes": 10224,
+      "uncompressed_bytes": 10224
+    },
+    "lib/x86_64": {
+      "files": 1,
+      "stored_bytes": 9472,
+      "uncompressed_bytes": 9472
+    },
+    "other": {
+      "files": 10,
+      "stored_bytes": 16109,
+      "uncompressed_bytes": 37262
+    }
+  },
+  "libs": {
+    "lib/arm64-v8a/libtureen_core.so": {
+      "stored": 10224,
+      "size": 10224,
+      "compressed": false
+    },
+    "lib/x86_64/libtureen_core.so": {
+      "stored": 9472,
+      "size": 9472,
+      "compressed": false
+    }
+  }
+}

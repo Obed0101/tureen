@@ -1,0 +1,7 @@
+{
+  "cpp_dyn_clean": 1.17,
+  "cpp_static_link": 0.39,
+  "go_clean": 5.55,
+  "rust_clean": 20.22,
+  "zig_releasesafe_clean": 16.27
+}

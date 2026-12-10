@@ -1,0 +1,23 @@
+{
+  "gzip": {
+    "binary_bytes": 35064,
+    "decoder_bytes": 20488,
+    "binary_xz": 18908
+  },
+  "br": {
+    "binary_bytes": 174408,
+    "decoder_bytes": 159832,
+    "binary_xz": 69500
+  },
+  "zstd": {
+    "binary_bytes": 108800,
+    "decoder_bytes": 94224,
+    "binary_xz": 35148
+  },
+  "zstd-small": {
+    "binary_bytes": 43264,
+    "decoder_bytes": 28688,
+    "binary_xz": 17612
+  },
+  "baseline_bytes": 14576
+}

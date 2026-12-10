@@ -1,0 +1,2 @@
+zig: zipalign 16 KiB check passed
+rust: zipalign 16 KiB check passed

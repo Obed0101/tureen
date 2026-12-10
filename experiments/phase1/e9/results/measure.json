@@ -1,0 +1,256 @@
+{
+  "cpp-dyn": {
+    "size": {
+      "bytes": 104600,
+      "xz": 21996
+    },
+    "needed": [
+      "libssl.so.3",
+      "libcrypto.so.3",
+      "libzstd.so.1",
+      "libstdc++.so.6",
+      "libgcc_s.so.1",
+      "libc.so.6"
+    ],
+    "checks": {
+      "good": {
+        "ok": true,
+        "exit": 0,
+        "stdout": "blake3 3f2bb5a747063d94ec2760f46f0fb49f15b579ff32de82877063169f3e447e8e\nsize 4194304\n",
+        "stderr": ""
+      },
+      "bad_signature": {
+        "ok": true,
+        "exit": 3,
+        "stderr": "ile reading:../ssl/record/rec_layer_s3.c:698:\n809784FBBF7F0000:error:030000EA:digital envelope routines:EVP_DigestVerify:provider signature failure:../crypto/evp/m_sigver.c:781:ED25519 digest_verify:\n"
+      },
+      "untrusted_server": {
+        "ok": true,
+        "exit": 4,
+        "stderr": "error: TLS connect\n8027A61D717F0000:error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:\n"
+      }
+    },
+    "startup_ms": {
+      "median": 0.9772055,
+      "p95": 1.60912,
+      "min": 0.9274
+    },
+    "startup_rss_kib": {
+      "median": 6170.0,
+      "p95": 6208,
+      "min": 6028
+    },
+    "fetch_exit_codes": [
+      0
+    ],
+    "fetch_ms": {
+      "median": 11.498325000000001,
+      "p95": 13.16322,
+      "min": 10.59131
+    },
+    "fetch_rss_kib": {
+      "median": 16914.0,
+      "p95": 16968,
+      "min": 16776
+    }
+  },
+  "cpp-static": {
+    "size": {
+      "bytes": 7363192,
+      "xz": 2113020
+    },
+    "needed": [
+      "libstdc++.so.6",
+      "libgcc_s.so.1",
+      "libc.so.6"
+    ],
+    "checks": {
+      "good": {
+        "ok": true,
+        "exit": 0,
+        "stdout": "blake3 3f2bb5a747063d94ec2760f46f0fb49f15b579ff32de82877063169f3e447e8e\nsize 4194304\n",
+        "stderr": ""
+      },
+      "bad_signature": {
+        "ok": true,
+        "exit": 3,
+        "stderr": "ile reading:../ssl/record/rec_layer_s3.c:698:\n80471404BD7F0000:error:030000EA:digital envelope routines:EVP_DigestVerify:provider signature failure:../crypto/evp/m_sigver.c:781:ED25519 digest_verify:\n"
+      },
+      "untrusted_server": {
+        "ok": true,
+        "exit": 4,
+        "stderr": "error: TLS connect\n8037B2BF477F0000:error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:\n"
+      }
+    },
+    "startup_ms": {
+      "median": 0.65621,
+      "p95": 0.71879,
+      "min": 0.59015
+    },
+    "startup_rss_kib": {
+      "median": 5116.0,
+      "p95": 5188,
+      "min": 5004
+    },
+    "fetch_exit_codes": [
+      0
+    ],
+    "fetch_ms": {
+      "median": 9.908935,
+      "p95": 11.01312,
+      "min": 9.41589
+    },
+    "fetch_rss_kib": {
+      "median": 16150.0,
+      "p95": 16388,
+      "min": 15792
+    }
+  },
+  "go": {
+    "size": {
+      "bytes": 6217888,
+      "xz": 2078560
+    },
+    "needed": [],
+    "checks": {
+      "good": {
+        "ok": true,
+        "exit": 0,
+        "stdout": "blake3 3f2bb5a747063d94ec2760f46f0fb49f15b579ff32de82877063169f3e447e8e\nsize 4194304\n",
+        "stderr": ""
+      },
+      "bad_signature": {
+        "ok": true,
+        "exit": 3,
+        "stderr": "error: signature verification failed: <nil>\n"
+      },
+      "untrusted_server": {
+        "ok": true,
+        "exit": 4,
+        "stderr": "error: GET: Get \"https://localhost:8443/payload.zst\": tls: failed to verify certificate: x509: certificate signed by unknown authority\n"
+      }
+    },
+    "startup_ms": {
+      "median": 0.7367055,
+      "p95": 0.8377,
+      "min": 0.66509
+    },
+    "startup_rss_kib": {
+      "median": 4756.0,
+      "p95": 4884,
+      "min": 4568
+    },
+    "fetch_exit_codes": [
+      0
+    ],
+    "fetch_ms": {
+      "median": 11.350305500000001,
+      "p95": 12.43334,
+      "min": 9.75886
+    },
+    "fetch_rss_kib": {
+      "median": 15572.0,
+      "p95": 15828,
+      "min": 15316
+    }
+  },
+  "rust": {
+    "size": {
+      "bytes": 2683576,
+      "xz": 896888
+    },
+    "needed": [
+      "libgcc_s.so.1",
+      "libc.so.6"
+    ],
+    "checks": {
+      "good": {
+        "ok": true,
+        "exit": 0,
+        "stdout": "blake3 3f2bb5a747063d94ec2760f46f0fb49f15b579ff32de82877063169f3e447e8e\nsize 4194304\n",
+        "stderr": ""
+      },
+      "bad_signature": {
+        "ok": true,
+        "exit": 3,
+        "stderr": "error: signature verification failed: signature error\n"
+      },
+      "untrusted_server": {
+        "ok": true,
+        "exit": 4,
+        "stderr": "error: GET: io: invalid peer certificate: UnknownIssuer\n"
+      }
+    },
+    "startup_ms": {
+      "median": 0.322225,
+      "p95": 0.3686,
+      "min": 0.29318
+    },
+    "startup_rss_kib": {
+      "median": 2762.0,
+      "p95": 2916,
+      "min": 2608
+    },
+    "fetch_exit_codes": [
+      0
+    ],
+    "fetch_ms": {
+      "median": 26.6413055,
+      "p95": 27.502191,
+      "min": 25.91888
+    },
+    "fetch_rss_kib": {
+      "median": 15272.0,
+      "p95": 15344,
+      "min": 15100
+    }
+  },
+  "zig": {
+    "size": {
+      "bytes": 1235080,
+      "xz": 363532
+    },
+    "needed": [],
+    "checks": {
+      "good": {
+        "ok": true,
+        "exit": 0,
+        "stdout": "blake3 3f2bb5a747063d94ec2760f46f0fb49f15b579ff32de82877063169f3e447e8e\nsize 4194304\n",
+        "stderr": ""
+      },
+      "bad_signature": {
+        "ok": true,
+        "exit": 3,
+        "stderr": "error: signature verification failed: error.InvalidEncoding\n"
+      },
+      "untrusted_server": {
+        "ok": true,
+        "exit": 4,
+        "stderr": "error: GET: error.TlsInitializationFailed\n"
+      }
+    },
+    "startup_ms": {
+      "median": 0.15180500000000002,
+      "p95": 0.22884,
+      "min": 0.13032
+    },
+    "startup_rss_kib": {
+      "median": 868.0,
+      "p95": 868,
+      "min": 868
+    },
+    "fetch_exit_codes": [
+      0
+    ],
+    "fetch_ms": {
+      "median": 36.325416000000004,
+      "p95": 37.962831,
+      "min": 34.628481
+    },
+    "fetch_rss_kib": {
+      "median": 17084.0,
+      "p95": 17084,
+      "min": 17084
+    }
+  }
+}

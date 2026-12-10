@@ -1,0 +1,14 @@
+{
+  "cbor-x": "1.6.9",
+  "esbuild": "0.28.2",
+  "decode_only": {
+    "min": 30269,
+    "gzip": 11200,
+    "br": 10156
+  },
+  "encode_decode": {
+    "min": 30282,
+    "gzip": 11202,
+    "br": 10168
+  }
+}

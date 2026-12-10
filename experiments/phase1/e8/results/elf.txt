@@ -1,0 +1,122 @@
+== rust/arm64-v8a/libtureen_core.so
+  LOAD vaddr=0x0000000000000000 memsz=0x00ea80 align=0x4000
+  LOAD vaddr=0x0000000000012a80 memsz=0x030ad0 align=0x4000
+  LOAD vaddr=0x0000000000047550 memsz=0x004ab0 align=0x4000
+  LOAD vaddr=0x000000000004cd38 memsz=0x0012a0 align=0x4000
+  GNU_RELRO vaddr=0x0000000000047550 memsz=0x004ab0 align=0x1
+  (NEEDED) [libdl.so]
+  (NEEDED) [libc.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== rust/x86_64/libtureen_core.so
+  LOAD vaddr=0x0000000000000000 memsz=0x00ee0c align=0x4000
+  LOAD vaddr=0x0000000000012e10 memsz=0x037730 align=0x4000
+  LOAD vaddr=0x000000000004e540 memsz=0x001ac0 align=0x4000
+  LOAD vaddr=0x0000000000053e20 memsz=0x0012b0 align=0x4000
+  GNU_RELRO vaddr=0x000000000004e540 memsz=0x001ac0 align=0x1
+  (NEEDED) [libdl.so]
+  (NEEDED) [libc.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== zig-ReleaseSafe/arm64-v8a/libtureen_core.so
+  LOAD vaddr=0x0000000000000000 memsz=0x00ba28 align=0x4000
+  LOAD vaddr=0x000000000000fa28 memsz=0x023e38 align=0x4000
+  LOAD vaddr=0x0000000000037860 memsz=0x0047a0 align=0x4000
+  LOAD vaddr=0x000000000003cbf0 memsz=0x004aa0 align=0x4000
+  TLS vaddr=0x0000000000033860 memsz=0x040018 align=0x8
+  GNU_RELRO vaddr=0x0000000000037860 memsz=0x0047a0 align=0x1
+  (NEEDED) [libc.so]
+  (SONAME) [libtureen_core.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== zig-ReleaseSafe/x86_64/libtureen_core.so
+  LOAD vaddr=0x0000000000000000 memsz=0x0138c8 align=0x4000
+  LOAD vaddr=0x00000000000178d0 memsz=0x02d040 align=0x4000
+  LOAD vaddr=0x0000000000048910 memsz=0x0036f0 align=0x4000
+  LOAD vaddr=0x000000000004dc50 memsz=0x004a98 align=0x4000
+  TLS vaddr=0x0000000000044910 memsz=0x040018 align=0x8
+  GNU_RELRO vaddr=0x0000000000048910 memsz=0x0036f0 align=0x1
+  (NEEDED) [libc.so]
+  (SONAME) [libtureen_core.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== zig-ReleaseSafeTuned/arm64-v8a/libtureen_core.so
+  LOAD vaddr=0x0000000000000000 memsz=0x000fb0 align=0x4000
+  LOAD vaddr=0x0000000000004fb0 memsz=0x000ec0 align=0x4000
+  LOAD vaddr=0x0000000000009e70 memsz=0x002190 align=0x4000
+  GNU_RELRO vaddr=0x0000000000009e70 memsz=0x002190 align=0x1
+  (NEEDED) [libc.so]
+  (SONAME) [libtureen_core.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== zig-ReleaseSafeTuned/x86_64/libtureen_core.so
+  LOAD vaddr=0x0000000000000000 memsz=0x000e9c align=0x4000
+  LOAD vaddr=0x0000000000004ea0 memsz=0x000d40 align=0x4000
+  LOAD vaddr=0x0000000000009be0 memsz=0x002420 align=0x4000
+  GNU_RELRO vaddr=0x0000000000009be0 memsz=0x002420 align=0x1
+  (NEEDED) [libc.so]
+  (SONAME) [libtureen_core.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== zig-ReleaseSmall/arm64-v8a/libtureen_core.so
+  LOAD vaddr=0x0000000000000000 memsz=0x000d20 align=0x4000
+  LOAD vaddr=0x0000000000004d20 memsz=0x0005c0 align=0x4000
+  LOAD vaddr=0x00000000000092e0 memsz=0x002d20 align=0x4000
+  GNU_RELRO vaddr=0x00000000000092e0 memsz=0x002d20 align=0x1
+  (NEEDED) [libc.so]
+  (SONAME) [libtureen_core.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== zig-ReleaseSmall/x86_64/libtureen_core.so
+  LOAD vaddr=0x0000000000000000 memsz=0x000cc4 align=0x4000
+  LOAD vaddr=0x0000000000004cd0 memsz=0x000530 align=0x4000
+  LOAD vaddr=0x0000000000009200 memsz=0x002e00 align=0x4000
+  GNU_RELRO vaddr=0x0000000000009200 memsz=0x002e00 align=0x1
+  (NEEDED) [libc.so]
+  (SONAME) [libtureen_core.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== host/librust.so
+  LOAD vaddr=0x0000000000000000 memsz=0x00c894 align=0x1000
+  LOAD vaddr=0x000000000000d894 memsz=0x033bdc align=0x1000
+  LOAD vaddr=0x0000000000042470 memsz=0x001b90 align=0x1000
+  LOAD vaddr=0x0000000000044bf8 memsz=0x000a2a align=0x1000
+  TLS vaddr=0x0000000000041470 memsz=0x000010 align=0x8
+  GNU_RELRO vaddr=0x0000000000042470 memsz=0x001b90 align=0x1
+  (NEEDED) [libgcc_s.so.1]
+  (NEEDED) [libc.so.6]
+  (NEEDED) [ld-linux-x86-64.so.2]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== host/libzig-ReleaseSafe.so
+  LOAD vaddr=0x0000000000000000 memsz=0x012f0c align=0x1000
+  LOAD vaddr=0x0000000000013f0c memsz=0x0275c4 align=0x1000
+  LOAD vaddr=0x000000000003c4d0 memsz=0x001b30 align=0x1000
+  LOAD vaddr=0x000000000003e518 memsz=0x004b98 align=0x1000
+  TLS vaddr=0x000000000003b4d0 memsz=0x040018 align=0x8
+  GNU_RELRO vaddr=0x000000000003c4d0 memsz=0x001b30 align=0x1
+  (NEEDED) [libc.so.6]
+  (NEEDED) [ld-linux-x86-64.so.2]
+  (SONAME) [libcore.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== host/libzig-ReleaseSafeTuned.so
+  LOAD vaddr=0x0000000000000000 memsz=0x000e04 align=0x1000
+  LOAD vaddr=0x0000000000001e04 memsz=0x000dac align=0x1000
+  LOAD vaddr=0x0000000000003bb0 memsz=0x000450 align=0x1000
+  LOAD vaddr=0x0000000000004df8 memsz=0x000009 align=0x1000
+  GNU_RELRO vaddr=0x0000000000003bb0 memsz=0x000450 align=0x1
+  (NEEDED) [libc.so.6]
+  (SONAME) [libcore.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
+== host/libzig-ReleaseSmall.so
+  LOAD vaddr=0x0000000000000000 memsz=0x000c14 align=0x1000
+  LOAD vaddr=0x0000000000001c14 memsz=0x00058c align=0x1000
+  LOAD vaddr=0x00000000000031a0 memsz=0x000e60 align=0x1000
+  LOAD vaddr=0x00000000000043c8 memsz=0x000009 align=0x1000
+  GNU_RELRO vaddr=0x00000000000031a0 memsz=0x000e60 align=0x1
+  (NEEDED) [libc.so.6]
+  (SONAME) [libcore.so]
+  exported: 3 (JNI_OnLoad Java_tureen_e8_Native_asset Java_tureen_e8_Native_call )
+  emutls symbols: 0
