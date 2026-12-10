@@ -1,7 +1,30 @@
 # GitHub repository setup
 
-Status: **proposal**. Nothing here has been applied. A maintainer reviews each
-item, applies it in the GitHub settings and ticks it off.
+Status: **applied on 2026-12-10**, except the items below. The repository is
+public.
+
+Applied: general settings, topics and merge options (squash only);
+Discussions on; private vulnerability reporting, Dependabot alerts and
+security updates, secret scanning and push protection; CodeQL default
+setup; Actions limited to GitHub-owned actions and the pinned third-party
+actions, SHA pinning required, read-only token, approval for first-time
+fork contributors, 30-day retention; rulesets for `main` and `v*` tags;
+labels and the help wanted issues.
+
+Differences from the checklist:
+
+- `main` requires a pull request but 0 approvals and no Code Owner review
+  while there is a single maintainer, who cannot approve their own pull
+  request. Raise both when a second maintainer joins.
+- Required status checks are added once each workflow has passed on
+  hosted runners.
+
+Manual, not available through the API:
+
+- Upload `assets/brand/social-preview.png` as the social preview.
+- Moderation options → Reported content: all users (section 2a).
+- Discussion category **Platform results** (section 3).
+- `RELEASE_PUBLIC_KEY` from the offline release key (section 6).
 
 The repository is `github.com/Obed0101/tureen` (see
 [BRANDING](../../specs/BRANDING.md#availability-snapshot-2026-12-08)).
