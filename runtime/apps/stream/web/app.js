@@ -101,6 +101,8 @@ async function selftest() {
   const results = [];
   let ok = true;
   for (const [name, fn] of Object.entries(checks)) {
+    // Progress for the log: a check that hangs shows up before the watchdog.
+    T.invoke("test.log", { app: "stream", check: name }).catch(() => {});
     const t0 = performance.now();
     try {
       const data = await fn();

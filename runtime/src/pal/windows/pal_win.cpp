@@ -11,7 +11,9 @@
 #include <shlwapi.h>
 
 #include <atomic>
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -172,6 +174,31 @@ void add_policy_handlers(tureen_window *w) {
             return S_OK;
           }),
       &tok);
+  // Load failures and renderer crashes leave a blank window with no page
+  // to report them, so say so on stderr.
+  w->wv->add_NavigationCompleted(
+      make_cb<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2 *,
+              ICoreWebView2NavigationCompletedEventArgs *>(
+          [](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *a) -> HRESULT {
+            BOOL ok = TRUE;
+            COREWEBVIEW2_WEB_ERROR_STATUS st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+            a->get_IsSuccess(&ok);
+            a->get_WebErrorStatus(&st);
+            // Cancelled navigations are the navigation policy at work.
+            if (!ok && st != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
+              std::fprintf(stderr, "tureen: WebView2 navigation failed (web error status %d)\n", static_cast<int>(st));
+            return S_OK;
+          }),
+      &tok);
+  w->wv->add_ProcessFailed(
+      make_cb<ICoreWebView2ProcessFailedEventHandler, ICoreWebView2 *, ICoreWebView2ProcessFailedEventArgs *>(
+          [](ICoreWebView2 *, ICoreWebView2ProcessFailedEventArgs *a) -> HRESULT {
+            COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+            a->get_ProcessFailedKind(&kind);
+            std::fprintf(stderr, "tureen: WebView2 process failed (kind %d)\n", static_cast<int>(kind));
+            return S_OK;
+          }),
+      &tok);
   w->wv->add_ContentLoading(
       make_cb<ICoreWebView2ContentLoadingEventHandler, ICoreWebView2 *, ICoreWebView2ContentLoadingEventArgs *>(
           [w](ICoreWebView2 *, ICoreWebView2ContentLoadingEventArgs *) -> HRESULT {
@@ -248,6 +275,33 @@ void add_channel_handlers(tureen_window *w) {
       &tok);
 }
 
+// On the hosted runner WebView2 blocked frames and remote fetches by the
+// CSP but still ran eval and new Function under script-src 'self'. Until
+// the cause is known, this script runs before any page script and removes
+// the usual ways to turn strings into code. It narrows the gap; it is not
+// a guarantee like engine-level CSP enforcement.
+const wchar_t kNoStringCode[] = LR"js((() => {
+  "use strict";
+  const no = () => { throw new EvalError("code from strings is blocked by the Content-Security-Policy"); };
+  const fix = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: false, configurable: false });
+  const ctors = [Function, (async function () {}).constructor, (function* () {}).constructor,
+                 (async function* () {}).constructor];
+  for (const C of ctors) {
+    const G = function () { return no(); };
+    G.prototype = C.prototype;
+    fix(C.prototype, "constructor", G);
+    if (C === Function) fix(window, "Function", G);
+  }
+  fix(window, "eval", no);
+  for (const k of ["setTimeout", "setInterval"]) {
+    const orig = window[k];
+    fix(window, k, function (fn, ...rest) {
+      if (typeof fn !== "function") no();
+      return orig.call(window, fn, ...rest);
+    });
+  }
+})();)js";
+
 void create_controller(tureen_window *w) {
   g_env->CreateCoreWebView2Controller(
       w->hwnd,
@@ -279,12 +333,77 @@ void create_controller(tureen_window *w) {
             s->put_IsStatusBarEnabled(FALSE);
             s->put_IsWebMessageEnabled(TRUE);
             s->Release();
+            w->wv->AddScriptToExecuteOnDocumentCreated(kNoStringCode, nullptr);
             if (!w->init_js.empty()) w->wv->AddScriptToExecuteOnDocumentCreated(widen(w->init_js).c_str(), nullptr);
             add_policy_handlers(w);
             add_channel_handlers(w);
             w->wv->Navigate(widen(to_host_url(w->url)).c_str());
             return S_OK;
           }));
+}
+
+// WebView2 (hosted Windows runner, December 2026) differs from WebKit for
+// responses made in WebResourceRequested:
+// - with Cross-Origin-Opener-Policy or Cross-Origin-Embedder-Policy the
+//   document loses window.chrome.webview and the scripts added with
+//   AddScriptToExecuteOnDocumentCreated, so the bridge never starts. Both
+//   headers are dropped; pages are not cross-origin isolated on Windows.
+// - the policy is also delivered in a <meta> element at the start of
+//   <head>, so it holds even if the header of an intercepted response is
+//   not applied. frame-ancestors, report-uri and sandbox are not valid in
+//   <meta>; the navigation policy covers frames.
+// - the policy blocks frames and remote fetches, but eval and new Function
+//   still run under script-src 'self' (cause unknown; see runtime/RESULTS.md);
+//   kNoStringCode covers that.
+bool starts_with_ci(const std::string &s, const char *prefix) {
+  size_t n = std::strlen(prefix);
+  if (s.size() < n) return false;
+  for (size_t i = 0; i < n; i++)
+    if (std::tolower(static_cast<unsigned char>(s[i])) != std::tolower(static_cast<unsigned char>(prefix[i])))
+      return false;
+  return true;
+}
+
+bool skip_header(const std::string &line) {
+  return starts_with_ci(line, "Cross-Origin-Opener-Policy:") || starts_with_ci(line, "Cross-Origin-Embedder-Policy:");
+}
+
+bool inject_csp_meta(std::string &html, std::string csp) {
+  std::string kept;
+  for (size_t i = 0; i <= csp.size();) {
+    size_t semi = csp.find(';', i);
+    if (semi == std::string::npos) semi = csp.size();
+    std::string d = csp.substr(i, semi - i);
+    size_t b = d.find_first_not_of(' ');
+    d = b == std::string::npos ? std::string() : d.substr(b);
+    if (!d.empty() && !starts_with_ci(d, "frame-ancestors") && !starts_with_ci(d, "report-uri") &&
+        !starts_with_ci(d, "sandbox"))
+      kept += (kept.empty() ? "" : "; ") + d;
+    i = semi + 1;
+  }
+  if (kept.empty()) return false;
+  std::string attr;
+  for (char c : kept) {
+    if (c == '&') attr += "&amp;";
+    else if (c == '"') attr += "&quot;";
+    else if (c == '<') attr += "&lt;";
+    else attr += c;
+  }
+  std::string meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"" + attr + "\">";
+  // After the doctype and inside <head>: a <meta> before the doctype would
+  // switch the page to quirks mode.
+  std::string lower(html.size(), '\0');
+  for (size_t i = 0; i < html.size(); i++) lower[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(html[i])));
+  size_t at = std::string::npos;
+  size_t head = lower.find("<head");
+  if (head != std::string::npos && (head + 5 == lower.size() || lower[head + 5] == '>' || std::isspace(static_cast<unsigned char>(lower[head + 5]))))
+    at = lower.find('>', head);
+  if (at == std::string::npos) {
+    size_t doc = lower.find("<!doctype");
+    at = doc == std::string::npos ? std::string::npos : lower.find('>', doc);
+  }
+  html.insert(at == std::string::npos ? 0 : at + 1, meta);
+  return true;
 }
 
 LRESULT CALLBACK msg_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -563,12 +682,24 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
   if (!r || !known(r->w) || !r->w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
   std::string h = std::string("Content-Type: ") + (mime ? mime : "application/octet-stream") +
                   "\r\nCache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin";
+  std::string csp;
   if (headers) {
     for (const char *p = headers; *p;) {
       const char *nl = std::strchr(p, '\n');
       size_t n = nl ? static_cast<size_t>(nl - p) : std::strlen(p);
-      if (n) h += "\r\n" + std::string(p, n);
+      std::string line(p, n);
       p += n + (nl ? 1 : 0);
+      if (!n || skip_header(line)) continue;
+      if (starts_with_ci(line, "Content-Security-Policy:")) csp = line.substr(24);
+      h += "\r\n" + line;
+    }
+  }
+  std::string html;
+  if (!csp.empty() && mime && starts_with_ci(mime, "text/html")) {
+    html.assign(reinterpret_cast<const char *>(data), len);
+    if (inject_csp_meta(html, csp)) {
+      data = reinterpret_cast<const uint8_t *>(html.data());
+      len = html.size();
     }
   }
   IStream *s = SHCreateMemStream(data, static_cast<UINT>(len));

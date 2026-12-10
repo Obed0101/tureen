@@ -29,7 +29,9 @@ TEST(reject_unrecognized_inputs_and_impossible_dependencies) {
 TEST(export_escapes_data_as_literals) {
   auto v=parse(tape(R"({"kind":"fill","value":"a\"b","locator":{"by":"label","value":"Item"},"afterCalls":0})",call));
   auto source=export_test(v.value);
-  CHECK(source.find(R"xx(win.getByLabel("Item").fill("a\"b"))xx")!=std::string::npos);
+  // MSVC cannot stringize a raw literal that holds \" inside CHECK.
+  const std::string fill=R"xx(win.getByLabel("Item").fill("a\"b"))xx";
+  CHECK(source.find(fill)!=std::string::npos);
   CHECK(source.find("toHaveCalled(\"store.get\")")!=std::string::npos);
 }
 TEST_MAIN

@@ -6,7 +6,9 @@ Raw outputs are in [`results/`](results/). Every run used a disposable
 builder; no result was produced on a developer machine. The files in
 `results/` come from one full run of `ci/linux.sh` and one run of
 `ci/windows-cross.sh` on the Phase 5 code, plus a run of the `bench` stage
-with 30 iterations.
+with 30 iterations. The native Windows and macOS results come from the
+`windows` and `macos` jobs of the [runtime workflow](../.github/workflows/runtime.yml)
+on GitHub-hosted runners.
 
 For the matched Linux `hello` workload, per-profile ratios, missing
 measurements and the six 1.0 acceptance decisions, see the
@@ -20,7 +22,8 @@ are not end-to-end 1.0 acceptance tests.
 |---|---|---|---|
 | Linux | Debian 13 (trixie), x86_64, 4 vCPU, 8 GB | GCC 14.2, Clang 19.1.7, CMake 3.31.6, OpenSSL 3.5 | WebKitGTK 2.54.3, GTK 3.24.49 |
 | Windows (cross) | Same Linux builder | clang-cl 22.1 with MSVC 14.52 headers and libraries and Windows SDK 10.0.26100 (MSVC ABI, [ADR 0004](../specs/decisions/0004-runtime-language.md)); mingw-w64 GCC 14 as a second toolchain; Wine 10.0 | WebView2 SDK 1.0.4370.26 (headers and loader only) |
-| macOS | None | — | — |
+| Windows (native) | GitHub-hosted `windows-2022` image 20261129.381, Windows Server 2022 (10.0.20348) | MSVC 19.44 (`cl.exe`), CMake | WebView2 Runtime 131 (Edge user agent) |
+| macOS | GitHub-hosted `macos-15-arm64` image 20261207.0585, macOS 15.8.3, Apple silicon | Apple Clang 17.0.0, Xcode 16.4 SDK | WKWebView (WebKit 605.1.15 user agent) |
 
 Details: [linux/probe.txt](results/linux/probe.txt),
 [windows/probe.txt](results/windows/probe.txt).
@@ -68,29 +71,62 @@ the five core modules of Phase 3 were linked in.
 | `tureen.exe` under Wine: `permissions explain`, `create`, `info`; `dev` and `build` return `E_UNSUPPORTED`; `tureen-runtime.exe --version` | Pass | **VERIFIED** (Wine) | same files |
 | Executable size, clang-cl release | `hello` 617,984 B; `stream` 617,984 B; `bench` 719,872 B; `modules` 611,840 B; `tureen-runtime` 753,664 B; `tureen` 813,056 B | **VERIFIED** | [sizes-msvc.txt](results/windows/sizes-msvc.txt) |
 | Executable size, mingw (unstripped / stripped) | `hello` 1,816,430 / 661,504 B; `tureen-runtime` 3,813,896 / 1,613,312 B; `tureen` 3,498,675 / 1,497,088 B | **VERIFIED** | [sizes-mingw.txt](results/windows/sizes-mingw.txt) |
-| The apps running on Windows with WebView2 | Not run | **UNVERIFIED**: needs a Windows host; WebView2 does not run under Wine | — |
-| Build with Microsoft's `cl.exe` on Windows | Defined in the CI workflow, not run | **UNVERIFIED** | [workflow](../.github/workflows/runtime.yml) |
+| The apps running on Windows with WebView2 | Pass on a hosted runner | **VERIFIED** (hosted runner) | [Windows (native)](#windows-native-hosted-runner) |
+| Build with Microsoft's `cl.exe` on Windows | Pass on a hosted runner | **VERIFIED** (hosted runner) | [Windows (native)](#windows-native-hosted-runner) |
 
 The Windows executables link the C++ runtime statically and need no extra
 DLLs.
 
+## Windows (native, hosted runner)
+
+| Check | Result | Status | Evidence |
+|---|---|---|---|
+| Release build with `cl.exe` and CMake | Builds | **VERIFIED** (hosted runner) | [workflow](../.github/workflows/runtime.yml) |
+| Unit tests (`ctest`) | 19 of 19 pass | **VERIFIED** (hosted runner) | [unit-tests.txt](results/windows-native/unit-tests.txt) |
+| `hello` self-test with WebView2 | 14 of 14 checks pass | **VERIFIED** (hosted runner) | [selftest-hello.json](results/windows-native/selftest-hello.json) |
+| `stream` self-test with WebView2 | 11 of 11 checks pass | **VERIFIED** (hosted runner) | [selftest-stream.json](results/windows-native/selftest-stream.json) |
+| Phase 6 services (dialogs, clipboard, tray, menus and the rest) | The Windows PAL returns `E_UNSUPPORTED`; their tests are skipped | **not implemented** | [Phase 6](#phase-6) |
+
+WebView2 differs from WebKitGTK in two ways that the Windows PAL handles:
+
+- A response to `WebResourceRequested` with the `Cross-Origin-Opener-Policy`
+  and `Cross-Origin-Embedder-Policy` headers loses `window.chrome.webview`
+  and the scripts added with `AddScriptToExecuteOnDocumentCreated`. The
+  bridge never starts and the self-test hits the watchdog. The PAL drops
+  both headers on Windows, so pages are not `crossOriginIsolated` there.
+- The `Content-Security-Policy` header blocks remote frames and fetches but
+  did not block `eval` or `new Function`, also with the policy in a
+  `<meta>` element and with DevTools off. The cause is unknown. The PAL
+  copies the policy into a `<meta>` element of HTML responses and injects a
+  script before page scripts that makes `eval`, the `Function` constructors
+  and string arguments to `setTimeout` and `setInterval` throw. This narrows
+  the gap; it is not engine-level enforcement. See
+  [IPC](../specs/core/IPC.md).
+
+These runs use a hosted runner, not a Windows desktop or a user device.
+
 ## macOS
 
-The Cocoa and WKWebView PAL (`src/pal/macos/pal_cocoa.mm`) is written against
-Apple's documentation and is **UNVERIFIED**: it has not been compiled. The CI
-workflow has a `macos` job for it that has not run.
+| Check | Result | Status | Evidence |
+|---|---|---|---|
+| Build of the Cocoa and WKWebView PAL (`src/pal/macos/pal_cocoa.mm`) and the CLI | Builds | **VERIFIED** (hosted runner) | [workflow](../.github/workflows/runtime.yml) |
+| Unit tests (`ctest`) | 28 of 28 pass | **VERIFIED** (hosted runner) | [unit-tests.txt](results/macos/unit-tests.txt) |
+| `hello` self-test with WKWebView | 14 of 14 checks pass | **VERIFIED** (hosted runner) | [selftest-hello.json](results/macos/selftest-hello.json) |
+| `stream` self-test with WKWebView | 11 of 11 checks pass | **VERIFIED** (hosted runner) | [selftest-stream.json](results/macos/selftest-stream.json) |
+| Phase 6 services | The macOS PAL returns `E_UNSUPPORTED`; their tests are skipped | **not implemented** | [Phase 6](#phase-6) |
 
 ## Phase 2 acceptance
 
 | Criterion | Status |
 |---|---|
-| `hello` and `stream` run on 3 desktops | Linux **VERIFIED**; Windows built and unit-tested, apps **not run**; macOS **not built** |
+| `hello` and `stream` run on 3 desktops | Linux **VERIFIED**; Windows and macOS **VERIFIED** on GitHub-hosted runners ([Windows](#windows-native-hosted-runner), [macOS](#macos)) |
 | IPC benchmarks published | Linux **VERIFIED** ([report](../benchmarks/results/2026-12-10-ipc-phase2.md)) |
 | Fuzzers running in CI | **VERIFIED** in `ci/linux.sh`, which the CI workflow calls |
 | No listening sockets | **VERIFIED** on Linux |
 
-Phase 2 is complete on Linux. Windows and macOS runs need hosts that this
-project does not have yet; they are tracked in the
+Phase 2 is complete on Linux, and `hello` and `stream` pass on Windows and
+macOS hosted runners. The IPC benchmark has not been run on Windows or
+macOS. Runs on user devices are tracked in the
 [target matrix](../specs/product/TARGET_MATRIX.md).
 
 ## Phase 3
@@ -270,3 +306,13 @@ signature is a maintainer step ([releasing](../docs/guides/releasing.md)).
 - `tureen cache verify` removes corrupt blobs, so a later offline build
   reports `E_NOT_IN_STORE`; the message now says the runtime is incomplete
   in the store.
+- WebView2 drops the bridge on pages served with COOP and COEP, and its CSP
+  did not stop `eval`; see [Windows (native)](#windows-native-hosted-runner).
+- A WebView2 frame blocked by `frame-src` shows an error page from another
+  origin, so the `hello` check uses the `securitypolicyviolation` event
+  instead of reading the frame.
+- On macOS `/var` is a link to `/private/var`; tests compare canonical
+  paths. `self_exe` reads `_NSGetExecutablePath`, and pipe writes set
+  `F_SETNOSIGPIPE` so a closed reader does not raise `SIGPIPE`.
+- The updater test could see the previous update's staging folder and lock
+  while they were being released after the reply. It now waits for both.

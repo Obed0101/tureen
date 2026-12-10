@@ -1,0 +1,77 @@
+{
+ "app": "hello",
+ "ok": true,
+ "results": [
+  {
+   "name": "greet",
+   "ok": true,
+   "ms": 2
+  },
+  {
+   "name": "invalidArgument",
+   "ok": true,
+   "ms": 0
+  },
+  {
+   "name": "unknownOp",
+   "ok": true,
+   "ms": 0
+  },
+  {
+   "name": "bytesRoundTrip",
+   "ok": true,
+   "ms": 55
+  },
+  {
+   "name": "bytesNeedByteChannel",
+   "ok": true,
+   "ms": 1
+  },
+  {
+   "name": "cancel",
+   "ok": true,
+   "ms": 63
+  },
+  {
+   "name": "timeout",
+   "ok": true,
+   "ms": 110
+  },
+  {
+   "name": "parallelCalls",
+   "ok": true,
+   "ms": 32
+  },
+  {
+   "name": "events",
+   "ok": true,
+   "ms": 1
+  },
+  {
+   "name": "noEval",
+   "ok": true,
+   "ms": 0
+  },
+  {
+   "name": "noRemoteFetch",
+   "ok": true,
+   "ms": 1
+  },
+  {
+   "name": "noPopups",
+   "ok": true,
+   "ms": 1
+  },
+  {
+   "name": "noExternalNavigation",
+   "ok": true,
+   "ms": 309
+  },
+  {
+   "name": "bridgeIsFrozen",
+   "ok": true,
+   "ms": 0
+  }
+ ],
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
+}

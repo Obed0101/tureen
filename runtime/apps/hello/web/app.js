@@ -12,6 +12,8 @@ document.getElementById("form").addEventListener("submit", async (e) => {
 });
 
 // ---- self-test (TUREEN_SELFTEST=1) ----
+// tureen://app on WebKit, https://tureen.localhost on WebView2.
+const home = location.origin;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function expectError(code, p) {
   try {
@@ -103,12 +105,17 @@ const checks = {
     if (window.open("https://example.com/") !== null) throw new Error("popup opened");
   },
   async noExternalNavigation() {
+    let frameBlocked = false;
+    const onViolation = (e) => {
+      if (/^(frame|child|default)-src/.test(e.effectiveDirective || e.violatedDirective)) frameBlocked = true;
+    };
+    document.addEventListener("securitypolicyviolation", onViolation);
     const frame = document.createElement("iframe");
     frame.src = "https://example.com/";
     document.body.appendChild(frame);
     location.href = "https://example.com/";
     await sleep(300);
-    if (location.protocol !== "tureen:") throw new Error("navigated away");
+    if (location.origin !== home) throw new Error("navigated away");
     let inside = "";
     try {
       inside = frame.contentWindow.location.href;
@@ -116,7 +123,12 @@ const checks = {
       inside = "cross-origin";
     }
     frame.remove();
-    if (inside.startsWith("https:") || inside === "cross-origin") throw new Error("iframe loaded " + inside);
+    document.removeEventListener("securitypolicyviolation", onViolation);
+    // WebKit leaves a blocked frame on about:blank; Chromium shows an error
+    // page from another origin, so "cross-origin" passes only when the CSP
+    // reported the block.
+    if (inside.startsWith("https:") || (inside === "cross-origin" && !frameBlocked))
+      throw new Error("iframe loaded " + inside);
   },
   async bridgeIsFrozen() {
     try {
@@ -132,6 +144,8 @@ async function selftest() {
   const results = [];
   let ok = true;
   for (const [name, fn] of Object.entries(checks)) {
+    // Progress for the log: a check that hangs shows up before the watchdog.
+    T.invoke("test.log", { app: "hello", check: name }).catch(() => {});
     const t0 = performance.now();
     try {
       await fn();

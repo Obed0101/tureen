@@ -174,6 +174,10 @@ int pipe_cloexec(int fds[2]) {
 
 // EPIPE is an ordinary child exit, not a reason to terminate the host.
 ssize_t write_pipe(int fd, const char *data, size_t size) {
+#if defined(F_SETNOSIGPIPE)
+  // macOS: the write may raise SIGPIPE on the process, not on this thread.
+  ::fcntl(fd, F_SETNOSIGPIPE, 1);
+#endif
   sigset_t mask, old, pending;
   sigemptyset(&mask);
   sigaddset(&mask, SIGPIPE);

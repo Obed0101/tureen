@@ -1,0 +1,43 @@
+Test project D:/a/tureen/tureen/build
+      Start  1: plugin_abi
+ 1/19 Test  #1: plugin_abi .......................   Passed    0.01 sec
+      Start  2: plugin_v1_baseline
+ 2/19 Test  #2: plugin_v1_baseline ...............   Passed    0.01 sec
+      Start  3: json
+ 3/19 Test  #3: json .............................   Passed    0.01 sec
+      Start  4: util
+ 4/19 Test  #4: util .............................   Passed    0.01 sec
+      Start  5: runtime
+ 5/19 Test  #5: runtime ..........................   Passed    4.82 sec
+      Start  6: ops
+ 6/19 Test  #6: ops ..............................   Passed    0.01 sec
+      Start  7: policy
+ 7/19 Test  #7: policy ...........................   Passed    0.08 sec
+      Start  8: pack
+ 8/19 Test  #8: pack .............................   Passed    0.01 sec
+      Start  9: android_resource
+ 9/19 Test  #9: android_resource .................   Passed    0.01 sec
+      Start 10: cli_replay_format
+10/19 Test #10: cli_replay_format ................   Passed    0.01 sec
+      Start 11: cli_allowed
+11/19 Test #11: cli_allowed ......................   Passed    0.03 sec
+      Start 12: cli_no_capability
+12/19 Test #12: cli_no_capability ................   Passed    0.01 sec
+      Start 13: cli_deny_wins
+13/19 Test #13: cli_deny_wins ....................   Passed    0.01 sec
+      Start 14: cli_scope_denied
+14/19 Test #14: cli_scope_denied .................   Passed    0.01 sec
+      Start 15: cli_scope_default
+15/19 Test #15: cli_scope_default ................   Passed    0.01 sec
+      Start 16: cli_invalid_args
+16/19 Test #16: cli_invalid_args .................   Passed    0.01 sec
+      Start 17: cli_unknown_op
+17/19 Test #17: cli_unknown_op ...................   Passed    0.01 sec
+      Start 18: cli_list
+18/19 Test #18: cli_list .........................   Passed    0.01 sec
+      Start 19: cli_version
+19/19 Test #19: cli_version ......................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 19
+
+Total Test time (real) =   5.10 sec

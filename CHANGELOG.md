@@ -133,6 +133,14 @@ once releases begin.
 
 ### Fixed
 
+- Windows and macOS: `hello` and `stream` pass on GitHub-hosted runners.
+  The WebView2 PAL no longer sends COOP and COEP, which removed the bridge,
+  and adds the CSP as a `<meta>` element with a script that blocks `eval`
+  and the `Function` constructors. On macOS the CLI finds its own path,
+  pipe writes no longer raise `SIGPIPE`, and Linux-only modules are skipped
+  in the tests.
+- A race in the updater test between the staging cleanup and the next
+  update.
 - The MCP SDK checks in CI use the official Python SDK 2.3.0 and Go SDK
   1.9.1, which fix security advisories in the test-only dependencies,
   and accept the 2026-07-28 protocol revision that the Go SDK negotiates.

@@ -20,6 +20,7 @@
 #include "core_modules.h"
 #include "fake_pal.h"
 #include "manifest.h"
+#include "ops.h"
 #include "runtime.h"
 #include "std_modules.h"
 
@@ -33,7 +34,12 @@ bool contains(const std::string &s, const std::string &part) { return s.find(par
 std::string temp_dir() {
   std::string t = (fsys::temp_directory_path() / "tureen-modules-XXXXXX").string();
   char *p = mkdtemp(t.data());
-  return p ? std::string(p) : std::string();
+  if (!p) return {};
+  // The fs module checks scopes on resolved paths; on macOS the temporary
+  // directory sits behind the /var -> /private/var symlink.
+  std::error_code ec;
+  auto real = fsys::canonical(p, ec);
+  return ec ? std::string(p) : real.string();
 }
 
 std::string quote(const std::string &s) { return json::write(json::Value::string(s)); }
@@ -114,7 +120,11 @@ struct Fixture {
     fake::settle([&] { return fake::reply(t).has_value(); }, 10000);
     return fake::reply(t).value_or("<none>");
   }
-  bool ok(const std::string &reply) { return contains(reply, R"("ok":true)"); }
+  bool ok(const std::string &reply) {
+    bool good = contains(reply, R"("ok":true)");
+    if (!good) std::printf("  reply: %.300s\n", reply.c_str());  // context for the CHECK below
+    return good;
+  }
   bool events_contain(const std::string &part) {
     for (const auto &e : fake::evaluated(w))
       if (contains(e, part)) return true;
@@ -125,6 +135,17 @@ struct Fixture {
 void write_file(const std::string &path, const std::string &text) { std::ofstream(path, std::ios::binary) << text; }
 
 }  // namespace
+
+// Dialogs, clipboard, shell, notifications, menus, tray, drag and drop and
+// http.fetch are declared for Linux only (runtime/ops); elsewhere the runtime
+// answers E_UNSUPPORTED before the fake PAL is reached.
+#define LINUX_MODULES_ONLY()                                                     \
+  do {                                                                           \
+    if (ops::current_platform() != ops::kLinux) {                                \
+      std::printf("  skipped: uses modules declared for Linux only\n");          \
+      return;                                                                    \
+    }                                                                            \
+  } while (0)
 
 TEST(module_config) {
   std::string error;
@@ -197,6 +218,7 @@ TEST(fs_scope) {
 }
 
 TEST(dialog_session_grants) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   std::string picked = f.outside + "/picked.txt";
   write_file(picked, "chosen");
@@ -233,6 +255,7 @@ TEST(dialog_session_grants) {
 }
 
 TEST(dialog_identity_and_navigation) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   std::string picked = f.outside + "/folder/file";
   fsys::create_directory(f.outside + "/folder");
@@ -250,6 +273,7 @@ TEST(dialog_identity_and_navigation) {
 }
 
 TEST(watch_ends_with_its_grant) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   fake::next_file_dialog({f.outside});
   CHECK(contains(f.call("dialog.open", R"({"directory":true})"), quote(f.outside)));
@@ -267,6 +291,7 @@ TEST(watch_ends_with_its_grant) {
 }
 
 TEST(subtree_denials) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   std::string folder = f.root + "/folder";
   fsys::create_directory(folder);
@@ -291,6 +316,7 @@ TEST(subtree_denials) {
 }
 
 TEST(desktop_services) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   CHECK(f.ok(f.call("clipboard.writeText", R"({"text":"copied"})")));
   CHECK(contains(f.call("clipboard.readText"), R"("value":"copied")"));
@@ -394,6 +420,7 @@ TEST(queued_callbacks_after_runtime_teardown) {
 }
 
 TEST(standard_profile_has_no_optional_modules) {
+  LINUX_MODULES_ONLY();
   Fixture f(Profile::Standard);
   CHECK(f.ok(f.call("clipboard.writeText", R"({"text":"x"})")));
   CHECK(!f.ok(f.call("store.keys")));
@@ -478,6 +505,7 @@ TEST(process_stdin_closed_by_child) {
 }
 
 TEST(http_scope_and_redirects) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   fake::set_http([](const fake::HttpCall &c) {
     fake::HttpReply r;
@@ -506,6 +534,7 @@ TEST(http_scope_and_redirects) {
 }
 
 TEST(http_native_boundaries) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   auto scoped = f.rt->policy();
   scoped.capabilities.front().scopes["http"].allow.push_back("https://*.example.net/**");
@@ -542,6 +571,7 @@ TEST(http_native_boundaries) {
 }
 
 TEST(native_event_provenance) {
+  LINUX_MODULES_ONLY();
   Fixture f;
   CHECK(f.ok(f.call("event.emit", R"({"name":"app:ready"})")));
   CHECK(contains(f.call("event.emit", R"({"name":"deeplink.open"})"), "E_PERMISSION_DENIED"));
@@ -738,6 +768,15 @@ TEST(updater_signed_manifest) {
     };
     CHECK(contains(f.call("updater.install"), "E_IO"));
     CHECK(update::pointer(app_dir, ".tureen-trial").empty());
+    // The pool thread removes the failed staging directory and releases the
+    // install lock after the reply; wait for both so the next round neither
+    // sees an old directory nor gets E_BUSY.
+    fake::settle([&] {
+      for (const auto &dir : fsys::directory_iterator(app_dir))
+        if (dir.path().filename().string().rfind(".tureen-update-", 0) == 0) return false;
+      update::Lock probe(update::root(app_dir));
+      return probe.held();
+    }, 10000);
   }
   on_second_download = {};
   fsys::create_directory(app_dir + "/keep-dir");

@@ -16,8 +16,10 @@ Differences from the checklist:
 - `main` requires a pull request but 0 approvals and no Code Owner review
   while there is a single maintainer, who cannot approve their own pull
   request. Raise both when a second maintainer joins.
-- Required status checks are added once each workflow has passed on
-  hosted runners.
+- Required status checks: `checks`, `review`, `linux`, `windows-cross`,
+  `windows` and `macos`, without the branch-up-to-date rule so that a
+  single maintainer is not forced to rerun the full matrix after each
+  merge.
 
 Manual, not available through the API:
 
@@ -153,8 +155,8 @@ Use a repository ruleset targeting the default branch:
   - `runtime / linux`,
   - `runtime / windows-cross`.
 - [ ] Add `runtime / windows` and `runtime / macos` as required only after
-      they pass on hosted runners. Their results are not yet recorded in
-      [runtime results](../../runtime/RESULTS.md).
+      they pass on hosted runners. They do; see
+      [runtime results](../../runtime/RESULTS.md#windows-native-hosted-runner).
 - [ ] Bypass list: empty. Maintainers merge through pull requests too.
 - [ ] Do not require signed commits for now; the DCO sign-off is the
       contribution rule ([CONTRIBUTING](../../CONTRIBUTING.md#developer-certificate-of-origin)).

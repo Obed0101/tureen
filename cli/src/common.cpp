@@ -22,6 +22,9 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 extern char **environ;
 #endif
 
@@ -218,7 +221,12 @@ std::string self_exe() {
   DWORD n = GetModuleFileNameA(nullptr, buf, sizeof buf);
   return n ? std::string(buf, n) : std::string();
 #elif defined(__APPLE__)
-  return {};  // resolved through PATH by callers
+  uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);
+  std::string path(size, '\0');
+  if (_NSGetExecutablePath(path.data(), &size) != 0) return {};
+  char real[PATH_MAX];
+  return ::realpath(path.c_str(), real) ? std::string(real) : std::string(path.c_str());
 #else
   char buf[PATH_MAX];
   ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
