@@ -1,0 +1,66 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "tureen.exe",
+  "documentNamespace": "https://tureen.dev/spdx/49af5d3e078f8bae5b57943583fd8a64490bdd6d308448686b8c4d75f76d602c",
+  "creationInfo": {
+    "created": "2026-12-10T12:26:35Z",
+    "creators": [
+      "Tool: tureen-release-sbom"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Artifact",
+      "name": "tureen.exe",
+      "versionInfo": "0.6.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "49af5d3e078f8bae5b57943583fd8a64490bdd6d308448686b8c4d75f76d602c"
+        }
+      ]
+    },
+    {
+      "name": "KERNEL32.dll",
+      "SPDXID": "SPDXRef-Dependency-0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false
+    },
+    {
+      "name": "SHELL32.dll",
+      "SPDXID": "SPDXRef-Dependency-1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false
+    },
+    {
+      "name": "ole32.dll",
+      "SPDXID": "SPDXRef-Dependency-2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false
+    }
+  ],
+  "documentDescribes": [
+    "SPDXRef-Artifact"
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-0"
+    },
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-1"
+    },
+    {
+      "spdxElementId": "SPDXRef-Artifact",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Dependency-2"
+    }
+  ]
+}

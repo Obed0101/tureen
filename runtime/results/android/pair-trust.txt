@@ -1,0 +1,2 @@
+8 pairing trust checks passed (JVM; not Android Keystore)
+Linux OpenSSL / JVM: enrolled, two revisions applied and acknowledged, ping/pong, revoked

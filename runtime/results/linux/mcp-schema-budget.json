@@ -1,0 +1,9 @@
+{
+  "tools": 27,
+  "bytes": 17739,
+  "estimatedTokens": 4435,
+  "exclusiveLimit": 8000,
+  "method": "ceil(compact UTF-8 tools/list result bytes / 4)",
+  "sha256": "ac1b23bbf0611bb86a59541766a4f593c3916829c64aa144278b59f853d1e116",
+  "passed": true
+}

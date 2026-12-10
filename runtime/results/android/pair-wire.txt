@@ -1,0 +1,1 @@
+Android enrollment, framing, grant, revision, snapshot JNI and render-ack contracts passed

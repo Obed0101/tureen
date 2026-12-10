@@ -1,0 +1,13 @@
+test_fixture_observer (__main__.Worker.test_fixture_observer) ... ok
+test_layout_and_lock (__main__.Worker.test_layout_and_lock) ... ok
+test_linux_driver_gates_install_on_signed_response_and_digest (__main__.Worker.test_linux_driver_gates_install_on_signed_response_and_digest) ... ok
+test_lock_conflict_and_signer_failure (__main__.Worker.test_lock_conflict_and_signer_failure) ... ok
+test_no_initial_lock_and_device_handoff (__main__.Worker.test_no_initial_lock_and_device_handoff) ... ok
+test_signing_policy (__main__.Worker.test_signing_policy) ... ok
+test_wrong_or_unsafe_inputs (__main__.Worker.test_wrong_or_unsafe_inputs) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.861s
+
+OK
+4096 seeded iOS asset-path cases passed

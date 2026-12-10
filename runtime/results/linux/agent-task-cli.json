@@ -1,0 +1,68 @@
+{
+  "via": "cli",
+  "ok": true,
+  "tool_calls": 20,
+  "seconds": 4.0,
+  "steps": [
+    {
+      "step": "create",
+      "t_ms": 6,
+      "client": "scripted/3",
+      "schema_bytes": null
+    },
+    {
+      "step": "fixture fault injected",
+      "t_ms": 6,
+      "module": "main.js"
+    },
+    {
+      "step": "dev started",
+      "t_ms": 108,
+      "mode": "static"
+    },
+    {
+      "step": "snapshot",
+      "t_ms": 452,
+      "refs": 1,
+      "gen": 1
+    },
+    {
+      "step": "error log after click",
+      "t_ms": 487,
+      "found": true,
+      "diagnostic": "missingHelper"
+    },
+    {
+      "step": "regression test failed before repair",
+      "t_ms": 3449,
+      "file": "counter.test.js",
+      "test": "increments the counter",
+      "verdict": "failed",
+      "expected": "Count: 1"
+    },
+    {
+      "step": "fix reloaded",
+      "t_ms": 3563,
+      "operation": "dev.edit",
+      "level": 2,
+      "ms": 22
+    },
+    {
+      "step": "fix verified",
+      "t_ms": 3609,
+      "count": 2,
+      "new_errors": 0
+    },
+    {
+      "step": "project test passed",
+      "t_ms": 3979,
+      "file": "counter.test.js",
+      "test": "increments the counter",
+      "verdict": "passed"
+    },
+    {
+      "step": "stopped",
+      "t_ms": 3985
+    }
+  ]
+}

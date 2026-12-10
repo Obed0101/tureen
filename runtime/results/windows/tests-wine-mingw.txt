@@ -1,0 +1,12 @@
+test_plugin_abi: passed
+test_json: passed (7 cases, 0 failed checks)
+test_util: passed (5 cases, 0 failed checks)
+test_runtime: passed (37 cases, 0 failed checks)
+test_ops: passed (4 cases, 0 failed checks)
+test_policy: passed (16 cases, 0 failed checks)
+test_pack: passed (5 cases, 0 failed checks)
+tureen permissions explain: passed
+tureen create, info: passed
+tureen dev: E_UNSUPPORTED as documented (passed)
+tureen-runtime --version: passed ({"runtime":"0.6.0","profile":"minimal","webview":"WebView2"})
+tureen build: E_UNSUPPORTED as documented (passed)

@@ -1,0 +1,17 @@
+fuzz_distribution: PASS seconds=15 executions=429170 cov=1702 discoveries=549
+fuzz_envelope: PASS seconds=15 executions=192924 cov=837 discoveries=421
+fuzz_json: PASS seconds=15 executions=818050 cov=577 discoveries=387
+fuzz_mcp: PASS seconds=15 executions=1136066 cov=826 discoveries=387
+fuzz_mcp_frame: PASS seconds=15 executions=2539297 cov=15 discoveries=31
+fuzz_migrate: PASS seconds=15 executions=59780 cov=1051 discoveries=418
+fuzz_modconfig: PASS seconds=15 executions=743659 cov=864 discoveries=379
+fuzz_pack: PASS seconds=15 executions=2371650 cov=581 discoveries=77
+fuzz_pairing: PASS seconds=15 executions=1106193 cov=736 discoveries=326
+fuzz_path: PASS seconds=15 executions=679570 cov=422 discoveries=288
+fuzz_policy: PASS seconds=15 executions=64625 cov=1727 discoveries=392
+fuzz_replay: PASS seconds=15 executions=811114 cov=770 discoveries=364
+fuzz_scheme: PASS seconds=15 executions=43383 cov=1951 discoveries=192
+fuzz_session: PASS seconds=15 executions=846781 cov=939 discoveries=441
+fuzz_source_map: PASS seconds=15 executions=335405 cov=690 discoveries=348
+fuzz_update: PASS seconds=15 executions=726348 cov=2501 discoveries=385
+fuzz_worker: PASS seconds=15 executions=466379 cov=860 discoveries=331

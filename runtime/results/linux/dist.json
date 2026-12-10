@@ -1,0 +1,431 @@
+{
+  "ok": true,
+  "summary": {
+    "version": "0.6.0",
+    "fetch": {
+      "ms": 67,
+      "downloadedBytes": 726902,
+      "storeBytes": 2049750
+    },
+    "build": {
+      "bytes": 283141,
+      "assets": {
+        "files": 4,
+        "bytes": 7391,
+        "packBytes": 4131
+      },
+      "timing": {
+        "frontendMs": 0,
+        "packageMs": 103,
+        "totalMs": 105
+      },
+      "sha256": "85c53b967ce60d6dd0e9e02b402e93b556c94a88a601304dff0b40d103051619"
+    },
+    "runtimeVersion": {
+      "runtime": "0.6.0",
+      "profile": "minimal",
+      "webview": "WebKitGTK 2.54.3"
+    },
+    "selftest": {
+      "app": "modules",
+      "ok": true,
+      "results": [
+        {
+          "name": "noDevOps",
+          "ok": true,
+          "ms": 4
+        },
+        {
+          "name": "appInfo",
+          "ok": true,
+          "ms": 1
+        },
+        {
+          "name": "osInfo",
+          "ok": true,
+          "ms": 0
+        },
+        {
+          "name": "osSupports",
+          "ok": true,
+          "ms": 0
+        },
+        {
+          "name": "paths",
+          "ok": true,
+          "ms": 1
+        },
+        {
+          "name": "windowSelf",
+          "ok": true,
+          "ms": 1
+        },
+        {
+          "name": "notGranted",
+          "ok": true,
+          "ms": 1
+        },
+        {
+          "name": "scopeDenyRule",
+          "ok": true,
+          "ms": 0
+        },
+        {
+          "name": "scopeNoAllowRule",
+          "ok": true,
+          "ms": 1
+        },
+        {
+          "name": "invalidArguments",
+          "ok": true,
+          "ms": 0
+        },
+        {
+          "name": "unknownWindow",
+          "ok": true,
+          "ms": 1
+        },
+        {
+          "name": "editorIsolated",
+          "ok": true,
+          "ms": 106
+        },
+        {
+          "name": "appEvent",
+          "ok": true,
+          "ms": 1
+        },
+        {
+          "name": "manifestCsp",
+          "ok": true,
+          "ms": 0
+        }
+      ],
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15"
+    },
+    "gc": {
+      "bytesBefore": 9438780,
+      "bytesAfter": 3146260
+    },
+    "fullProfile": {
+      "selftest": {
+        "app": "todo",
+        "ok": true,
+        "results": [
+          {
+            "name": "noDevOps",
+            "ok": true
+          },
+          {
+            "name": "storeRoundTrip",
+            "ok": true
+          },
+          {
+            "name": "exportThroughSaveDialog",
+            "ok": true
+          },
+          {
+            "name": "writeOutsideGrantDenied",
+            "ok": true
+          },
+          {
+            "name": "menuShortcutClears",
+            "ok": true
+          }
+        ]
+      }
+    }
+  },
+  "results": [
+    {
+      "name": "dev flavor rejected by marker scan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "https origin up",
+      "ok": true,
+      "detail": "https://localhost:<port>"
+    },
+    {
+      "name": "fetch release+dev (prehashed and legacy signatures)",
+      "ok": true,
+      "detail": "exit 0, 67 ms "
+    },
+    {
+      "name": "second fetch uses the store",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cache verify on a fresh store",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "blobs are read-only",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tampered blob",
+      "ok": true,
+      "detail": "exit 6, E_HASH_MISMATCH: THIRD_PARTY_NOTICES.txt: content does not match the signed manifest (size or BLAKE3)"
+    },
+    {
+      "name": "tampered manifest (one byte of whitespace)",
+      "ok": true,
+      "detail": "exit 6, E_SIGNATURE: runtime 0.6.0 linux-x64 minimal release: manifest signature check failed: signature does not match the content"
+    },
+    {
+      "name": "tampered trusted comment",
+      "ok": true,
+      "detail": "exit 6, E_SIGNATURE: runtime 0.6.0 linux-x64 minimal release: manifest signature check failed: trusted comment signature does not match"
+    },
+    {
+      "name": "missing signature",
+      "ok": true,
+      "detail": "exit 5"
+    },
+    {
+      "name": "signed manifest of another artifact",
+      "ok": true,
+      "detail": "exit 6, E_MANIFEST_MISMATCH: the signed manifest describes runtime 0.6.0 linux-x64 minimal dev, not runtime 0.6.0 linux-x64 minimal release"
+    },
+    {
+      "name": "signature by an untrusted key",
+      "ok": true,
+      "detail": "exit 6, E_SIGNATURE: runtime 0.6.0 linux-x64 minimal release: manifest signature check failed: signed by key 14cc511089e3ec8d, which this build of tureen does not trust"
+    },
+    {
+      "name": "plain http origin refused",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "unknown CA refused",
+      "ok": true,
+      "detail": "exit 5"
+    },
+    {
+      "name": "cache import",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "name": "offline fetch after import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "offline build refuses a signed dev-only store without writing a package",
+      "ok": true,
+      "detail": "exit 9"
+    },
+    {
+      "name": "build linux-x64 tar.gz",
+      "ok": true,
+      "detail": "exit 0  "
+    },
+    {
+      "name": "build under 5 s",
+      "ok": true,
+      "detail": "105 ms"
+    },
+    {
+      "name": "build wrote tureen.lock",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rebuild offline is byte-identical",
+      "ok": true,
+      "detail": "sha256 85c53b967ce60d6d"
+    },
+    {
+      "name": "archive layout",
+      "ok": true,
+      "detail": "tureen-modules tureen-modules/THIRD_PARTY_NOTICES.txt tureen-modules/tureen-modules tureen-modules/tureen-modules.tpak"
+    },
+    {
+      "name": "executable mode, fixed owner and mtime",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "packaged assets pass release scan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "packaged reference app has no sampled network listeners",
+      "ok": true,
+      "detail": "SELFTEST {\"app\":\"modules\",\"ok\":true,\"results\":[{\"name\":\"noDevOps\",\"ok\":true,\"ms\":4},{\"name\":\"appInfo\",\"ok\":true,\"ms\":1},{\"name\":\"osInfo\",\"ok\":true,\"ms\":0},{\"name\":\"osSupports\",\"ok\":true,\"ms\":0},{\"name\":\"paths\",\"ok\":true,\"ms\":1},{\"name\":\"windowSelf\",\"ok\":true,\"ms\":2},{\"name\":\"notGranted\",\"ok\":true,\"ms\":1},{\"name\":\"scopeDenyRule\",\"ok\":true,\"ms\":0},{\"name\":\"scopeNoAllowRule\",\"ok\":true,\"ms\":1},{\"name\":\"invalidArguments\",\"ok\":true,\"ms\":0},{\"name\":\"unknownWindow\",\"ok\":true,\"ms\":0},{\"name\":\"editorIsolated\",\"ok\":true,\"ms\":109},{\"name\":\"appEvent\",\"ok\":true,\"ms\":0},{\"name\":\"manifestCsp\",\"ok\":true,\"ms\":0}],\"userAgent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15\"}\napp: tureen-modules, exit 0, samples 4\nprocesses seen: WebKitNetworkPr, WebKitWebProces, tureen-modules\nlistening TCP/UDP sockets: 0\nlistening Unix sockets: 0\ndisplay IPC outside app tree: /tmp/.X11-unix/X100, @/tmp/.X11-unix/X100"
+    },
+    {
+      "name": "tureen-runtime --version",
+      "ok": true,
+      "detail": "{\"runtime\":\"0.6.0\",\"profile\":\"minimal\",\"webview\":\"WebKitGTK 2.54.3\"}"
+    },
+    {
+      "name": "minimal release rejects dev operations",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "packaged app self-test (Xvfb)",
+      "ok": true,
+      "detail": "exit 0, 14/14 checks"
+    },
+    {
+      "name": "--sign-command",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "failing --sign-command",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "windows-x64 without its runtime",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "doctor finds tureen-dev-runtime in the store",
+      "ok": true,
+      "detail": "tureen-dev-runtime 0.6.0 (WebKitGTK 2.54.3)"
+    },
+    {
+      "name": "runtime fetch --project locks both flavors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "project locks 0.4.8",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gc --dry-run keeps everything on disk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gc keeps the locked and the latest versions",
+      "ok": true,
+      "detail": "removed ['0.4.9']"
+    },
+    {
+      "name": "gc --max-size never drops a locked runtime",
+      "ok": true,
+      "detail": "removed ['0.6.0'], overBudget True"
+    },
+    {
+      "name": "offline build after gc still finds the locked runtime",
+      "ok": true,
+      "detail": "exit 0 "
+    },
+    {
+      "name": "download over budget triggers gc",
+      "ok": true,
+      "detail": "removed ['0.6.0'], left ['0.4.8', '0.4.9']"
+    },
+    {
+      "name": "build refuses a corrupt store blob",
+      "ok": true,
+      "detail": "exit 6 E_STORE_CORRUPT"
+    },
+    {
+      "name": "cache verify finds and removes the corrupt blobs",
+      "ok": true,
+      "detail": "exit 6"
+    },
+    {
+      "name": "offline build then reports the missing runtime",
+      "ok": true,
+      "detail": "runtime 0.6.0 linux-x64 minimal release is incomplete in the store (blobs missing or removed by `tureen cache verify`) and --offline was given"
+    },
+    {
+      "name": "online build repairs the store and gives the same bytes",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "name": "tureen build --profile full",
+      "ok": true,
+      "detail": "exit 0 full "
+    },
+    {
+      "name": "full profile assets pass release scan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "build trial 1.1.0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "trial 1.1.0 passes preflight",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "version query leaves trial pending",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "first completed page activates slot A",
+      "ok": true,
+      "detail": "exit 0, reports [{'ok': True, 'version': '1.1.0'}], "
+    },
+    {
+      "name": "build trial 1.2.0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "trial 1.2.0 passes preflight",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "preflight-valid failed page rolls back and slot A starts",
+      "ok": true,
+      "detail": "exit 0, reports [{'ok': True, 'version': '1.1.0'}], tureen: update health check failed; starting the previous version\n"
+    },
+    {
+      "name": "unreadable trial rolls back and slot A starts",
+      "ok": true,
+      "detail": "exit 0, reports [{'ok': True, 'version': '1.1.0'}], tureen: <work>/distcheck/health-check/.tureen-slot-b/tureen-todo.tpak: not a Tureen asset pack\ntureen: update health check failed; starting the previous version\n"
+    },
+    {
+      "name": "packaged runtime reports the full profile",
+      "ok": true,
+      "detail": "{\"runtime\":\"0.6.0\",\"profile\":\"full\",\"webview\":\"WebKitGTK 2.54.3\"}"
+    },
+    {
+      "name": "full release rejects dev operations",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "full release has no unexpected sampled listeners",
+      "ok": true,
+      "detail": "WebKitNetworkPr, WebKitWebProces, tureen-todo\nlistening TCP/UDP sockets: 0\nlistening Unix sockets: 0\ndisplay IPC outside app tree: /tmp/.X11-unix/X99, @/tmp/.X11-unix/X99"
+    },
+    {
+      "name": "packaged todo self-test on the full profile",
+      "ok": true,
+      "detail": "exit 0, 5/5 checks"
+    },
+    {
+      "name": "minimal runtime refuses module settings",
+      "ok": true,
+      "detail": "tureen: tureen.json: modules: this runtime has the minimal profile (no module settings)"
+    }
+  ]
+}

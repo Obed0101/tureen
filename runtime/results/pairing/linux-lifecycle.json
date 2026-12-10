@@ -1,0 +1,49 @@
+{
+  "scope": "Linux, same machine; ss process-tree samples and local TCP probes",
+  "expiring_offer": [
+    "tcp:non-loopback (redacted)"
+  ],
+  "pending_offer": [
+    "tcp:non-loopback (redacted)"
+  ],
+  "after_cancel": "connection refused",
+  "idle_static_dev": {
+    "samples": 10,
+    "tcp_udp_listeners": 0
+  },
+  "enrollments": [
+    {
+      "offer_listeners": [
+        "tcp:loopback"
+      ],
+      "after_pair": "connection refused",
+      "serving_before_connect": [
+        "tcp:non-loopback (redacted)"
+      ],
+      "after_serve_stop": "connection refused"
+    },
+    {
+      "offer_listeners": [
+        "tcp:loopback"
+      ],
+      "after_pair": "connection refused",
+      "serving_before_connect": [
+        "tcp:non-loopback (redacted)"
+      ]
+    }
+  ],
+  "active_host": [],
+  "active_devices": [
+    [
+      "tcp:non-loopback (redacted)"
+    ],
+    [
+      "tcp:non-loopback (redacted)"
+    ]
+  ],
+  "after_revoke": [
+    "connection refused",
+    "connection refused"
+  ],
+  "after_expiry": "connection refused"
+}

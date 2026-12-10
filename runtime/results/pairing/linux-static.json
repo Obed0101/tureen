@@ -1,0 +1,1 @@
+{"devices": 2, "transport": "TCP/TLS same-machine LAN address", "both_applied_ms": {"n": 12, "p50": 110.6, "p95": 122.2, "max": 123.8, "mean": 105.0}}

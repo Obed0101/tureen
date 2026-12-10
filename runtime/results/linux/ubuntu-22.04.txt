@@ -1,0 +1,15 @@
+Release stages (build test dist supply) in an Ubuntu 22.04 container, GLIBC_FLOOR=2.35
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+webkitgtk: 2.50.4
+gtk: 3.24.33
+gcc: 11.4.0
+100% tests passed, 0 tests failed out of 30
+dist: 58/58 checks passed
+ok tureen: needs GLIBC_2.34 (floor 2.35)
+ok tureen-runtime-minimal: needs GLIBC_2.34 (floor 2.35)
+ok tureen-runtime-full: needs GLIBC_2.34 (floor 2.35)
+workflow action pins: PASS
+release output checks: PASS
+supply regression tests: PASS
+release candidate rehearsal: PASS
+supply: PASS

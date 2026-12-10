@@ -1,0 +1,5 @@
+AUR source package (packaging/aur/tureen) in an Arch Linux container, INSTALL_SOURCE=1
+Result: PASS with OpenSSL 4.0. The source PKGBUILD builds the CLI offline
+from the pinned archives, installs it and runs `tureen version --json`
+(see install.txt). An earlier run failed on OpenSSL 4.0 const accessors
+in the pairing and worker TLS code; both now use non-deprecated calls.

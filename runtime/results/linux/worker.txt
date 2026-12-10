@@ -1,0 +1,8 @@
+{"ok":false,"error":{"code":"E_WORKER","message":"worker rejected build"}}
+{"ok":false,"error":{"code":"E_WORKER","message":"worker rejected build inputs"}}
+{"ok":false,"error":{"code":"E_WORKER","message":"worker read failed"}}
+sign
+Approve signature for dev.tureen.worker / linux-x64 / request cafceafec90a6cf860b8d0a27f624768315a09e9c534ea9011d328770235a046? Type sign: Signature and comment signature verified
+Trusted comment: timestamp:1796906478	file:tureen-app	hashed
+PASS: worker default and active job loopback only; non-loopback denied without opt-in; opted-in bind closed on stop
+PASS: byte-identical archive, cold/warm uploads 3/0, sign/project/peer denials, approved signature verified

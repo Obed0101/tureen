@@ -1,0 +1,2 @@
+CONSOLE SECURITY ERROR Refused to connect to https://example.com/ because it does not appear in the connect-src directive of the Content Security Policy.
+CONSOLE SECURITY ERROR Refused to load https://example.com/ because it appears in neither the frame-src directive nor the default-src directive of the Content Security Policy.

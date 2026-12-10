@@ -1,0 +1,102 @@
+{
+  "filesystem": "ext2/ext3",
+  "runtimeVersion": "0.6.0",
+  "runtimeBytes": 665816,
+  "sameVersion": {
+    "projects": 50,
+    "perProject": {
+      "metadata": {
+        "apparent": 227,
+        "allocated": 4096
+      },
+      "staging": {
+        "apparent": 0,
+        "allocated": 0
+      },
+      "release": {
+        "apparent": 279092,
+        "allocated": 282624
+      }
+    },
+    "perProjectNative": {
+      "apparent": 0,
+      "allocated": 0
+    },
+    "storeAfterFirst": 666495,
+    "storeAfterLast": 668945,
+    "storeGrowthAfterFirst": 2450,
+    "buildMs": {
+      "min": 102,
+      "median": 103,
+      "max": 106
+    }
+  },
+  "scaling": [
+    {
+      "projects": 1,
+      "versions": 1,
+      "store": {
+        "apparent": 666496,
+        "allocated": 679936
+      },
+      "projectsTureen": {
+        "apparent": 229,
+        "allocated": 4096
+      }
+    },
+    {
+      "projects": 5,
+      "versions": 5,
+      "store": {
+        "apparent": 3332420,
+        "allocated": 3383296
+      },
+      "projectsTureen": {
+        "apparent": 1145,
+        "allocated": 20480
+      }
+    },
+    {
+      "projects": 10,
+      "versions": 10,
+      "store": {
+        "apparent": 6664835,
+        "allocated": 6762496
+      },
+      "projectsTureen": {
+        "apparent": 2290,
+        "allocated": 40960
+      }
+    },
+    {
+      "projects": 20,
+      "versions": 20,
+      "store": {
+        "apparent": 13329655,
+        "allocated": 13520896
+      },
+      "projectsTureen": {
+        "apparent": 4580,
+        "allocated": 81920
+      }
+    }
+  ],
+  "afterCleanup": {
+    "storeBefore": {
+      "apparent": 668945,
+      "allocated": 679936
+    },
+    "storeAfterGc": {
+      "apparent": 667695,
+      "allocated": 679936
+    },
+    "gcRemoved": 0,
+    "tureenFilesIn25ProjectsAfterClean": {
+      "apparent": 5675,
+      "allocated": 102400
+    }
+  },
+  "acceptance": {
+    "under1MBNativePerProject": true
+  }
+}

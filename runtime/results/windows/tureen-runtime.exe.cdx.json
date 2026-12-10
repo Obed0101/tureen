@@ -1,0 +1,106 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "name": "ADVAPI32.dll",
+      "bom-ref": "SPDXRef-Dependency-0"
+    },
+    {
+      "type": "library",
+      "name": "KERNEL32.dll",
+      "bom-ref": "SPDXRef-Dependency-1"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Web.WebView2",
+      "bom-ref": "SPDXRef-Dependency-2",
+      "version": "1.0.4370.26"
+    },
+    {
+      "type": "library",
+      "name": "SHELL32.dll",
+      "bom-ref": "SPDXRef-Dependency-3"
+    },
+    {
+      "type": "library",
+      "name": "SHLWAPI.dll",
+      "bom-ref": "SPDXRef-Dependency-4"
+    },
+    {
+      "type": "library",
+      "name": "USER32.dll",
+      "bom-ref": "SPDXRef-Dependency-5"
+    },
+    {
+      "type": "library",
+      "name": "ole32.dll",
+      "bom-ref": "SPDXRef-Dependency-6"
+    },
+    {
+      "type": "library",
+      "name": "zstd",
+      "bom-ref": "SPDXRef-Dependency-7",
+      "version": "1.5.7",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "timestamp": "2026-12-10T12:26:36Z",
+    "component": {
+      "type": "application",
+      "bom-ref": "artifact",
+      "name": "tureen-runtime.exe",
+      "version": "0.6.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2355ff1e917cdcd3a0688bb26d1142ac4c3cc8dd29a670587150d2ea596aa8a6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "tureen:module",
+          "value": "app"
+        },
+        {
+          "name": "tureen:module",
+          "value": "event"
+        },
+        {
+          "name": "tureen:module",
+          "value": "os"
+        },
+        {
+          "name": "tureen:module",
+          "value": "path"
+        },
+        {
+          "name": "tureen:module",
+          "value": "window"
+        }
+      ]
+    }
+  },
+  "dependencies": [
+    {
+      "ref": "artifact",
+      "dependsOn": [
+        "SPDXRef-Dependency-0",
+        "SPDXRef-Dependency-1",
+        "SPDXRef-Dependency-2",
+        "SPDXRef-Dependency-3",
+        "SPDXRef-Dependency-4",
+        "SPDXRef-Dependency-5",
+        "SPDXRef-Dependency-6",
+        "SPDXRef-Dependency-7"
+      ]
+    }
+  ]
+}

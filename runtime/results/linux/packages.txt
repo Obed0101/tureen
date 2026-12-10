@@ -1,0 +1,11 @@
+PASS: tar.gz
+PASS: deb
+PASS: rpm
+PASS: appimage
+PASS: zip
+PASS: nsis
+PASS: msi
+PASS: shared Preview runner, two projects and three profile refusals
+PASS: Preview standard
+PASS: Preview full
+PASS: packaged Preview paired on loopback; WebView acknowledged initial snapshot and CSS update

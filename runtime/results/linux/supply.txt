@@ -1,0 +1,8 @@
+supply: STARTED
+workflow action pins: PASS
+tag verification key: NOT RUN (untagged)
+release output checks: PASS
+supply regression tests: PASS
+{"version": "0.6.0", "files": 21, "toSign": ["origin/v0.6.0/runtime-linux-x64-minimal-release.json", "origin/v0.6.0/runtime-linux-x64-full-release.json", "SHA256SUMS"]}
+release candidate rehearsal: PASS
+supply: PASS

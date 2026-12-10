@@ -1,0 +1,272 @@
+# Runtime results (Phases 2 to 10)
+
+Evidence for the acceptance contracts of Phases 2 to 10 in the
+[implementation plan](../specs/IMPLEMENTATION_PLAN.md#phases).
+Raw outputs are in [`results/`](results/). Every run used a disposable
+builder; no result was produced on a developer machine. The files in
+`results/` come from one full run of `ci/linux.sh` and one run of
+`ci/windows-cross.sh` on the Phase 5 code, plus a run of the `bench` stage
+with 30 iterations.
+
+For the matched Linux `hello` workload, per-profile ratios, missing
+measurements and the six 1.0 acceptance decisions, see the
+[Phase 10 comparison](../benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md).
+The historical Phase 4 agent traces and Phase 5 store measurements below
+are not end-to-end 1.0 acceptance tests.
+
+## Builders
+
+| Platform | Builder | Toolchain | WebView |
+|---|---|---|---|
+| Linux | Debian 13 (trixie), x86_64, 4 vCPU, 8 GB | GCC 14.2, Clang 19.1.7, CMake 3.31.6, OpenSSL 3.5 | WebKitGTK 2.54.3, GTK 3.24.49 |
+| Windows (cross) | Same Linux builder | clang-cl 22.1 with MSVC 14.52 headers and libraries and Windows SDK 10.0.26100 (MSVC ABI, [ADR 0004](../specs/decisions/0004-runtime-language.md)); mingw-w64 GCC 14 as a second toolchain; Wine 10.0 | WebView2 SDK 1.0.4370.26 (headers and loader only) |
+| macOS | None | — | — |
+
+Details: [linux/probe.txt](results/linux/probe.txt),
+[windows/probe.txt](results/windows/probe.txt).
+
+## Linux (`ci/linux.sh`)
+
+| Check | Result | Status | Evidence |
+|---|---|---|---|
+| Release build, GCC, `-Wall -Wextra` and hardening flags | 0 warnings | **VERIFIED** | [warnings-gcc.txt](results/linux/) (empty) |
+| Debug build, Clang, ASan + UBSan | 0 warnings | **VERIFIED** | [warnings-clang.txt](results/linux/) (empty) |
+| Unit, property and CLI tests (JSON, URL helpers, runtime against a fake PAL, operation tables, policy engine, asset pack, `tureen` commands) | 19 of 19 pass | **VERIFIED** | [tests-release.txt](results/linux/tests-release.txt) |
+| Same tests under ASan + UBSan with leak detection | 19 of 19 pass | **VERIFIED** | [tests-asan.txt](results/linux/tests-asan.txt) |
+| libFuzzer, 60 s per target with ASan + UBSan | 6 targets, 0 crashes (JSON 2.5 M runs, paths 3.1 M, envelopes 587 k, scheme requests 152 k, policies 510 k, asset packs 12.0 M) | **VERIFIED** | [fuzz.txt](results/linux/fuzz.txt) |
+| `hello` self-test under Xvfb (14 checks: calls, errors, bytes, cancellation, timeout, events; no `eval`, remote fetch, popups or external navigation; frozen bridge) | Pass | **VERIFIED** | [selftest-hello.json](results/linux/selftest-hello.json) |
+| `stream` self-test (11 checks: 256 MiB stream, credit violations, cancel mid-stream, stream limit, no leaks) | Pass | **VERIFIED** | [selftest-stream.json](results/linux/selftest-stream.json) |
+| `modules` self-test (13 checks, see [Phase 3](#phase-3)) | Pass | **VERIFIED** | [selftest-modules.json](results/linux/selftest-modules.json) |
+| The three self-tests with the ASan + UBSan build | Pass, no sanitizer report | **VERIFIED** | [selftest-hello-asan.json](results/linux/selftest-hello-asan.json), [selftest-stream-asan.json](results/linux/selftest-stream-asan.json), [selftest-modules-asan.json](results/linux/selftest-modules-asan.json) |
+| No listening sockets: `ss` sampled over the app process tree (app, WebKit web and network processes) during the `stream` self-test | 0 TCP or UDP listeners; the only Unix listeners are the Xvfb display | **VERIFIED** | [sockets.txt](results/linux/sockets.txt) |
+| Binary size, x86_64 release (unstripped / stripped) | See the table below | **VERIFIED** | [sizes.txt](results/linux/sizes.txt) |
+| IPC benchmark | See the [Phase 2 IPC report](../benchmarks/results/2026-12-10-ipc-phase2.md) | **VERIFIED** on this builder | [bench-runs.json](results/linux/bench-runs.json) |
+
+| Binary | Unstripped | Stripped |
+|---|---|---|
+| `tureen-hello` | 570,016 B | 485,592 B |
+| `tureen-stream` | 571,368 B | 485,592 B |
+| `tureen-bench` | 608,440 B | 514,264 B |
+| `tureen-modules` | 554,592 B | 473,304 B |
+| `tureen-dev-runtime` | 602,192 B | 514,264 B |
+| `tureen-runtime` | 637,576 B | 547,032 B |
+| `tureen` (CLI) | 2,049,632 B | 1,899,008 B |
+
+The binaries link GTK, WebKitGTK and libsoup dynamically; their sizes do not
+include the system WebView. The apps grew from about 215 KB stripped in
+Phase 2 to about 485 KB after the operation registry, the policy engine and
+the five core modules of Phase 3 were linked in.
+
+## Windows (`ci/windows-cross.sh`)
+
+| Check | Result | Status | Evidence |
+|---|---|---|---|
+| Cross-build with clang-cl (MSVC ABI, `/W4`, `/guard:cf`, `/CETCOMPAT`, static CRT, static WebView2 loader) | 0 warnings | **VERIFIED** | [warnings-msvc.txt](results/windows/) (empty) |
+| Cross-build with mingw-w64, statically linked C++ runtime | 0 warnings | **VERIFIED** | [warnings-mingw.txt](results/windows/) (empty) |
+| PE hardening flags | clang-cl: `HIGH_ENTROPY_VA`, `DYNAMIC_BASE`, `NX_COMPAT`, `GUARD_CF`; mingw: the first three | **VERIFIED** | [pe-flags-msvc.txt](results/windows/pe-flags-msvc.txt), [pe-flags-mingw.txt](results/windows/pe-flags-mingw.txt) |
+| Unit tests under Wine, both toolchains | 6 of 6 suites pass, 71 cases each | **VERIFIED** (Wine, not Windows) | [tests-wine-msvc.txt](results/windows/tests-wine-msvc.txt), [tests-wine-mingw.txt](results/windows/tests-wine-mingw.txt) |
+| `tureen.exe` under Wine: `permissions explain`, `create`, `info`; `dev` and `build` return `E_UNSUPPORTED`; `tureen-runtime.exe --version` | Pass | **VERIFIED** (Wine) | same files |
+| Executable size, clang-cl release | `hello` 617,984 B; `stream` 617,984 B; `bench` 719,872 B; `modules` 611,840 B; `tureen-runtime` 753,664 B; `tureen` 813,056 B | **VERIFIED** | [sizes-msvc.txt](results/windows/sizes-msvc.txt) |
+| Executable size, mingw (unstripped / stripped) | `hello` 1,816,430 / 661,504 B; `tureen-runtime` 3,813,896 / 1,613,312 B; `tureen` 3,498,675 / 1,497,088 B | **VERIFIED** | [sizes-mingw.txt](results/windows/sizes-mingw.txt) |
+| The apps running on Windows with WebView2 | Not run | **UNVERIFIED**: needs a Windows host; WebView2 does not run under Wine | — |
+| Build with Microsoft's `cl.exe` on Windows | Defined in the CI workflow, not run | **UNVERIFIED** | [workflow](../.github/workflows/runtime.yml) |
+
+The Windows executables link the C++ runtime statically and need no extra
+DLLs.
+
+## macOS
+
+The Cocoa and WKWebView PAL (`src/pal/macos/pal_cocoa.mm`) is written against
+Apple's documentation and is **UNVERIFIED**: it has not been compiled. The CI
+workflow has a `macos` job for it that has not run.
+
+## Phase 2 acceptance
+
+| Criterion | Status |
+|---|---|
+| `hello` and `stream` run on 3 desktops | Linux **VERIFIED**; Windows built and unit-tested, apps **not run**; macOS **not built** |
+| IPC benchmarks published | Linux **VERIFIED** ([report](../benchmarks/results/2026-12-10-ipc-phase2.md)) |
+| Fuzzers running in CI | **VERIFIED** in `ci/linux.sh`, which the CI workflow calls |
+| No listening sockets | **VERIFIED** on Linux |
+
+Phase 2 is complete on Linux. Windows and macOS runs need hosts that this
+project does not have yet; they are tracked in the
+[target matrix](../specs/product/TARGET_MATRIX.md).
+
+## Phase 3
+
+| Criterion | Result | Status | Evidence |
+|---|---|---|---|
+| Generated SDK and docs in sync (CI check) | The `generate` stage regenerates `src/generated/`, `sdk/api/src/` and `docs/reference/` from `ops/*.json` and fails on any difference: "generated files: up to date"; `tsc --noEmit` on the SDK: no errors | **VERIFIED** | [sdk-tsc.txt](results/linux/sdk-tsc.txt) (empty) |
+| Property tests for permission enforcement | `test_policy` (16 cases, including randomized properties: glob matching agrees with a reference matcher, adding a deny rule never allows more, windows do not share grants) and the `fuzz_policy` target | **VERIFIED** | [tests-release.txt](results/linux/tests-release.txt), [fuzz.txt](results/linux/fuzz.txt) |
+| `permissions explain` works | CLI tests for allowed, missing capability, deny wins, scope denied, default scope, invalid arguments and unknown operation; also run under Wine | **VERIFIED** | [tests-release.txt](results/linux/tests-release.txt) |
+| `app`, `window`, `event`, `path`, `os` modules | The `modules` self-test calls each module in a real WebView: app info, OS info and feature checks, paths, the calling window, a call without a grant, deny rules, missing allow rules, invalid arguments, an unknown window, an isolated second window, an app event and the CSP from the manifest | **VERIFIED** on Linux | [selftest-modules.json](results/linux/selftest-modules.json) |
+
+The security review of the policy engine by a maintainer is still open.
+
+## Phase 4
+
+| Criterion | Result | Status | Evidence |
+|---|---|---|---|
+| Local CSS update < 500 ms p95 | Static files (no dev server): p95 **55.8 ms** (p50 47.6, max 61.4), 50 edits. Vite 7: p95 **14.1 ms** (p50 11.8, max 40.9), 50 edits. Time from the file write to the change being visible in the page | **VERIFIED** on this builder under Xvfb | [devloop-static.json](results/linux/devloop-static.json), [devloop-vite.json](results/linux/devloop-vite.json) |
+| An agent completes the scripted local task via CLI | Phase 8 rerun: create the app, encounter the fixture fault, find it in the error log, fail the named counter test, repair and pass the same test | **VERIFIED** on Linux | [agent-task-cli.json](results/linux/agent-task-cli.json) |
+| Same task via MCP (`tureen mcp serve --stdio`) | The agent creates and repairs through MCP; only fixture setup injects the fault | **VERIFIED** on Linux | [agent-task-mcp.json](results/linux/agent-task-mcp.json) |
+| `tureen doctor` | Finds the project, grants, frontend, dev runtime and display | **VERIFIED** | [doctor.txt](results/linux/doctor.txt) |
+
+Other dev loop timings (p95, observed in the page): full reload 54.5 ms
+static and 44.9 ms with Vite (10 edits each); manifest change with windows
+recreated 165.0 ms and 172.8 ms (3 edits each). With Vite, the host-side
+CSS timing has a p95 of 169 ms because Vite's client sometimes confirms the
+update late; the page sees the change earlier, so the table uses the time
+observed in the page. The agent task is a scripted client, not a language
+model; it checks the commands and tools, not an agent's success rate.
+
+## Phase 5
+
+| Criterion ([RUNTIME_DISTRIBUTION](../specs/core/RUNTIME_DISTRIBUTION.md#acceptance-criteria-phase-5)) | Result | Status | Evidence |
+|---|---|---|---|
+| 50 projects on one runtime version add less than 1 MB of native artifacts per project | 0 B native, 227 B of metadata per project; the store grew 2,401 B over 49 projects | **VERIFIED** | [storage report](../benchmarks/results/2026-12-10-storage-phase5.md) |
+| `tureen build` of the reference app under 5 s, frontend build excluded | 82 ms (`modules` app, `tar.gz`); 81 ms median over 50 builds | **VERIFIED** on this builder | [dist.txt](results/linux/dist.txt), [storage.json](results/linux/storage.json) |
+| Tampered blob, manifest or signature rejected with a clear error | Blob, manifest (one byte), trusted comment, another artifact's manifest and an untrusted key: exit 6 with the reason; missing signature and an unknown CA: exit 5; plain `http`: refused | **VERIFIED** | [dist.txt](results/linux/dist.txt) |
+| Two builds from the same inputs are byte-identical | Same SHA-256 for a rebuild and for a build after the store was repaired | **VERIFIED** | [dist.json](results/linux/dist.json) |
+| `tureen cache gc` keeps the store under its budget without breaking a registered project | Locked and newest versions kept; `--max-size` never removes a locked runtime and reports `overBudget`; an offline build after GC works; a download over budget runs GC | **VERIFIED** | [dist.txt](results/linux/dist.txt) |
+| Storage benchmark published | [Report](../benchmarks/results/2026-12-10-storage-phase5.md) | **VERIFIED** | [storage.json](results/linux/storage.json) |
+
+The `dist` stage passes 38 of 38 checks over a private HTTPS origin with a
+throwaway minisign key. Signed downloads fetch 397,746 B (zstd) into a
+1,065,184 B store entry in 61 ms; the packaged `modules` app (245,700 B)
+passes its 13 self-test checks when run from the archive; `cache import`
+works without a network; corrupted store blobs are found by `tureen cache
+verify` and repaired by the next online build.
+
+On Windows the CLI and `tureen-runtime.exe` build and run under Wine, and
+`tureen build` returns `E_UNSUPPORTED` (exit 4). `tureen build` on Linux also
+writes Windows `.zip` and macOS `.app` layouts; they have not been run on
+those systems (**UNVERIFIED**).
+
+## Phase 6
+
+| Criterion ([plan](../specs/IMPLEMENTATION_PLAN.md#phase-6--standard-modules)) | Result | Status | Evidence |
+|---|---|---|---|
+| Every module has tests | 20 of 20 unit test binaries pass, including `test_modules` (scopes, session grants, module settings, deeplink and single instance with the fake PAL); the `desktop` app runs 20 live checks, one or more per module, under Xvfb and a D-Bus session | **VERIFIED** on Linux | `linux.sh` stages `test` and `apps` |
+| The same checks under ASan and UBSan | `hello`, `stream`, `modules` and `desktop` pass with sanitizers | **VERIFIED** on Linux | `linux.sh` stage `apps` |
+| Tests on all desktop platforms | Windows and macOS platform layers return `E_UNSUPPORTED` for the Phase 6 services; the core and module logic builds and runs under Wine | **not implemented** on Windows and macOS | [module catalog](../specs/core/API_DESIGN.md#module-catalog) |
+| Docs and examples | Generated reference for 14 modules and a [module guide](../docs/guides/modules.md) with one example per module | **VERIFIED** | [reference](../docs/reference/README.md) |
+| `todo` and `files` reference apps complete | `todo`: store, save dialog with a session grant, a denied write outside the grant, menu accelerator; `files`: folder pick grants the tree, clipboard, drag and drop, grant revocation | **VERIFIED** on Linux | `linux.sh` stage `apps` |
+
+The release runtime keeps the `minimal` profile by default and refuses a
+`tureen.json` with `modules`; a `full` runtime runs the `desktop` app from a
+package. Optional modules link only into apps that use them: stripped
+`tureen-hello` is 575,704 B, `tureen-modules` 559,320 B, `tureen-runtime`
+(minimal) 637,144 B and `tureen-dev-runtime` (full) 1,215,872 B.
+
+A first full run failed one check, `windowSelf`, because GTK applies a
+resize asynchronously; `window.getInfo` now reports the requested size until
+the window manager confirms it.
+
+## Phase 7
+
+| Criterion ([gates](../specs/devloop/REMOTE_DEVELOPMENT.md#acceptance-criteria-phase-7)) | Result | Status | Evidence |
+|---|---|---|---|
+| Pair Android by QR on the same Wi-Fi in under 30 s | The dev flavor has a QR and paste enrollment client over pinned mutual TLS 1.3 with a Keystore identity; the Linux peer enrolled a JVM receiver, sent two revisions and revoked it | **not verified**: needs a phone; no timing | [pair-trust.txt](results/android/pair-trust.txt), [pair-wire.txt](results/android/pair-wire.txt) |
+| Pair over USB with no network | `tureen pair --usb` maps an adb reverse port and offers on loopback only; the same client enrolls over it | **not verified**: needs a phone | [lifecycle trace](results/pairing/linux-lifecycle.json) (host side) |
+| Install the Android dev build from Linux, macOS and Windows | Both flavors build and pass manifest and signature checks; the emulator smoke test returns skip without KVM | **not verified**: no KVM, no phone, no macOS or Windows host | [boot.txt](results/android/boot.txt) |
+| Linux starts an iOS dev build on a macOS worker and installs it | Worker adapter, staging and the device check driver; contract tests pass against Apple tool stand-ins | **not verified**: needs a Mac, a signing identity and an iPhone | [linux-worker-contract.txt](results/ios/linux-worker-contract.txt), [device status](results/ios/linux-macos-device.json) |
+| No non-loopback listeners outside pairing and device sessions | See the listener table below | **VERIFIED** on Linux for the sampled components | [sockets.txt](results/linux/sockets.txt) |
+| LAN CSS edit visible in under 1 s p95 on a paired phone | 122.2 ms p95 to two paired Linux previews on one machine | **not verified** on a phone over Wi-Fi | [linux-static.json](results/pairing/linux-static.json) |
+
+### Listener evidence
+
+| Observation | Linux result |
+|---|---|
+| Idle components | **VERIFIED** in [socket samples](results/linux/sockets.txt): no TCP/UDP listeners for the stream app or static dev session; the idle worker listened only on IPv4 loopback. |
+| Worker opt-in | **VERIFIED** in the [worker test](results/linux/worker.txt): non-loopback requests without the extra flag were rejected. A wildcard bind with the flag succeeded and closed on stop. A pending signing job retained only its loopback listener. |
+| Pairing and preview | **VERIFIED** in the [lifecycle trace](results/pairing/linux-lifecycle.json): LAN offers refused connections after expiry or cancellation. Two active device profiles each had one non-loopback listener; the host had none. The tested endpoints refused connections after explicit stop or revocation. |
+| Reload | **VERIFIED** only on one machine: the [12-edit benchmark](results/pairing/linux-static.json) measured 122.2 ms p95 to both Linux windows, not a phone over Wi-Fi. |
+
+The listener observations do not close the [Phase 7 gates](../specs/devloop/REMOTE_DEVELOPMENT.md#acceptance-criteria-phase-7).
+The explicit worker opt-in permits a LAN listener between jobs. Socket
+samples are not a continuous trace of every component. Android QR timing,
+offline physical USB, mobile installs and phone Wi-Fi latency are
+**UNVERIFIED** by this run.
+
+## Phase 8
+
+| Criterion ([agents](../specs/agents/AGENT_PROTOCOL.md#acceptance-criteria-phase-8), [testing](../specs/agents/TESTING.md#acceptance-criteria)) | Result | Status | Evidence |
+|---|---|---|---|
+| An agent creates, runs, inspects, tests and fixes an app through the CLI or MCP | Scripted clients: injected fault, error log, failing named test, failure evidence, repair with `dev.edit`, passing retest; 20 tool calls each | **VERIFIED** on Linux | [CLI](results/linux/agent-task-cli.json), [MCP](results/linux/agent-task-mcp.json) |
+| Two independent MCP clients | Official Python and Go SDKs negotiate, list 27 tools and read structured results | **VERIFIED** on Linux | [mcp-clients.json](results/linux/mcp-clients.json), [mcp-sdk.json](results/linux/mcp-sdk.json) |
+| Tool catalog fits the context budget | 17,739 bytes, about 4,435 tokens (estimated, below 8,000) | **VERIFIED** | [mcp-schema-budget.json](results/linux/mcp-schema-budget.json) |
+| WebView test suites, failure evidence and hermetic replay | Three example suites pass; evidence redaction, hashes and tamper checks pass; 10 replays give one DOM digest | **VERIFIED** on Linux | [agenttests.txt](results/linux/agenttests.txt) |
+| Same suites on macOS and Windows | Not run | **not verified**: needs hosts | — |
+
+The repair clients are scripted. These results are not a measure of a
+model's success rate.
+
+## Phase 9
+
+**VERIFIED** at `31f3de461821381befa69439896c668057be24e9`: an untagged
+Linux run of `STAGES=supply` passed four CI policy tests, 48 distribution
+checks and three supply regression tests. The [retained verdict](results/linux/supply.txt)
+also records successful release output checks. The tag-key check did not
+run. This is not evidence of a hosted nightly, signed release or external audit.
+The integrated tree also passed the full Linux run (`generate` through
+`supply`): unit, sanitizer, fuzz, app, socket, dev loop, distribution and
+supply checks, with the [verdict](results/linux/supply.txt) above.
+The release stages (`build test dist supply`) also pass in an Ubuntu
+22.04 container with WebKitGTK 2.50 and gcc 11. The CLI and both runtimes
+need glibc 2.34, within the 2.35 floor that the release workflow now
+enforces ([evidence](results/linux/ubuntu-22.04.txt)).
+A later run of `STAGES="build dist supply"` at `895c911` also laid out
+the unsigned release candidate (21 files, three to sign), signed it with a
+throwaway key, imported both profiles with a CLI that trusts only that key
+and saw `E_SIGNATURE` for a manifest altered after signing. The real
+signature is a maintainer step ([releasing](../docs/guides/releasing.md)).
+
+| Criterion ([plan](../specs/IMPLEMENTATION_PLAN.md#phase-9--hardening-and-supply-chain)) | Result | Status | Evidence |
+|---|---|---|---|
+| Release verification checks | Dist checks with tampering, dev-only store refusal, dev-call denials and listener sampling on packaged apps | **VERIFIED** on Linux | [supply.txt](results/linux/supply.txt), [procedure](../specs/security/RELEASE_CHECKS.md) |
+| SBOM and provenance | SPDX and CycloneDX for every shipped subject, compared to independent digests; provenance is produced by the release workflow | SBOMs **VERIFIED** on Linux and the Windows cross-build; hosted provenance **not verified** | [supply.txt](results/linux/supply.txt), [Windows SBOMs](results/windows/) |
+| Updater with rollback | A trial update must load its first page; a failed load starts the previous slot | **VERIFIED** on Linux | `dist` stage |
+| Fuzzing campaign | 17 targets with seeds, a coverage note and a sharded nightly workflow | Smoke runs **VERIFIED**; hosted nightly **not verified** | [COVERAGE.md](fuzz/COVERAGE.md), [fuzz.txt](results/linux/fuzz.txt) |
+| Plugin C ABI v1 frozen | A frozen-header plugin loads and passes table, version and callback checks | **VERIFIED** on Linux | `test` stage |
+| External audit published, high findings fixed | Scope, audit package checklist, code map and finding record written; no audit done | **not done**: needs an independent auditor | [audit scope](../specs/security/AUDIT_SCOPE.md) |
+| Release pipeline fully automated | Workflows pin actions by commit, keep evidence and upload an unsigned candidate; signing rehearsed with a throwaway key; no tagged, signed release has run | **not verified** | `.github/workflows/release.yml` |
+
+## Phase 10
+
+| Item | Result | Status | Evidence |
+|---|---|---|---|
+| Migration tools | `tureen migrate` for Tauri and Electron projects with a report of what it cannot convert | **VERIFIED** on Linux | `migrate` stage |
+| Package formats | tar.gz, deb, rpm, AppImage, zip, NSIS and MSI built; Linux formats installed and self-tested | **VERIFIED** on Linux; NSIS and MSI not installed on Windows | [packages.txt](results/linux/packages.txt) |
+| Preview runtime | One Linux Preview runner serves two projects and refuses three wrong profiles | **VERIFIED** on Linux | [packages.txt](results/linux/packages.txt) |
+| CLI installers and package recipes | `install.sh`, the npm wrapper, `.deb`, `.rpm`, AUR `tureen-bin`, the AUR source package and the Nix flake installed and ran the CLI from a candidate signed with a throwaway key; altered, foreign-key and other-version downloads were refused. The AUR source package builds against OpenSSL 4.0 | Linux methods **VERIFIED** (Debian 13 host; Arch Linux, Fedora 45 and Nix containers); Homebrew, `install.ps1`, Scoop and winget **UNVERIFIED** | [install.txt](results/linux/install.txt), [install-aur-source.txt](results/linux/install-aur-source.txt), [installing](../docs/guides/installing.md#status) |
+| Full benchmark report and 1.0 criteria | 2 of 6 criteria met on Linux (storage, agent loop); the others are not met or lack data | **reported** | [Tureen versus Tauri](../benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md#product-10-decisions) |
+
+## Findings during implementation
+
+- WebKitGTK's `webkit_uri_scheme_response_set_http_headers` replaces every
+  header, including `Content-Type`. Without adding it back, pages failed to
+  load scripts under `nosniff`. The Linux PAL now sets it explicitly.
+- WebKitGTK 2.54 keeps `performance.now()` at 1 ms resolution even when the
+  page reports `crossOriginIsolated`. The benchmark therefore measures
+  sub-millisecond latencies in batches or on the native clock.
+- mingw-w64 does not ship `EventToken.h`, which `WebView2.h` includes. A
+  small shim in `src/pal/windows/mingw/` covers it for MinGW builds only.
+- Vite's client confirms some hot updates up to about 170 ms after the page
+  has applied them, so dev loop latency is measured in the page.
+- The asset lookup of the packaged runtime received paths with a leading
+  `/`; the first packaged self-test hit the watchdog until the lookup
+  stripped it.
+- Arch Linux ships OpenSSL 4.0. Its `X509_get_subject_name` and
+  `X509_get_X509_PUBKEY` return `const` pointers, so the pairing and worker
+  TLS code failed to compile there. They now build the certificate name with
+  `X509_NAME_new` and hash the DER public key from `i2d_X509_PUBKEY`; time
+  and host checks use `X509_cmp_time` and `X509_VERIFY_PARAM_set1_host`.
+  The `pairing` and `worker` stages pass on Debian 13 (OpenSSL 3) and the
+  AUR source package builds on Arch Linux (OpenSSL 4.0).
+- nixpkgs ships qrcodegen only as a static library, while the released CLI
+  links `libqrcodegen.so.1`; the Nix flake builds the shared library.
+- `tureen cache verify` removes corrupt blobs, so a later offline build
+  reports `E_NOT_IN_STORE`; the message now says the runtime is incomplete
+  in the store.
