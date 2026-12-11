@@ -69,26 +69,35 @@ mechanical part of a port, and tell you what is left.
 2. **Run the migration commands**, or let the agent run them:
 
    ```sh
-   tureen migrate --from tauri ./my-app                  # preview; changes nothing
-   tureen migrate --from tauri ./my-app --report --json  # inventory and status
-   tureen migrate --from tauri ./my-app --stubs          # preview tureen-port/
-   tureen migrate --from tauri ./my-app --write          # tureen.json, @tureen/api imports
+   tureen migrate --from tauri ./my-app --report  # read-only inventory
+   tureen migrate --from tauri ./my-app --write   # tureen.json, tureen-shim/, Vite alias
+   npm install && tureen dev                      # the unchanged frontend runs on the shims
+   # port each Rust command in tureen-shim/commands.ts
+   tureen migrate --from tauri ./my-app --check   # exit 0 when nothing is pending
    ```
 
-   `--report` lists every command, `invoke` call, event, plugin,
-   capability and native Rust construct as `mapped`, `partial`, `manual`
-   or `not-implemented`, with suggested Tureen permissions. `--stubs`
-   generates operation definitions, C++ handler skeletons and TypeScript
-   wrappers under `tureen-port/` (add `--write` to write them).
+   With Vite, the frontend keeps its `@tauri-apps/*` imports: `--write`
+   resolves them to TypeScript shims in `tureen-shim/` that keep Tauri's
+   call shapes. `--report` (add `--json` for agents) marks every command,
+   `invoke` call, event, plugin, capability, window option and native Rust
+   construct as `mapped`, `partial`, `manual` or `not-implemented`, with
+   the file, the line and what to do. `--check` lists what is still
+   pending, so nothing is missed. `--stubs` generates operation
+   definitions, C++ handler skeletons and typed wrappers for commands that
+   need native code.
 3. **Ask the agent:** "Port this Tauri app to Tureen."
 
-The automatic part covers configuration, imports and skeletons. Plugins
-without a Tureen equivalent and native Rust code are ported by hand: in
-the one [real-app port](benchmarks/results/2026-12-11-real-apps-linux.md),
-Pomotroid, 25 Rust commands became 490 lines of TypeScript, and global
-shortcuts, the WebSocket server, the updater and most window controls
-had no Tureen equivalent. That port is partial. Details are in the
-[migration guide](docs/guides/migrating.md).
+The automatic part covers configuration, frontend imports, plugin calls
+with a Tureen module and typed command skeletons. On six open-source Tauri
+apps, the report classified 8% to 47% of the items as `mapped`, and 38% to
+74% as `mapped` or `partial`
+([coverage](docs/guides/migrating.md#coverage-on-real-apps)); these
+numbers measure the analysis, not a working port. Command bodies and other
+Rust code are ported by hand, and some plugins (global shortcuts, SQL,
+autostart) and window options have no Tureen equivalent yet. In the one
+[real-app port](benchmarks/results/2026-12-11-real-apps-linux.md),
+Pomotroid, 25 Rust commands became 490 lines of TypeScript. Details are in
+the [migration guide](docs/guides/migrating.md).
 
 ## Quick start
 
