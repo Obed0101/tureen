@@ -291,6 +291,11 @@ What this shows, and what it does not:
 
 ### A real app: Pomotroid (partial port)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/real-app-disk-dark.svg">
+  <img alt="Pomotroid, a real Tauri app, project and build output on disk: Tureen 12.97 MB, Tauri default 6.67 GB" src="assets/readme/real-app-disk-light.svg" width="760">
+</picture>
+
 One open-source Tauri app, [Pomotroid](https://github.com/Splode/pomotroid),
 was ported to Tureen and measured on Linux
 ([report](benchmarks/results/2026-12-11-real-apps-linux.md)). Building it
@@ -300,7 +305,11 @@ compiled nothing. A release package took 170 s with Tauri and 5.6 s with
 Tureen, including the same SvelteKit build. This is **one app** and a
 **partial port**: global shortcuts, the WebSocket server, the updater and
 most window controls were dropped, and the Rust backend was rewritten in
-TypeScript.
+TypeScript. Two more Tauri apps, built the same way but not ported,
+used 7.13 GB ([Floral Notepaper](https://github.com/Achilng/floral-notepaper))
+and 7.26 GB ([CC Switch](https://github.com/farion1231/cc-switch)). By
+default each Tauri project keeps its own `target/`, so every app on a
+machine adds its own few gigabytes; Tureen apps share one prebuilt runtime.
 
 The charts are drawn from the
 [summaries](benchmarks/results/2026-12-11-hello-linux/) of the

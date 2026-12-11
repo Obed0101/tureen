@@ -32,6 +32,8 @@ ADJUSTED = {"default": RUN / "vs-default" / "no-gpu-env" / "summary.json",
             "optimized": RUN / "vs-optimized" / "no-gpu-env" / "summary.json"}
 FOOTPRINT = RUN / "footprint" / "summary.json"
 PREVIOUS_FOOTPRINT = RESULTS / "2026-12-10-hello-footprint-linux.json"
+REAL_APPS = RESULTS / "2026-12-11-real-apps-linux.json"
+REAL_REPORT = "benchmarks/results/2026-12-11-real-apps-linux.md"
 OUT = ROOT / "assets" / "readme"
 REPORT = "benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md"
 
@@ -89,6 +91,7 @@ def charts():
     timing = {key: load(path) for key, path in TIMING.items()}
     adjusted = {key: load(path) for key, path in ADJUSTED.items()}
     footprint = load(FOOTPRINT)
+    pomotroid = load(REAL_APPS)["apps"]["pomotroid"]["summary"]
     # Ten Tauri default projects did not fit on this run's 16 GB disk; use the
     # ten-project value measured with the same app and toolchain on 2026-12-10.
     footprint["storage-10-allocated-bytes"]["default"] = \
@@ -144,6 +147,13 @@ def charts():
          "title": "Disk used by ten projects, tools included",
          "note": "Lower is better. Allocated bytes. Tauri default from the 2026-12-10 run: ten did not fit on this run's disk.",
          "groups": footprint_rows("storage-10-allocated-bytes", lambda c: size(c["median"]))},
+        {"name": "real-app-disk",
+         "title": "A real Tauri app (Pomotroid): project and build output on disk",
+         "note": "Lower is better. Allocated bytes after one debug and one release build. "
+                 "node_modules (187 MB, the same for both) not included. One app, partial port.",
+         "source": REAL_REPORT,
+         "groups": [("", [row(pomotroid, "footprint-allocated-bytes", key, lambda c: size(c["median"]))
+                          for key in ("tureen", "default")])]},
     ]
 
 
@@ -174,7 +184,7 @@ def render(chart, theme):
            f'viewBox="0 0 {WIDTH} {height}" role="img" aria-labelledby="t d" '
            f'font-family="{FONT}">',
            f'<title id="t">{escape(chart["title"])}</title>',
-           f'<desc id="d">{escape(desc)}. {escape(chart["note"])} Source: {REPORT}</desc>',
+           f'<desc id="d">{escape(desc)}. {escape(chart["note"])} Source: {chart.get("source", REPORT)}</desc>',
            f'<defs><pattern id="hatch-{theme}" width="6" height="6" patternUnits="userSpaceOnUse" '
            f'patternTransform="rotate(45)"><rect width="6" height="6" fill="{t["surface"]}" fill-opacity="0"/>'
            f'<line x1="0" y1="0" x2="0" y2="6" stroke="{t["surface"]}" stroke-width="2.5"/></pattern></defs>',
