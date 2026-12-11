@@ -1,0 +1,6 @@
+tureen-hello 438784
+tureen-stream 438272
+tureen-bench 459776
+tureen-modules 435712
+tureen-runtime 510976
+tureen 681472

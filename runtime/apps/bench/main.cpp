@@ -1,6 +1,7 @@
 // bench: IPC workloads of specs/BENCHMARK_METHODOLOGY.md#ipc.
 // The main window drives the run; with TUREEN_SELFTEST=1 it opens four extra
 // windows for the event fan-out case and reports one SELFTEST line.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -12,6 +13,19 @@
 
 #include "app.h"
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <psapi.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#endif
+
 using namespace tureen;
 
 // Monotonic native clock in microseconds. Pages map it to their own
@@ -22,12 +36,27 @@ static int64_t mono_us() {
       .count();
 }
 
+// Resident set of the app process (not the WebView processes): VmRSS on
+// Linux, the working set on Windows, the resident size on macOS.
 static int64_t rss_kib() {
+#if defined(_WIN32)
+  PROCESS_MEMORY_COUNTERS pmc{};
+  if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc))
+    return static_cast<int64_t>(pmc.WorkingSetSize / 1024);
+  return -1;
+#elif defined(__APPLE__)
+  mach_task_basic_info_data_t info{};
+  mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+  if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
+    return static_cast<int64_t>(info.resident_size / 1024);
+  return -1;
+#else
   std::ifstream f("/proc/self/status");
   std::string line;
   while (std::getline(f, line))
     if (line.rfind("VmRSS:", 0) == 0) return std::stoll(line.substr(6));
   return -1;  // not available on this platform
+#endif
 }
 
 int main() {
@@ -75,30 +104,37 @@ int main() {
     r.responder.respond(Result::ok(json::Value::number(seen ? seen - cancel_mark_us : 0)));
   });
   // Fan-out: one event per millisecond to every window, each carrying the
-  // native monotonic time in microseconds.
+  // native monotonic time in microseconds. Event k is due k ms after the
+  // start; each timer tick sends every event that is due, so the rate stays
+  // 1000/s when the PAL timer is coarser than 1 ms (about 15.6 ms with
+  // SetTimer on Windows, a few ms with NSTimer on macOS) and events then go
+  // out in bursts.
   struct Fanout {
     Runtime *rt;
-    int64_t left;
-    uint32_t every_ms;
+    int64_t count;
     int64_t seq;
+    int64_t start_us;
   };
   rt.register_op("bench.fanout", {}, [&rt](Request &r) {
     const json::Value *n = r.args.get("count");
-    auto *f = new Fanout{&rt, n && n->as_int() ? *n->as_int() : 0, 1, 0};
+    auto *f = new Fanout{&rt, n && n->as_int() ? *n->as_int() : 0, 0, mono_us()};
     struct Tick {
       static void fire(void *p) {
         auto *f = static_cast<Fanout *>(p);
-        json::Value v = json::Value::object();
-        v.set("seq", json::Value::number(f->seq++));
-        v.set("us", json::Value::number(mono_us()));
-        f->rt->emit(0, "fan", v, true);
-        if (--f->left > 0)
-          tureen_pal_timer_start(f->every_ms, &Tick::fire, f);
+        int64_t due = std::min(f->count, (mono_us() - f->start_us) / 1000);
+        while (f->seq < due) {
+          json::Value v = json::Value::object();
+          v.set("seq", json::Value::number(f->seq++));
+          v.set("us", json::Value::number(mono_us()));
+          f->rt->emit(0, "fan", v, true);
+        }
+        if (f->seq < f->count)
+          tureen_pal_timer_start(1, &Tick::fire, f);
         else
           delete f;
       }
     };
-    if (f->left > 0) {
+    if (f->count > 0) {
       tureen_pal_timer_start(1, &Tick::fire, f);
     } else {
       delete f;

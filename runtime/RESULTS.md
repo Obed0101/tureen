@@ -85,6 +85,8 @@ DLLs.
 | Unit tests (`ctest`) | 19 of 19 pass | **VERIFIED** (hosted runner) | [unit-tests.txt](results/windows-native/unit-tests.txt) |
 | `hello` self-test with WebView2 | 14 of 14 checks pass | **VERIFIED** (hosted runner) | [selftest-hello.json](results/windows-native/selftest-hello.json) |
 | `stream` self-test with WebView2 | 11 of 11 checks pass | **VERIFIED** (hosted runner) | [selftest-stream.json](results/windows-native/selftest-stream.json) |
+| IPC benchmark, 30 runs | See the [Windows and macOS IPC report](../benchmarks/results/2026-12-11-ipc-phase2-windows-macos.md) | **VERIFIED** (hosted runner) | [bench-runs.json](results/windows-native/bench-runs.json) |
+| Executable size, `cl.exe` release (`/guard:cf`, static WebView2 loader, CMake default C++ runtime `/MD`, so the Visual C++ runtime DLLs are not included) | `hello` 438,784 B; `stream` 438,272 B; `bench` 459,776 B; `modules` 435,712 B; `tureen-runtime` 510,976 B; `tureen` 681,472 B | **VERIFIED** (hosted runner) | [sizes-msvc.txt](results/windows-native/sizes-msvc.txt) |
 | Phase 6 services (dialogs, clipboard, tray, menus and the rest) | The Windows PAL returns `E_UNSUPPORTED`; their tests are skipped | **not implemented** | [Phase 6](#phase-6) |
 
 WebView2 differs from WebKitGTK in two ways that the Windows PAL handles:
@@ -113,21 +115,36 @@ These runs use a hosted runner, not a Windows desktop or a user device.
 | Unit tests (`ctest`) | 28 of 28 pass | **VERIFIED** (hosted runner) | [unit-tests.txt](results/macos/unit-tests.txt) |
 | `hello` self-test with WKWebView | 14 of 14 checks pass | **VERIFIED** (hosted runner) | [selftest-hello.json](results/macos/selftest-hello.json) |
 | `stream` self-test with WKWebView | 11 of 11 checks pass | **VERIFIED** (hosted runner) | [selftest-stream.json](results/macos/selftest-stream.json) |
+| IPC benchmark, 30 runs | See the [Windows and macOS IPC report](../benchmarks/results/2026-12-11-ipc-phase2-windows-macos.md) | **VERIFIED** (hosted runner) | [bench-runs.json](results/macos/bench-runs.json) |
+| Binary size, arm64 release (unstripped / stripped) | See the table below | **VERIFIED** (hosted runner) | [sizes.txt](results/macos/sizes.txt) |
 | Phase 6 services | The macOS PAL returns `E_UNSUPPORTED`; their tests are skipped | **not implemented** | [Phase 6](#phase-6) |
+
+| Binary | Unstripped | Stripped |
+|---|---|---|
+| `tureen-hello` | 556,368 B | 415,304 B |
+| `tureen-stream` | 555,776 B | 415,320 B |
+| `tureen-bench` | 608,784 B | 449,064 B |
+| `tureen-modules` | 547,648 B | 414,920 B |
+| `tureen-runtime` | 610,048 B | 469,352 B |
+| `tureen` (CLI) | 1,967,320 B | 1,762,976 B |
+
+The macOS binaries link Cocoa and WebKit dynamically; their sizes do not
+include the system WebView. Sizes come from the opt-in
+[desktop bench workflow](../.github/workflows/bench-desktop.yml).
 
 ## Phase 2 acceptance
 
 | Criterion | Status |
 |---|---|
 | `hello` and `stream` run on 3 desktops | Linux **VERIFIED**; Windows and macOS **VERIFIED** on GitHub-hosted runners ([Windows](#windows-native-hosted-runner), [macOS](#macos)) |
-| IPC benchmarks published | Linux **VERIFIED** ([report](../benchmarks/results/2026-12-10-ipc-phase2.md)) |
+| IPC benchmarks published | Linux **VERIFIED** ([report](../benchmarks/results/2026-12-10-ipc-phase2.md)); Windows and macOS **VERIFIED** on GitHub-hosted runners ([report](../benchmarks/results/2026-12-11-ipc-phase2-windows-macos.md)) |
 | Fuzzers running in CI | **VERIFIED** in `ci/linux.sh`, which the CI workflow calls |
 | No listening sockets | **VERIFIED** on Linux |
 
 Phase 2 is complete on Linux, and `hello` and `stream` pass on Windows and
-macOS hosted runners. The IPC benchmark has not been run on Windows or
-macOS. Runs on user devices are tracked in the
-[target matrix](../specs/product/TARGET_MATRIX.md).
+macOS hosted runners. The IPC benchmark ran 30 times on each hosted
+runner; those VMs are noisy and are not user hardware. Runs on user
+devices are tracked in the [target matrix](../specs/product/TARGET_MATRIX.md).
 
 ## Phase 3
 
