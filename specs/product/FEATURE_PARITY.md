@@ -139,3 +139,12 @@ architecture differs (no app-specific Rust code in the default path).
 items, manual steps, unsupported APIs with file/line references, and
 WebView-engine compatibility warnings. It never edits source files without
 `--write`.
+
+Status: `--report` inventories commands, plugins, capabilities, events and
+imports with a mapping status per item; `--stubs` generates operation
+definitions and C++ skeletons for custom commands; a set of named imports is
+rewritten to local functions over `@tureen/api`
+([migrating guide](../../docs/guides/migrating.md#port-report-and-operation-stubs),
+[agent skill](../../skills/tureen-port-from-tauri/SKILL.md)).
+`@tureen/compat-tauri` and loading native plugins or sidecars are **not
+implemented**.

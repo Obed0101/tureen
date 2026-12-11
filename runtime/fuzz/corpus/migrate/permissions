@@ -1,0 +1,1 @@
+["fs:allow-appdata-read-recursive",{"identifier":"http:default","allow":[{"url":"https://example.org/*"}]},"core:window:allow-close","shell:allow-execute"]

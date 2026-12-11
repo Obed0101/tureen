@@ -1,0 +1,8 @@
+{
+  "identifier": "org.example.notesport",
+  "productName": "Notes Port",
+  "version": "0.3.0",
+  "build": { "frontendDist": "../dist" },
+  "app": { "windows": [{ "label": "main", "title": "Notes", "width": 800, "height": 600 }] },
+  "plugins": {}
+}

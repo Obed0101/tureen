@@ -1,0 +1,16 @@
+{
+  "identifier": "default",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:event:allow-emit",
+    "dialog:allow-open",
+    "fs:allow-appdata-read-recursive",
+    "fs:allow-write-text-file",
+    { "identifier": "fs:scope", "allow": [{ "path": "$APPDATA/notes/**" }], "deny": [{ "path": "$APPDATA/notes/secret" }] },
+    "store:default",
+    "sql:default",
+    "global-shortcut:allow-register",
+    "notes-port:allow-save"
+  ]
+}

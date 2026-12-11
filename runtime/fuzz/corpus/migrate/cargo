@@ -1,0 +1,6 @@
+[package]
+name = "my-app"
+[dependencies]
+tauri-plugin-fs = "2"
+[target.'cfg(unix)'.dependencies.tauri-plugin-shell]
+version = "2"
