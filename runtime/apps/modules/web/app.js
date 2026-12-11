@@ -72,7 +72,7 @@ const checks = {
     await T.invoke("window.setSize", { width: 640, height: 480 });
     await T.invoke("window.focus");
     const i = await T.invoke("window.getInfo");
-    if (i.label !== "main" || i.title !== "Changed by the self-test") throw new Error(JSON.stringify(i));
+    if (i.label !== "main" || i.title !== "Changed by the self-test" || i.visible !== true) throw new Error(JSON.stringify(i));
     if (i.width !== 640 || i.height !== 480) throw new Error("size " + i.width + "x" + i.height);
   },
   async notGranted() {
@@ -109,10 +109,37 @@ const checks = {
     if (r.foreignEvent.code !== "E_PERMISSION_DENIED" || r.foreignEvent.reason !== "scope-not-allowed")
       throw new Error(JSON.stringify(r));
     const labels = (await T.invoke("window.list")).map((w) => w.label).sort();
-    if (labels.join() !== "editor-1,main") throw new Error(labels.join());
+    if (labels.join() !== "editor-1,editor-hidden,main") throw new Error(labels.join());
     await T.invoke("window.close", { label: "editor-1" });
-    for (let i = 0; i < 50 && (await T.invoke("window.list")).length > 1; i++) await sleep(20);
-    if ((await T.invoke("window.list")).length !== 1) throw new Error("editor-1 still open");
+    for (let i = 0; i < 50 && (await T.invoke("window.list")).length > 2; i++) await sleep(20);
+    if ((await T.invoke("window.list")).length !== 2) throw new Error("editor-1 still open");
+  },
+  async windowVisibility() {
+    // Declared hidden in tureen.json: open, not visible.
+    const label = "editor-hidden";
+    const info = async () => T.invoke("window.getInfo", { label });
+    if ((await info()).visible !== false) throw new Error("editor-hidden is visible at start");
+    await T.invoke("window.show", { label });
+    if ((await info()).visible !== true) throw new Error("show");
+    await T.invoke("window.hide", { label });
+    const after = await info();
+    if (after.visible !== false || after.title !== "Hidden") throw new Error("hide: " + JSON.stringify(after));
+    // Opened hidden with window.create: its page loads and runs while hidden.
+    const report = waitFor("editor:report", 20000);
+    await T.invoke("window.create", { label: "editor-2", url: "/editor.html", visible: false });
+    await report;
+    if ((await T.invoke("window.getInfo", { label: "editor-2" })).visible !== false) throw new Error("editor-2 visible");
+    await T.invoke("window.show", { label: "editor-2" });
+    await T.invoke("window.hide", { label: "editor-2" });
+    await T.invoke("window.focus", { label: "editor-2" });
+    if ((await T.invoke("window.getInfo", { label: "editor-2" })).visible !== true) throw new Error("focus did not show");
+    await invalid(T.invoke("window.create", { label: "editor-3", visible: "no" }));
+    await T.invoke("window.close", { label: "editor-2" });
+    for (let i = 0; i < 50 && (await T.invoke("window.list")).length > 2; i++) await sleep(20);
+    // Hiding the caller hides the main window; show it again for the report.
+    await T.invoke("window.hide");
+    if ((await T.invoke("window.getInfo")).visible !== false) throw new Error("main not hidden");
+    await T.invoke("window.show");
   },
   async appEvent() {
     const got = waitFor("app:hello", 5000);

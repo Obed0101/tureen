@@ -24,6 +24,7 @@ struct AppInfo {
 struct WindowSpec {
   std::string label, title, url = "/index.html";
   int width = 800, height = 600;
+  bool visible = true;  // false: opened hidden at start; window.show shows it
 };
 
 // "frontend" (Phase 4): where `tureen dev` gets the pages.

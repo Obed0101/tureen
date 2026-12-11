@@ -114,7 +114,8 @@ inline bool selftest() {
   return v && *v && std::string(v) != "0";
 }
 
-// Opens the main window and runs. In self-test mode the page runs its
+// Opens the windows of tureen.json (the first one gets `opts`, hidden ones
+// open hidden) and runs. In self-test mode the page runs its
 // checks, reports them through test.report and the process exits with 0
 // (all passed), 1 (a check failed) or 3 (watchdog). The caller has set the
 // asset lookup.
@@ -129,6 +130,7 @@ inline int run_manifest(tureen::Runtime &rt, tureen::WindowOptions opts, std::st
     opts.width = w.width;
     opts.height = w.height;
     opts.url = "tureen://app" + w.url;
+    opts.visible = w.visible;
   }
   bool test = selftest();
   if (test) rt.set_dev_mode(true);
@@ -155,6 +157,21 @@ inline int run_manifest(tureen::Runtime &rt, tureen::WindowOptions opts, std::st
   if (!rt.open_window(opts)) {
     std::fprintf(stderr, "tureen: cannot open window\n");
     return 2;
+  }
+  for (size_t i = 1; i < manifest->windows.size(); i++) {
+    const tureen::WindowSpec &w = manifest->windows[i];
+    tureen::WindowOptions o;
+    o.label = w.label;
+    o.title = w.title.empty() ? manifest->app.name : w.title;
+    o.width = w.width;
+    o.height = w.height;
+    o.url = "tureen://app" + w.url;
+    o.visible = w.visible;
+    o.devtools = opts.devtools;
+    if (!rt.open_window(o)) {
+      std::fprintf(stderr, "tureen: cannot open window \"%s\"\n", w.label.c_str());
+      return 2;
+    }
   }
   if (const char *w = std::getenv("TUREEN_WATCHDOG_MS")) watchdog_ms = static_cast<uint32_t>(std::atoi(w));
   if (test) {

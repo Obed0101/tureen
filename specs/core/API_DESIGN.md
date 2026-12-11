@@ -87,7 +87,7 @@ Tier legend: **core** = in every runtime; **std** = in the `standard` profile;
 | Module | Tier | Scope (first version) | Notes |
 |---|---|---|---|
 | `app` | core | info, exit, restart, lifecycle events, single instance | |
-| `window` | core | create/close, multi-window, size/position, decorations, transparency, fullscreen, focus, events | multi-webview later |
+| `window` | core | create/close, multi-window, size/position, show/hide, decorations, transparency, fullscreen, focus, events | multi-webview later |
 | `event` | core | emit/listen across windows and native | |
 | `path` | core | app data/config/cache/log dirs, home, temp, resource dir | no filesystem access by itself |
 | `os` | core | platform, arch, version, locale, `supports()` | |
@@ -168,6 +168,18 @@ Phase 3 status: the runtime and `tureen permissions` parse `app`, `windows`,
 ([`manifest.cpp`](../../runtime/src/core/manifest.cpp)); errors name the key,
 for example `windows[0].label: duplicate "main"`. `frontend`, `bundle` and
 `plugins` must be objects and are validated by the phases that use them.
+
+Windows: each entry of `windows` accepts `label`, `title`, `url`, `width`,
+`height` and `visible` (default `true`). Every entry opens at start, in
+`tureen dev` and in packaged apps; an entry with `"visible": false` opens
+hidden and loads its page. `window.show` and `window.hide` change the
+visibility without closing the window, and `window.create` accepts
+`visible`. They need `window:modify` (`window:create` for `window.create`)
+with the usual `window` scope of labels; no default grant changes. In
+`tureen dev` with a dev server, `window.create` loads its page from the
+dev server origin, as the `windows` entries do. Mobile runtimes open the
+first entry only and ignore `visible`; `window.show` and `window.hide` are
+desktop operations (`E_UNSUPPORTED` elsewhere).
 
 Phase 4 and 5 status: `frontend` accepts `root`, `devServer` (`vite` or
 `none`), `devUrl`, `dist` (a relative path inside the project; default:

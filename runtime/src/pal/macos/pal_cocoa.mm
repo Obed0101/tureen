@@ -313,7 +313,8 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   w->view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   w->win.contentView = w->view;
   [w->win center];
-  [w->win makeKeyAndOrderFront:nil];
+  // A hidden window keeps its WebView, which loads the page off screen.
+  if (!d->hidden) [w->win makeKeyAndOrderFront:nil];
   g_windows.insert(w);
   NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:d->url]];
   // Load from the main loop so the core registers the window first.
@@ -354,6 +355,15 @@ tureen_status tureen_pal_window_focus(tureen_window *w) {
   if (!known(w)) return TUREEN_INVALID_ARGUMENT;
   [w->win makeKeyAndOrderFront:nil];
   [NSApp activateIgnoringOtherApps:YES];
+  return TUREEN_OK;
+}
+
+tureen_status tureen_pal_window_set_visible(tureen_window *w, int visible) {
+  if (!known(w)) return TUREEN_INVALID_ARGUMENT;
+  if (visible)
+    [w->win orderFront:nil];
+  else
+    [w->win orderOut:nil];
   return TUREEN_OK;
 }
 

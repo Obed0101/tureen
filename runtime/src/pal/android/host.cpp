@@ -196,6 +196,9 @@ tureen_status tureen_pal_window_set_title(tureen_window *, const char *) { retur
 tureen_status tureen_pal_window_set_size(tureen_window *, int, int) { return TUREEN_UNSUPPORTED; }
 tureen_status tureen_pal_window_get_size(tureen_window *, int *, int *) { return TUREEN_UNSUPPORTED; }
 tureen_status tureen_pal_window_focus(tureen_window *) { return TUREEN_UNSUPPORTED; }
+// One full-screen WebView: it cannot be hidden (window.show and window.hide
+// are desktop operations).
+tureen_status tureen_pal_window_set_visible(tureen_window *, int) { return TUREEN_UNSUPPORTED; }
 tureen_status tureen_pal_window_snapshot(tureen_window *, tureen_snapshot_done, void *) { return TUREEN_UNSUPPORTED; }
 const char *tureen_pal_webview_version() { return "Android System WebView"; }
 tureen_status tureen_pal_webview_eval(tureen_window *, const char *, size_t) {

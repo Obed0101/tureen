@@ -870,4 +870,92 @@ TEST(updater_signed_manifest) {
 
 #endif
 
+// window.create loads pages from the dev server origin when the runtime has
+// one, and window.show / window.hide keep the window and its page.
+TEST(window_visibility_and_dev_origin) {
+  fake::reset();
+  {
+    std::string error;
+    auto m = parse_manifest(R"({
+      "app": {"id": "dev.tureen.test.windows"},
+      "windows": [{"label": "main"}, {"label": "settings", "url": "/settings.html", "visible": false}],
+      "capabilities": [{"id": "main", "windows": ["main"], "permissions": ["window:*"],
+                        "scopes": {"window": {"allow": ["main", "settings", "prefs"]}}}]
+    })", error);
+    CHECK(m.has_value());
+    if (!m) return;
+    CHECK(m->windows[0].visible);
+    CHECK(!m->windows[1].visible);
+    Runtime rt;
+    policy::Policy p;
+    p.capabilities = m->capabilities;
+    rt.set_policy(std::move(p));
+    AppDirs dirs;
+    register_core_modules(rt, m->app, dirs);
+    CHECK(rt.set_dev_origin("http://127.0.0.1:5173"));
+    CHECK(rt.init() == TUREEN_OK);
+    for (const auto &s : m->windows) {
+      WindowOptions o;
+      o.label = s.label;
+      o.url = rt.page_origin() + s.url;
+      o.visible = s.visible;
+      CHECK(rt.open_window(o).has_value());
+    }
+    tureen_window *w = fake::window(0);
+    tureen_window *settings = fake::window(1);
+    CHECK(fake::visible(w));
+    CHECK(!fake::visible(settings));
+    int id = 1;
+    auto call = [&](const std::string &op, const std::string &args) {
+      std::string msg = R"({"k":"call","id":)" + std::to_string(id++) + R"(,"op":")" + op + R"(","args":)" + args + "}";
+      int t = fake::send(w, msg);
+      fake::settle([&] { return fake::reply(t).has_value(); }, 5000);
+      return fake::reply(t).value_or("<none>");
+    };
+    CHECK(contains(call("window.getInfo", R"({"label":"settings"})"), R"("visible":false)"));
+    CHECK(contains(call("window.show", R"({"label":"settings"})"), R"("ok":true)"));
+    CHECK(fake::visible(settings));
+    CHECK(contains(call("window.getInfo", R"({"label":"settings"})"), R"("visible":true)"));
+    CHECK(contains(call("window.hide", R"({"label":"settings"})"), R"("ok":true)"));
+    CHECK(!fake::visible(settings));
+    CHECK_EQ(rt.windows().size(), size_t(2));  // hidden, not closed
+    CHECK(contains(call("window.focus", R"({"label":"settings"})"), R"("ok":true)"));
+    CHECK(fake::visible(settings));
+    CHECK(contains(call("window.hide", R"({"label":"missing"})"), "E_PERMISSION_DENIED"));
+    CHECK(contains(call("window.hide", R"({"label":"prefs"})"), "E_NOT_FOUND"));
+    // window.create: the dev server origin, hidden on request.
+    CHECK(contains(call("window.create", R"({"label":"prefs","url":"/prefs.html","visible":false})"), R"("ok":true)"));
+    tureen_window *prefs = fake::window(2);
+    CHECK_EQ(fake::url(prefs), std::string("http://127.0.0.1:5173/prefs.html"));
+    CHECK(!fake::visible(prefs));
+    CHECK(contains(call("window.list", "{}"), R"("label":"prefs","title":"Tureen","width":800,"height":600,"visible":false)"));
+    // Only paths: an authority after the origin is rejected by the schema.
+    CHECK(contains(call("window.create", R"({"label":"prefs","url":"@evil.example/"})"), "E_INVALID_ARGUMENT"));
+    CHECK(contains(call("window.create", R"({"label":"prefs","url":"//evil.example/"})"), "E_INVALID_ARGUMENT"));
+  }
+  fake::reset();
+  {
+    // Without a dev origin (packaged apps): tureen://app as before.
+    Runtime rt;
+    policy::Policy p;
+    std::string error;
+    auto caps = policy::parse_capabilities(
+        json::parse(R"([{"id":"c","windows":["main"],"permissions":["window:create"]}])").value, error);
+    CHECK(caps.has_value());
+    if (caps) p.capabilities = *caps;
+    rt.set_policy(std::move(p));
+    AppDirs dirs;
+    register_core_modules(rt, AppInfo{}, dirs);
+    CHECK(rt.init() == TUREEN_OK);
+    CHECK(rt.open_window({}).has_value());
+    CHECK_EQ(rt.page_origin(), std::string("tureen://app"));
+    int t = fake::send(fake::window(0), R"({"k":"call","id":1,"op":"window.create","args":{"label":"two","url":"/two.html"}})");
+    fake::settle([&] { return fake::reply(t).has_value(); }, 5000);
+    CHECK(contains(fake::reply(t).value_or(""), R"("ok":true)"));
+    CHECK_EQ(fake::url(fake::window(1)), std::string("tureen://app/two.html"));
+    CHECK(fake::visible(fake::window(1)));
+  }
+  fake::reset();
+}
+
 TEST_MAIN

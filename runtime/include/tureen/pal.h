@@ -69,6 +69,7 @@ typedef struct tureen_window_desc {
   size_t init_js_len;
   int devtools;           /* nonzero: allow the inspector (dev runtimes only) */
   void (*initial_load)(int ok); /* update trial: first app-origin load done (ok = 2xx) */
+  int hidden;             /* nonzero: create the window hidden; the page still loads */
 } tureen_window_desc;
 
 /* ---- lifecycle ---------------------------------------------------------- */
@@ -97,6 +98,9 @@ tureen_status tureen_pal_window_set_size(tureen_window *w, int width, int height
 tureen_status tureen_pal_window_get_size(tureen_window *w, int *width, int *height);
 /* Show the window and bring it to the front. */
 tureen_status tureen_pal_window_focus(tureen_window *w);
+/* Show (nonzero) or hide (zero) the window without destroying it or its
+   page. Mobile PALs return TUREEN_UNSUPPORTED. */
+tureen_status tureen_pal_window_set_visible(tureen_window *w, int visible);
 /* Deliver a message to the page: calls window.__tureen_recv(<json>). */
 tureen_status tureen_pal_webview_post(tureen_window *w, const uint8_t *json, size_t len);
 tureen_status tureen_pal_webview_eval(tureen_window *w, const char *js, size_t len);

@@ -28,10 +28,10 @@
     "tray:set": "Show, change and remove the app's tray icon.",
     "updater:check": "Check whether an update is available.",
     "updater:install": "Download, verify and install an update.",
-    "window:read": "List windows and read their title and size.",
+    "window:read": "List windows and read their title, size and visibility.",
     "window:create": "Open new windows on pages of the app.",
     "window:close": "Close windows.",
-    "window:modify": "Change the title, size and focus of windows."
+    "window:modify": "Change the title, size, focus and visibility of windows."
   },
   "operations": [
     {
@@ -2406,7 +2406,7 @@
     {
       "op": "window.list",
       "module": "window",
-      "summary": "List open windows.",
+      "summary": "List open windows, hidden ones included.",
       "permission": "window:read",
       "platforms": [
         "linux",
@@ -2436,13 +2436,17 @@
             },
             "height": {
               "type": "integer"
+            },
+            "visible": {
+              "type": "boolean"
             }
           },
           "required": [
             "label",
             "title",
             "width",
-            "height"
+            "height",
+            "visible"
           ],
           "additionalProperties": false
         }
@@ -2451,7 +2455,7 @@
     {
       "op": "window.getInfo",
       "module": "window",
-      "summary": "Return the label, title and size of a window.",
+      "summary": "Return the label, title, size and visibility of a window.",
       "permission": "window:read",
       "scope": {
         "name": "window",
@@ -2491,13 +2495,18 @@
           },
           "height": {
             "type": "integer"
+          },
+          "visible": {
+            "type": "boolean",
+            "description": "False after window.hide or when the window was opened hidden, until it is shown."
           }
         },
         "required": [
           "label",
           "title",
           "width",
-          "height"
+          "height",
+          "visible"
         ],
         "additionalProperties": false
       }
@@ -2546,6 +2555,10 @@
             "type": "integer",
             "minimum": 100,
             "maximum": 16384
+          },
+          "visible": {
+            "type": "boolean",
+            "description": "False opens the window hidden; window.show shows it. Default true."
           }
         },
         "required": [
@@ -2694,6 +2707,72 @@
         "macos"
       ],
       "since": "0.3.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Target window. Default: the calling window.",
+            "format": "window-label"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "window.show",
+      "module": "window",
+      "summary": "Show a hidden window. window.focus also brings it to the front. Showing a visible window does nothing.",
+      "permission": "window:modify",
+      "scope": {
+        "name": "window",
+        "kind": "value",
+        "param": "label",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Target window. Default: the calling window.",
+            "format": "window-label"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "window.hide",
+      "module": "window",
+      "summary": "Hide a window. The window and its page stay open; window.show or window.focus shows it again.",
+      "permission": "window:modify",
+      "scope": {
+        "name": "window",
+        "kind": "value",
+        "param": "label",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.6.0",
       "stability": "experimental",
       "params": {
         "type": "object",

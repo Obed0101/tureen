@@ -651,7 +651,8 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   }
   SetWindowLongPtrW(w->hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(w));
   g_windows.insert(w);
-  ShowWindow(w->hwnd, SW_SHOW);
+  // A hidden window still gets its WebView controller and loads the page.
+  if (!d->hidden) ShowWindow(w->hwnd, SW_SHOW);
   // Controller creation is asynchronous, so the core registers the window
   // before any callback for it can run.
   if (g_env)
@@ -702,6 +703,12 @@ tureen_status tureen_pal_window_focus(tureen_window *w) {
   if (!known(w)) return TUREEN_INVALID_ARGUMENT;
   ShowWindow(w->hwnd, IsIconic(w->hwnd) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(w->hwnd);
+  return TUREEN_OK;
+}
+
+tureen_status tureen_pal_window_set_visible(tureen_window *w, int visible) {
+  if (!known(w)) return TUREEN_INVALID_ARGUMENT;
+  ShowWindow(w->hwnd, visible ? SW_SHOW : SW_HIDE);
   return TUREEN_OK;
 }
 

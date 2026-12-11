@@ -46,6 +46,8 @@ void new_document(tureen_window *w);
 int quit_code();  // -1 until tureen_pal_quit
 std::string title(tureen_window *w);
 int focus_count(tureen_window *w);
+bool visible(tureen_window *w);  // PAL state: created hidden, set_visible, focus
+std::string url(tureen_window *w);  // initial URL of the window
 void clear_results();  // forget answered tickets (long fuzz runs)
 
 // ---- standard-module services (fake_pal_modules.cpp) ----

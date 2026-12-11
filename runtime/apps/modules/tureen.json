@@ -1,7 +1,10 @@
 {
   // Exercises the Phase 3 policy engine and core modules end to end.
   "app": { "id": "dev.tureen.samples.modules", "name": "Tureen modules", "version": "0.3.0" },
-  "windows": [{ "label": "main", "title": "Tureen modules", "url": "/index.html", "width": 800, "height": 600 }],
+  "windows": [
+    { "label": "main", "title": "Tureen modules", "url": "/index.html", "width": 800, "height": 600 },
+    { "label": "editor-hidden", "title": "Hidden", "url": "/hidden.html", "width": 400, "height": 300, "visible": false }
+  ],
   "frontend": { "root": "web" },
   "capabilities": [
     {

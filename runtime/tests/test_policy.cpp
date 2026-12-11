@@ -302,6 +302,7 @@ TEST(manifest_parse) {
     CHECK_EQ(m->windows.size(), size_t(1));
     CHECK_EQ(m->windows[0].title, std::string("Notes /* not a comment */"));
     CHECK_EQ(m->windows[0].width, 900);
+    CHECK(m->windows[0].visible);
     CHECK_EQ(m->capabilities.size(), size_t(1));
     CHECK(m->csp == std::optional<std::string>("default-src 'self'"));
     CHECK_EQ(m->frontend.root, std::string("web"));
@@ -325,6 +326,7 @@ TEST(manifest_parse) {
   bad(R"({"windows":[{"label":"a b"}]})", "windows[0].label");
   bad(R"({"windows":[{"label":"a","url":"https://x.example/"}]})", "windows[0].url");
   bad(R"({"windows":[{"label":"a"},{"label":"a"}]})", "duplicate");
+  bad(R"({"windows":[{"label":"a","visible":"no"}]})", "windows[0].visible: expected true or false");
   bad(R"({"security":{"csp":"a\nb"}})", "single line");
   bad(R"({ /* open )", "unterminated comment");
   bad(R"({"frontend":{"root":"../x"}})", "frontend.root");

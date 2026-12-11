@@ -253,6 +253,30 @@ bool contains(const std::string &s, const std::string &part) { return s.find(par
 
 }  // namespace
 
+TEST(window_visibility) {
+  tureen_window_desc d{};
+  d.title = "hidden";
+  d.width = 320;
+  d.height = 240;
+  d.url = "tureen://app/index.html";
+  d.hidden = 1;
+  tureen_window *w = nullptr;
+  CHECK(tureen_pal_window_create(&d, &w) == TUREEN_OK);
+  settle(0.3);
+  CHECK(!w->win.isVisible);
+  CHECK(tureen_pal_window_set_visible(w, 1) == TUREEN_OK);
+  CHECK(spin([&] { return w->win.isVisible; }, 5));
+  CHECK(tureen_pal_window_set_visible(w, 0) == TUREEN_OK);
+  CHECK(spin([&] { return !w->win.isVisible; }, 5));
+  int width = 0, height = 0;
+  CHECK(tureen_pal_window_get_size(w, &width, &height) == TUREEN_OK && width == 320 && height == 240);
+  CHECK(tureen_pal_window_focus(w) == TUREEN_OK);
+  CHECK(spin([&] { return w->win.isVisible; }, 5));
+  CHECK(tureen_pal_window_close(w) == TUREEN_OK);
+  [g_w->win makeKeyAndOrderFront:nil];  // the later tests use the main window
+  settle(0.2);
+}
+
 TEST(clipboard) {
   std::string text = "copied \xe2\x9c\x93";
   CHECK(tureen_pal_clipboard_write(TUREEN_CLIP_TEXT, reinterpret_cast<const uint8_t *>(text.data()), text.size(),

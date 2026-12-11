@@ -162,6 +162,7 @@ struct WindowOptions {
   int width = 800, height = 600;
   std::string url = "tureen://app/index.html";
   bool devtools = false;
+  bool visible = true;  // false: opened hidden, shown by set_window_visible or focus_window
   void (*initial_load)(int ok) = nullptr;
 };
 
@@ -169,6 +170,7 @@ struct WindowInfo {
   uint64_t id = 0;
   std::string label, title;
   int width = 0, height = 0;
+  bool visible = true;  // as last set by the app (open, show, hide, focus)
 };
 
 // A path (or other scope value) that a user picked, for one window
@@ -222,6 +224,7 @@ class Runtime {
   bool set_window_title(uint64_t window_id, const std::string &title);
   bool set_window_size(uint64_t window_id, int width, int height);
   bool focus_window(uint64_t window_id);
+  bool set_window_visible(uint64_t window_id, bool visible);
   int run();
   void quit(int code);
 
@@ -230,6 +233,9 @@ class Runtime {
   // "http://127.0.0.1:5173" as if it were the app origin. Only http on a
   // loopback host with a port is accepted; returns false otherwise.
   bool set_dev_origin(std::string origin);
+  // Origin that app pages load from: the dev server origin when one is set,
+  // else "tureen://app". Append a path checked with the "app-url" format.
+  std::string page_origin() const;
   // Script appended to the page bridge in windows opened afterwards.
   void add_init_script(std::string js);
   // Document-start adapter around invoke, installed only by a test runtime.

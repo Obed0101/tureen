@@ -118,6 +118,7 @@ struct WindowState {
   uint64_t id = 0;
   tureen_window *pal = nullptr;
   std::string label, title;
+  bool visible = true;
   std::unordered_map<int64_t, std::shared_ptr<CallState>> calls;
   std::map<uint64_t, std::shared_ptr<StreamState>> streams;
   std::map<std::string, EventRate> rates;
@@ -1066,6 +1067,7 @@ std::optional<uint64_t> Runtime::open_window(const WindowOptions &o) {
   d.init_js_len = init.size();
   d.devtools = o.devtools ? 1 : 0;
   d.initial_load = o.initial_load;
+  d.hidden = o.visible ? 0 : 1;
   tureen_window *w = nullptr;
   if (tureen_pal_window_create(&d, &w) != TUREEN_OK || !w) return std::nullopt;
   // The PAL loads the URL from the main loop, so no callback for `w` can
@@ -1076,6 +1078,7 @@ std::optional<uint64_t> Runtime::open_window(const WindowOptions &o) {
   ws->pal = w;
   ws->label = std::move(label);
   ws->title = o.title;
+  ws->visible = o.visible;
   impl_->windows.emplace(id, std::move(ws));
   impl_->by_pal[w] = id;
   return id;
@@ -1098,6 +1101,7 @@ std::optional<WindowInfo> Runtime::window_info(uint64_t id) const {
   i.id = id;
   i.label = w->label;
   i.title = w->title;
+  i.visible = w->visible;
   tureen_pal_window_get_size(w->pal, &i.width, &i.height);
   return i;
 }
@@ -1123,7 +1127,16 @@ bool Runtime::set_window_size(uint64_t id, int width, int height) {
 
 bool Runtime::focus_window(uint64_t id) {
   WindowState *w = impl_->window(id);
-  return w && tureen_pal_window_focus(w->pal) == TUREEN_OK;
+  if (!w || tureen_pal_window_focus(w->pal) != TUREEN_OK) return false;
+  w->visible = true;  // focusing shows the window
+  return true;
+}
+
+bool Runtime::set_window_visible(uint64_t id, bool visible) {
+  WindowState *w = impl_->window(id);
+  if (!w || tureen_pal_window_set_visible(w->pal, visible ? 1 : 0) != TUREEN_OK) return false;
+  w->visible = visible;
+  return true;
 }
 
 bool Runtime::eval_in_window(uint64_t id, const std::string &js) {
@@ -1169,6 +1182,10 @@ bool Runtime::set_dev_origin(std::string origin) {
     return true;
   }
   return false;
+}
+
+std::string Runtime::page_origin() const {
+  return impl_->dev_origin.empty() ? std::string("tureen://app") : impl_->dev_origin;
 }
 
 const char *Runtime::default_csp() {

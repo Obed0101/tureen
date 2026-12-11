@@ -6,7 +6,7 @@
 import { invoke, type CallOptions } from "./core.js";
 
 /**
- * List open windows.
+ * List open windows, hidden ones included.
  *
  * Permission: `window:read`.
  * @since 0.3.0 (experimental)
@@ -16,12 +16,14 @@ export function list(options?: CallOptions): Promise<{
   title: string;
   width: number;
   height: number;
+  visible: boolean;
 }[]> {
   return invoke<{
   label: string;
   title: string;
   width: number;
   height: number;
+  visible: boolean;
 }[]>("window.list", {}, options);
 }
 
@@ -35,10 +37,12 @@ export interface GetInfoResult {
   title: string;
   width: number;
   height: number;
+  /** False after window.hide or when the window was opened hidden, until it is shown. */
+  visible: boolean;
 }
 
 /**
- * Return the label, title and size of a window.
+ * Return the label, title, size and visibility of a window.
  *
  * Permission: `window:read`. Scope: `window` on `label`.
  * @since 0.3.0 (experimental)
@@ -55,6 +59,8 @@ export interface CreateParams {
   title?: string;
   width?: number;
   height?: number;
+  /** False opens the window hidden; window.show shows it. Default true. */
+  visible?: boolean;
 }
 
 /**
@@ -128,4 +134,34 @@ export interface FocusParams {
  */
 export function focus(params: FocusParams = {}, options?: CallOptions): Promise<null> {
   return invoke<null>("window.focus", params, options);
+}
+
+export interface ShowParams {
+  /** Target window. Default: the calling window. */
+  label?: string;
+}
+
+/**
+ * Show a hidden window. window.focus also brings it to the front. Showing a visible window does nothing.
+ *
+ * Permission: `window:modify`. Scope: `window` on `label`.
+ * @since 0.6.0 (experimental)
+ */
+export function show(params: ShowParams = {}, options?: CallOptions): Promise<null> {
+  return invoke<null>("window.show", params, options);
+}
+
+export interface HideParams {
+  /** Target window. Default: the calling window. */
+  label?: string;
+}
+
+/**
+ * Hide a window. The window and its page stay open; window.show or window.focus shows it again.
+ *
+ * Permission: `window:modify`. Scope: `window` on `label`.
+ * @since 0.6.0 (experimental)
+ */
+export function hide(params: HideParams = {}, options?: CallOptions): Promise<null> {
+  return invoke<null>("window.hide", params, options);
 }

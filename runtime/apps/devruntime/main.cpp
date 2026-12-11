@@ -341,6 +341,7 @@ class DevHost {
       o.width = s.width;
       o.height = s.height;
       o.url = base_url() + s.url;
+      o.visible = s.visible;
       o.devtools = true;
       if (!rt.open_window(o)) return false;
     }
