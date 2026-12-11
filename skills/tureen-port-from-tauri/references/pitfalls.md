@@ -31,6 +31,11 @@ Check each item before you report a port as done.
   variable. Do not widen to `$HOME/**` to compensate.
 - A non-recursive Tauri permission (`fs:allow-appdata-read`) covers direct
   children only: use `$APPDATA/*`, not `$APPDATA/**`.
+- The app data directory does not exist on first run, and `$APPDATA/**`
+  does not match `$APPDATA` itself. `fs.mkdir({ path, recursive: true })`
+  creates only the folders inside the scope, so it fails with "Permission
+  denied". Add `$APPDATA` to the `fs:write` scope, as Rust code that called
+  `create_dir_all` needed.
 - Paths from `dialog.open` and `dialog.save` are session grants. They end
   when the window closes; persisted scopes are not implemented.
 
@@ -83,6 +88,16 @@ Check each item before you report a port as done.
   `index.html`. Hash routes need nothing.
 - Window decorations, transparency, size limits and positions are not
   implemented. The page cannot hide its title bar.
+- There is no hidden window. A Tauri window with `visible: false` (other
+  than the first) is not opened at start; `show()` creates it and needs
+  `window:create` for its label; `hide()` closes it and loses its page
+  state. See
+  [hidden windows](../../../docs/guides/migrating.md#hidden-windows).
+- Each window runs its own copy of `commands.ts`. State that Rust kept in
+  `manage` and shared between windows must go to `localStorage`, the store
+  module or events.
+- Tauri delivers file drops without a permission; Tureen needs
+  `dragdrop:receive`.
 
 ## Process
 

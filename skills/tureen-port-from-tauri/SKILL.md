@@ -95,11 +95,16 @@ Check what the migrator could not translate:
   each window route (`--route /settings/`).
 - Window options that Tureen lacks (`decorations`, `transparent`,
   `minWidth`, ...) are `not-implemented` rows. Tell the user.
+- Windows with `visible: false` are `partial` rows: they open when the page
+  calls `show()`. Grant `window:create` for their labels to the window that
+  shows them.
 
 ### 3. Run the unchanged frontend
 
 `npm install && tureen dev`. The page should load. Calls of app commands
-reject with "command not ported" until step 4. Fix console errors from
+reject with "port the Rust command at ..." until step 4. Port first the
+commands that the first page calls on load: they are the console errors of
+`tureen logs --level error`. Fix console errors from
 `tureen logs`. Explain each denial with
 `tureen permissions explain <op> --args '<json>' --json` and grant the
 narrowest permission and scope that allows it.
@@ -139,7 +144,9 @@ already does.
    [docs/guides/testing.md](../../docs/guides/testing.md).
 2. `tureen test --json`. On failure read
    `.tureen/evidence/<id>/summary.json` before changing code.
-3. With an MCP client, the same steps are the `tureen_project_doctor`,
+3. Drive the page with `tureen snapshot` and `tureen act`. A menu that
+   does not open on `act click` may open on `act press --key Enter <ref>`.
+4. With an MCP client, the same steps are the `tureen_project_doctor`,
    `tureen_dev_start`, `tureen_logs_query`, `tureen_permissions_explain`,
    `tureen_ui_snapshot` and `tureen_test_run` tools.
 
