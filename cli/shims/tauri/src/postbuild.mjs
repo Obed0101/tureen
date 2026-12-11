@@ -30,7 +30,7 @@ for (const route of routes) {
   console.log(`tureen-shim: ${target} for window route ${route}`);
 }
 
-const SCRIPT = /<script(\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi;
+const SCRIPT = /<script(\s[^>]*)?>([\s\S]*?)<\/script\b[^>]*>/gi;
 const DATA = /\stype\s*=\s*["']?(application\/(ld\+)?json|importmap|text\/template|text\/x-template)/i;
 let moved = 0;
 function walk(dir) {
