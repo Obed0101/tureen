@@ -129,6 +129,13 @@ balloons of a notification-area icon rather than toasts: toasts need an
 AppUserModelID and a Start menu shortcut, which an unpackaged app does not
 have. Windows 10 and 11 show a balloon as a toast.
 
+Drops differ from Linux in one way: WebView2 hands dropped files to the
+page, and a script the PAL adds forwards them to the host as `File`
+objects. A page of the app can therefore also forward files the user
+picked in an `<input type=file>`; the runtime filters every path by
+`fs:read` and `dragdrop:receive`, as on Linux, and drops from other
+origins than the app's are ignored.
+
 The tests found two Windows bugs in the `fs` module, now fixed:
 `fs.copyFile` onto the same file truncated it, and a recursive `fs.mkdir`
 created missing folders above the highest folder with `fs:write`.
