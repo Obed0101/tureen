@@ -178,6 +178,10 @@ once releases begin.
   pinned open source apps is measured by
   `benchmarks/real-apps/migrate_coverage.py`
   ([guide](docs/guides/migrating.md#coverage-on-real-apps)).
+- `benchmarks/real-apps/migrate-e2e.sh`: migrates pinned real Tauri apps
+  with `tureen migrate --write`, builds them, runs them with `tureen dev`
+  under Xvfb, clicks through the first page and fails on console errors
+  ([guide](docs/guides/migrating.md#end-to-end-on-real-apps)).
 
 ### Changed
 
@@ -226,6 +230,12 @@ once releases begin.
 
 ### Fixed
 
+- `tureen migrate --from tauri`: windows with `visible: false` no longer
+  open at start; the window shim opens them on `show()` and closes them on
+  `hide()`. Windows-only steps of `beforeBuildCommand`, such as `taskkill`,
+  are dropped from `frontend.buildCommand`. Command types declared in
+  two modules resolve by module path, `chrono` dates are strings, and the
+  "command not ported" error links to the commands section of the guide.
 - `tureen migrate --from tauri` maps `deny-*` permissions to `deny`
   instead of granting them, and reports an unreadable source file as a
   `manual` row instead of stopping.

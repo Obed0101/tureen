@@ -88,6 +88,10 @@ def main(out):
         body += "</ul>"
     page(out, HOME, "Tureen documentation", body)
     shutil.copyfile(ROOT / SCHEMA, out / SCHEMA)
+    for image in sorted((ROOT / "docs").rglob("*.png")):  # screenshots referenced by the guides
+        dest = out / image.relative_to(ROOT)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(image, dest)
     for name in ("search.js", "site.css"):
         shutil.copyfile(ASSETS / name, out / name)
     for name in ("favicon.ico", "apple-touch-icon.png"):

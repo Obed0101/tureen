@@ -67,9 +67,10 @@ also carry a suggested issue title. Line `0` means the file as a whole.
 | `build.frontendDist` | `frontend.dist` |
 | Vite config and `package.json` at the root | `frontend.root` `.` and `frontend.devServer` `vite`: `tureen dev` starts Vite |
 | `build.devUrl` without Vite | `frontend.devUrl`; start the dev server yourself |
-| `build.beforeBuildCommand` (one line) | `frontend.buildCommand`, followed by `node tureen-shim/postbuild.mjs <dist>` |
+| `build.beforeBuildCommand` (one line) | `frontend.buildCommand`, followed by `node tureen-shim/postbuild.mjs <dist>`; `cmd.exe` steps such as `taskkill ... 2>nul &` are dropped with a `partial` row |
 | `app.windows[]` `label`, `title`, `width`, `height` | Same keys |
 | `app.windows[].url` | `/` for `index.html` or no URL; `/<route>/` for routes ([window routes](#window-routes)) |
+| `app.windows[].visible: false` | Not opened at start, except the first window ([hidden windows](#hidden-windows)) |
 | Other window options | `not-implemented` rows: Tureen windows have no such option |
 | `app.security.csp` string | `security.csp` ([inline scripts](#inline-scripts-and-csp)) |
 | `app.security.csp` null | Tureen default CSP |
@@ -89,6 +90,31 @@ becomes `/<route>/`, and the build command runs
 `<route>.html`) to `<dist>/<route>/index.html`. The report flags client-side
 routers found in `package.json`. Use hash history, or add a `--route` for
 every route a user can reload. In `tureen dev`, Vite serves all routes.
+
+### Hidden windows
+
+Tureen windows have no `visible` option and no show or hide operation
+(**not implemented**). A Tauri app often declares its secondary windows
+with `visible: false` and shows them from a command. `--write` keeps such a
+window out of `tureen.json` and lists it in `tureen-shim/config.ts` with
+`hidden: true`. The window shim then behaves as follows:
+
+- `WebviewWindow.getByLabel(label)` returns the window, open or not;
+- `show()` opens it with `window.create` (label, page, title and size from
+  the Tauri config), or focuses it if it is open;
+- `hide()` closes it, so the page state of that window is lost;
+- `isVisible()` returns whether it is open.
+
+Grant `window:create` with a window scope that lists the label to the
+capability of the window that calls `show()`. A hidden first window opens
+at start; `show()` focuses it. Commands that showed a window from Rust
+(`app.get_webview_window("settings").show()`) become
+`WebviewWindow.getByLabel("settings").show()` in `commands.ts`.
+
+In `tureen dev` with a dev server, `window.create` loads the page from the
+asset server (`tureen://app`), not from the dev server, so a window opened
+this way shows "not found" (**not implemented**). The main window is not
+affected.
 
 ### Inline scripts and CSP
 
@@ -177,7 +203,15 @@ the Rust signature and its location. Replace each `notPorted(...)` with the
 body ported to TypeScript over the SDK modules. With `--stubs`, the commands
 call native operations instead ([stubs](#port-report-and-operation-stubs)).
 Injected parameters (`State`, `AppHandle`, `Window`) are not part of the
-arguments.
+arguments. A call of an entry that still calls `notPorted` rejects with
+`E_UNSUPPORTED` and a link to this section. Types declared in two modules
+are told apart by the module path of the reference (`crate::sampling::Snapshot`)
+or, without a path, by the file of the command. `chrono` and `time` dates
+are strings.
+
+Each page has its own copy of `commands.ts`. State kept in a module
+variable is not shared between windows; use `localStorage`, the store
+module or events.
 
 ## Events
 
@@ -209,6 +243,9 @@ must use the renamed name. Events emitted or listened to in Rust are
 | global-shortcut | not implemented | The shim sees keys only while the window has focus |
 | autostart, positioner, sql, stronghold, persisted-scope, upload, barcode-scanner, biometric, geolocation, haptics, nfc, cli | not implemented | No module |
 | localhost | n.a. | Assets are served without a listener |
+
+Tauri delivers file drops to the page without a permission. Tureen needs
+`dragdrop:receive`; without it the shim warns once and no drop arrives.
 
 ## Capabilities
 
@@ -336,6 +373,61 @@ version reports the file as a `manual` row. Most remaining `manual` rows are
 command bodies and Rust code (state, emits, plugin calls inside commands).
 Most `not-implemented` rows are window options, `convertFileSrc`, global
 shortcuts, SQL and autostart.
+
+## End-to-end on real apps
+
+`benchmarks/real-apps/migrate-e2e.sh` checks that a project migrated with
+this guide runs. For each app of `benchmarks/real-apps/migrate-e2e.json`, at
+the commit pinned in `migrate-corpus.json`, it runs `tureen migrate --write`,
+copies the hand-ported commands of `benchmarks/real-apps/migrate-e2e/<app>/`
+into `tureen-shim/`, installs the dependencies, runs
+`frontend.buildCommand`, starts `tureen dev --detach` under Xvfb, waits for
+the first page in the accessibility tree, clicks through it, fails on any
+console error and runs `--check`. Evidence (steps, snapshots, screenshots,
+logs, the generated files) goes to `out/migrate-e2e/<app>/`. Run it only on
+a disposable Debian or Ubuntu builder:
+
+```sh
+bash benchmarks/real-apps/migrate-e2e.sh [app ...]
+```
+
+The commands were ported following only this guide and the
+[skill](../../skills/tureen-port-from-tauri/SKILL.md): TypeScript over the SDK
+and the shims, the smallest set that the first page and the clicks need.
+**VERIFIED** on Linux (Debian 13, WebKitGTK 2.54, node 22.24), 2026-12-11:
+
+| App | First page | Interaction | Commands ported | Still `notPorted` |
+| --- | --- | --- | ---: | ---: |
+| Pomotroid | Timer dial, no console error | Play counts down, Pause, Reset back to 25:00 | 5 of 25 | 20 |
+| NeoHtop | Process view shell, no console error; the table is empty | The menu opens; Settings opens the hidden `settings` window | 3 of 18 | 15 |
+| Floral Notepaper | Editor and note list, no console error | New note is written under `$APPDATA` with the fs module and listed | 8 of 45 | 37 |
+
+![Pomotroid on Tureen after Play](images/migrate-e2e-pomotroid.png)
+![NeoHtop on Tureen with its menu open](images/migrate-e2e-neohtop.png)
+
+What these runs do not show:
+
+- **not implemented**: NeoHtop samples processes in Rust (`get_processes`);
+  the page shows "port the Rust command" in a banner. It needs a native
+  operation (`--stubs`) or a declared `ps` command.
+- **not implemented**: in `tureen dev` with Vite, the NeoHtop settings
+  window opens on `tureen://app` and shows "not found"
+  ([hidden windows](#hidden-windows)).
+- Floral Notepaper shows a toast for `take_startup_file` after the new
+  note; categories, images, settings and the updater are not ported. Its
+  `convertFileSrc` calls are `not-implemented` rows.
+- **UNVERIFIED**: packaged builds (`tureen build`), Windows and macOS, and
+  every screen not listed above.
+
+The runs found and fixed these problems in the CLI and the shims: hidden
+windows opened at start, a Windows-only `beforeBuildCommand`
+(`taskkill ... 2>nul &`) that broke the build, a result type with the same
+name in two Rust modules typed as `Record<string, unknown>`, `chrono` dates
+typed as objects, and errors that linked to the wrong section. They also
+added two pitfalls to the skill: the app data directory must be in the
+`fs:write` scope (`$APPDATA`, not only `$APPDATA/**`) for the first
+`mkdir`; and the NeoHtop menu (bits-ui) did not open on `tureen act click`
+but opened on `tureen act press --key Enter`.
 
 ## Agent skill
 

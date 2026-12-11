@@ -44,7 +44,7 @@ export async function invoke<T>(cmd: string, args: InvokeArgs = {}, _options?: I
   if (ported) return (await ported(params)) as T;
   const op = Object.prototype.hasOwnProperty.call(native, cmd) ? native[cmd] : undefined;
   if (op) return tureenInvoke<T>(op, params);
-  throw unsupported(`invoke("${cmd}")`, "command not ported: add it to tureen-shim/commands.ts");
+  throw unsupported(`invoke("${cmd}")`, "command not ported: add it to tureen-shim/commands.ts", "commands");
 }
 
 export function isTauri(): boolean {

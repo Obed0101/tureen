@@ -11,6 +11,9 @@ namespace migration {
 using V = json::Value;
 struct Plan {
   V windows = V::array(), caps = V::array(), findings = V::array();
+  // Tauri windows with "visible": false after the first: not opened at
+  // start; listed in tureen-shim/config.ts for the window shim.
+  V deferred = V::array();
   size_t finding_bytes = 0;
   // Tauri command name -> Tureen operation, set by --stubs. Literal invoke
   // calls of these commands are renamed when the file is unambiguous.

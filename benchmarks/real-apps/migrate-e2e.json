@@ -1,0 +1,29 @@
+{
+  "pomotroid": {
+    "expect": "25:00",
+    "ported": ["settings_get", "themes_list", "timer_get_state", "timer_toggle", "timer_reset"],
+    "clicks": [
+      {"role": "button", "name": "Play", "expect": "Pause"},
+      {"role": "button", "name": "Reset", "expect": "25:00"}
+    ]
+  },
+  "neohtop": {
+    "expect": "NeoHtop",
+    "ported": ["open_settings", "settings_pane", "analytics_configured"],
+    "grant": {"permissions": ["window:create"], "scopes": {"window": ["settings"]}},
+    "clicks": [
+      {"role": "button", "name": "NeoHtop menu", "key": "Enter", "expect": "menuitem \"Settings"},
+      {"role": "menuitem", "name": "Settings", "key": "Enter", "window": "settings", "expect": "",
+       "note": "the settings window opens; in tureen dev it loads tureen://app, not the Vite server"}
+    ]
+  },
+  "floral-notepaper": {
+    "expect": "新建笔记",
+    "ported": ["app_name", "notes_list", "notes_get", "notes_create", "notes_update", "categories_list", "config_get",
+               "update_status"],
+    "grant": {"permissions": ["fs:read", "fs:write"], "scopes": {"fs": ["$APPDATA", "$APPDATA/**"]}},
+    "clicks": [
+      {"role": "button", "name": "新建笔记", "expect": "1 篇笔记"}
+    ]
+  }
+}
