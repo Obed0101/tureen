@@ -193,6 +193,9 @@ once releases begin.
   [Ship updates](docs/guides/updates.md) guide; and an end-to-end update
   test (`runtime/ci/update_e2e.py`) on Linux, Windows and macOS.
   minisign 2.0 signatures (`.minisig2`) stop with `E_SIGN_FAILED`.
+- ADR 0012 (proposed, pending security review): security patches for the
+  shared runtime and the CLI. `tureen build` now notes when `tureen.lock`
+  pins a runtime version other than the CLI's (`lock` in `--json`).
 
 ### Changed
 

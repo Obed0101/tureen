@@ -442,6 +442,7 @@ Citing documents:
 - <https://github.com/BLAKE3-team/BLAKE3/blob/1.8.9/LICENSE_CC0>
 - <https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26/License>
 - <https://jedisct1.github.io/minisign/>
+- <https://theupdateframework.github.io/specification/latest/>
 - <https://datatracker.ietf.org/doc/html/rfc8032>
 - <https://datatracker.ietf.org/doc/html/rfc8878>
 - <https://reproducible-builds.org/docs/source-date-epoch/>

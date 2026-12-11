@@ -195,8 +195,14 @@ Phase 5 status ([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#implement
   the integrity of an installed app relies on OS code signing, which
   `tureen build --sign-command` hooks in.
 - **Release key rotation and revocation: not implemented.** A compromised
-  release key needs a new CLI build with a new pinned key.
-- **Updates and plugins: not implemented** (later phases).
+  release key needs a new CLI build with a new pinned key. A signed
+  advisory index with runtime revocation is proposed in
+  [ADR 0012](../decisions/0012-runtime-and-cli-security-patches.md)
+  (**not implemented**, pending security review).
+- **App updates: implemented** by the `updater` module: minisign-signed
+  manifests, BLAKE3 per file, no downgrades, a trial start with rollback
+  ([Ship updates](../../docs/guides/updates.md)). **Plugins: not
+  implemented** (later phases).
 
 ## Memory safety
 
