@@ -19,7 +19,9 @@ Differences from the checklist:
 - Required status checks: `checks`, `review`, `linux`, `windows-cross`,
   `windows` and `macos`, without the branch-up-to-date rule so that a
   single maintainer is not forced to rerun the full matrix after each
-  merge.
+  merge. The `runtime` workflow runs on every pull request; its
+  `changes` job skips the builds when no runtime file changed, and skipped
+  jobs count as passed.
 
 Manual, not available through the API:
 

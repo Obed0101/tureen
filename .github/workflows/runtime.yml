@@ -1,8 +1,9 @@
 name: runtime
 
 on:
+  # Every pull request runs this workflow so that the required checks
+  # report; the `changes` job skips the builds when no runtime file changed.
   pull_request:
-    paths: ["runtime/**", "cli/**", ".github/workflows/runtime.yml"]
   push:
     branches: [main]
     paths: ["runtime/**", "cli/**", ".github/workflows/runtime.yml"]
@@ -17,7 +18,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      runtime: ${{ steps.diff.outputs.runtime }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ] ||
+             git diff --name-only "$BASE" HEAD | grep -qE '^(runtime/|cli/|\.github/workflows/runtime\.yml$)'; then
+            echo runtime=true >> "$GITHUB_OUTPUT"
+          else
+            echo runtime=false >> "$GITHUB_OUTPUT"
+          fi
+
   linux:
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -35,6 +59,8 @@ jobs:
           path: results/
 
   windows-cross:
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -45,6 +71,8 @@ jobs:
         run: runtime/ci/windows-cross.sh
 
   windows:
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -81,6 +109,8 @@ jobs:
           done
 
   macos:
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
