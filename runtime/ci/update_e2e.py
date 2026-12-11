@@ -82,6 +82,7 @@ addEventListener("load", async () => {
     if (u.available) out.installed = (await t.invoke("updater.install")).version;
   } catch (e) {
     out.error = (e && e.code) || String(e);
+    out.message = (e && e.message) || "";
   }
   await t.invoke("test.report", out);
 });
@@ -213,6 +214,8 @@ def main():
         return 1
     code, doc, err = tureen("cache", "import", origin)
     if not check("cache import", code == 0, f"exit {code} {json.dumps(doc)[:300]} {err.strip()[-300:]}"):
+        for d, _, files in os.walk(origin):
+            print(f"    {os.path.relpath(d, origin)}: {sorted(files)}", flush=True)
         return 1
 
     root = fresh(os.path.join(ARGS.work, "www"))
