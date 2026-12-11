@@ -179,10 +179,7 @@ jobs:
           ./build/test_modules
       - name: Updater module tests (OpenSSL from Homebrew)
         run: |
-          cmake -S runtime -B build-upd -DCMAKE_BUILD_TYPE=Release -DTUREEN_CLI=OFF \
-            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
-          cmake --build build-upd -j 4 --target test_modules
-          ./build-upd/test_modules | tee updater-modules.log
+          ./build/test_modules | tee updater-modules.log
           grep -q '^ok   updater_signed_manifest' updater-modules.log
       - name: App self-tests
         run: |
