@@ -6,10 +6,19 @@
 #include "build.h"
 #include "ui.h"
 
-#include <spawn.h>
 #include <sys/stat.h>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <direct.h>
+#include <random>
+#else
+#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 #include <zlib.h>
 #include <zstd.h>
 
@@ -28,7 +37,9 @@
 #include "store.h"
 #include "worker.h"
 
+#if !defined(_WIN32)
 extern char **environ;
+#endif
 extern "C" const unsigned char tureen_package_sh[];
 extern "C" const size_t tureen_package_sh_len;
 
@@ -51,6 +62,68 @@ struct TempDir {
     fs::remove_all(path, ignored);
   }
 };
+
+#if defined(_WIN32)
+// Runs `cmd.exe /d /s /c "cmd args..."` in `cwd` with stdout sent to
+// stderr, so --json output stays clean. Returns the exit status, or -1.
+int run_shell(const std::string &cmd, const std::string &cwd, const std::vector<std::string> &extra,
+              const std::vector<std::string> &env_add) {
+  char sys[MAX_PATH];
+  UINT n = GetSystemDirectoryA(sys, MAX_PATH);
+  if (!n || n >= MAX_PATH) return -1;
+  std::string shell = std::string(sys, n) + "\\cmd.exe";
+  std::string line = cmd;
+  for (const auto &x : extra) line += " \"" + x + "\"";
+  std::string cl = "cmd.exe /d /s /c \"" + line + "\"";
+  std::vector<std::pair<std::string, std::optional<std::string>>> saved;
+  for (const auto &e : env_add) {
+    std::string k = e.substr(0, e.find('=')), v = e.substr(e.find('=') + 1);
+    const char *old = std::getenv(k.c_str());
+    saved.emplace_back(k, old ? std::optional<std::string>(old) : std::nullopt);
+    SetEnvironmentVariableA(k.c_str(), v.c_str());
+  }
+  HANDLE err = GetStdHandle(STD_ERROR_HANDLE), dup = nullptr;
+  bool redirect = err && err != INVALID_HANDLE_VALUE &&
+                  DuplicateHandle(GetCurrentProcess(), err, GetCurrentProcess(), &dup, 0, TRUE, DUPLICATE_SAME_ACCESS);
+  STARTUPINFOA si{};
+  si.cb = sizeof si;
+  if (redirect) {
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = dup;
+    si.hStdError = dup;
+  }
+  PROCESS_INFORMATION pi{};
+  BOOL ok = CreateProcessA(shell.c_str(), cl.data(), nullptr, nullptr, TRUE, 0, nullptr, cwd.c_str(), &si, &pi);
+  if (dup) CloseHandle(dup);
+  for (const auto &s : saved) SetEnvironmentVariableA(s.first.c_str(), s.second ? s.second->c_str() : nullptr);
+  if (!ok) return -1;
+  WaitForSingleObject(pi.hProcess, INFINITE);
+  DWORD code = 0;
+  GetExitCodeProcess(pi.hProcess, &code);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return static_cast<int>(code);
+}
+
+// mkdtemp(): replaces the trailing XXXXXX and creates the directory.
+char *make_temp_dir(char *templ) {
+  std::string t = templ;
+  if (t.size() < 6 || t.compare(t.size() - 6, 6, "XXXXXX") != 0) return nullptr;
+  std::random_device rd;
+  static const char *chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  for (int attempt = 0; attempt < 100; attempt++) {
+    for (size_t i = t.size() - 6; i < t.size(); i++) t[i] = chars[rd() % 36];
+    if (_mkdir(t.c_str()) == 0) {
+      std::memcpy(templ, t.data(), t.size());
+      return templ;
+    }
+    if (errno != EEXIST) return nullptr;
+  }
+  return nullptr;
+}
+#else
+char *make_temp_dir(char *templ) { return ::mkdtemp(templ); }
 
 // Runs `sh -c cmd [arg]` in `cwd` with stdout sent to stderr, so --json
 // output stays clean. Returns the exit status, or -1.
@@ -82,6 +155,7 @@ int run_shell(const std::string &cmd, const std::string &cwd, const std::vector<
     if (errno != EINTR) return -1;
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
+#endif
 
 std::string slug_of(const Manifest &m) {
   std::string s;
@@ -355,8 +429,9 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
         "  --profile <p>         runtime profile (default: the locked one, else minimal)\n"
         "  --skip-frontend       do not run frontend.buildCommand\n"
         "  --worker <wrk_id>     package on a paired worker (--sign requests worker-side signing)\n"
-        "  --sign-command <cmd>  run `sh -c '<cmd> \"$1\"'` on the staged executable (or .app) before\n"
-        "                        archiving; $TUREEN_SIGN_TARGET holds the target\n"
+        "  --sign-command <cmd>  run `sh -c '<cmd> \"$1\"'` (Windows: `cmd /c <cmd> \"<path>\"`) on the\n"
+        "                        staged executable (or .app) before archiving; $TUREEN_SIGN_TARGET\n"
+        "                        holds the target\n"
         "  --offline             use the store only\n"
         "  --origin <o>          where to download a missing runtime\n",
         store::host_target().c_str());
@@ -387,6 +462,11 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     if (!native)
       return report({"E_UNSUPPORTED", "format " + *f + " is not implemented for " + target,
                      "see tureen build --help", kEnvironment}, json_out);
+#if defined(_WIN32)
+    // The format tools run from a POSIX shell script (package.sh).
+    return report({"E_UNSUPPORTED", "format " + *f + " needs a Linux or macOS build host",
+                   "build the default zip on Windows", kEnvironment}, json_out);
+#endif
     format = *f;
   }
   const std::string &version = m->app.version;
@@ -414,7 +494,7 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   int64_t p0 = mono_ms();
   std::string dist_rel = m->frontend.dist.empty() ? m->frontend.root : m->frontend.dist;
   std::string dist = dist_rel == "." ? *dir : join_path(*dir, dist_rel);
-  if (!supplied && (!is_dir(dist) || real_path(dist) != std::optional<std::string>(dist)))
+  if (!supplied && (!is_dir(dist) || !same_path(real_path(dist).value_or(std::string()), dist)))
     return report({"E_NO_DIST", "frontend output " + dist_rel + " does not exist",
                    "run the frontend build or set frontend.dist in tureen.json", kConfig},
                   json_out);
@@ -434,8 +514,12 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
                    "check frontend.dist and windows[0].url", kConfig},
                   json_out);
   if (a->has("--worker")) {
+#if defined(_WIN32)
+    return report({"E_UNSUPPORTED", "remote worker builds are not implemented on Windows", "", kEnvironment}, json_out);
+#else
     std::string ext = format == "tar.gz" ? ".tar.gz" : format == "ipa" ? ".ipa" : ".zip";
     return worker_build(*a, *dir, *text, files, out_dir, slug_of(*m) + "-" + m->app.version + "-" + target + ext, target);
+#endif
   }
   std::vector<pack::Input> inputs;
   uint64_t raw_bytes = 0;
@@ -498,7 +582,7 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   std::error_code ec;
   fs::create_directories(parent, ec);
   std::string stage = join_path(parent, target + "-XXXXXX");
-  if (ec || !::mkdtemp(stage.data())) return report({"E_IO", "cannot create staging directory", "", kFailure}, json_out);
+  if (ec || !make_temp_dir(stage.data())) return report({"E_IO", "cannot create staging directory", "", kFailure}, json_out);
   struct Cleanup {
     const std::string &path;
     ~Cleanup() { std::error_code ignored; fs::remove_all(path, ignored); }
@@ -530,7 +614,11 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   bool signed_ok = false;
   if (auto sign = a->get("--sign-command")) {
     std::string what = join_path(stage, os == "macos" ? top : exe_rel);
+#if defined(_WIN32)
+    int rc = run_shell(*sign, stage, {what}, {"TUREEN_SIGN_TARGET=" + target});
+#else
     int rc = run_shell(*sign + " \"$1\"", stage, {what}, {"TUREEN_SIGN_TARGET=" + target});
+#endif
     if (rc != 0)
       return report({"E_SIGN_FAILED", "--sign-command failed (exit " + std::to_string(rc) + ")", "", kFailure},
                     json_out);
@@ -550,9 +638,13 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
       if (native) continue;  // the format tool reads the signed files directly
       auto data = read_file(it->path().string(), 1u << 30);
       if (!data) return report({"E_IO", "cannot read " + rel, "", kFailure}, json_out);
+#if defined(_WIN32)
+      entries.push_back({rel, std::move(*data), rel == exe_rel});  // no mode bits to carry over
+#else
       struct stat sb {};
       ::stat(it->path().c_str(), &sb);
       entries.push_back({rel, std::move(*data), rel == exe_rel || (sb.st_mode & 0100)});
+#endif
     }
   }
   if (ec) return report({"E_IO", "cannot enumerate build stage", "", kFailure}, json_out);
@@ -578,12 +670,15 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
                     format == "appimage" ? ".AppImage" : "." + format;
   std::string artifact = join_path(out_dir, slug + "-" + m->app.version + "-" + target + ext);
   std::string publish_dir = join_path(out_dir, ".tureen-package-XXXXXX");
-  if (ec || !::mkdtemp(publish_dir.data()))
+  if (ec || !make_temp_dir(publish_dir.data()))
     return report({"E_IO", "cannot stage output in " + out_dir, "", kFailure}, json_out);
   Cleanup publish_cleanup{publish_dir};
   std::string tmp = join_path(publish_dir, "artifact");
-  if (!write_file(tmp, *archive) || (format == "appimage" && ::chmod(tmp.c_str(), 0755) != 0) ||
-      ::rename(tmp.c_str(), artifact.c_str()) != 0)
+  bool written = write_file(tmp, *archive);
+#if !defined(_WIN32)
+  if (written && format == "appimage") written = ::chmod(tmp.c_str(), 0755) == 0;
+#endif
+  if (!written || !replace_file(tmp, artifact))
     return report({"E_IO", "cannot write " + artifact, "", kFailure}, json_out);
   if (!store::lock_artifact(*st, *dir, *art, e, !supplied)) return report(e, json_out);
   // The archive is the output; the staging copy (a runtime copy) goes away.

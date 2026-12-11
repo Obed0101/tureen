@@ -225,7 +225,7 @@ if(TUREEN_APPS AND TARGET tureen_pal)
 endif()
 
 # ---- dev runtime (Phase 4): loads the project from disk or a dev server ----
-if(TUREEN_APPS AND TARGET tureen_pal AND NOT WIN32)
+if(TUREEN_APPS AND TARGET tureen_pal)
   set(DEV_BRIDGE_CPP "${CMAKE_CURRENT_BINARY_DIR}/dev_bridge_js.cpp")
   add_custom_command(OUTPUT "${DEV_BRIDGE_CPP}"
     COMMAND "${CMAKE_COMMAND}" -DOUT=${DEV_BRIDGE_CPP} -DSYM=tureen_dev_bridge_js
@@ -238,6 +238,9 @@ if(TUREEN_APPS AND TARGET tureen_pal AND NOT WIN32)
     DEPENDS src/js/test_driver.js "${EMBED}" VERBATIM)
   add_executable(tureen-dev-runtime apps/devruntime/main.cpp "${DEV_BRIDGE_CPP}" "${TEST_DRIVER_CPP}")
   target_link_libraries(tureen-dev-runtime PRIVATE tureen_std_modules tureen_pal)
+  if(WIN32)
+    target_compile_definitions(tureen-dev-runtime PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+  endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TUREEN_CLI)
     set(TUREEN_PREVIEW_PROFILE full CACHE STRING "Module profile of the Linux Preview tarball")
     if(NOT TUREEN_PREVIEW_PROFILE MATCHES "^(minimal|standard|full)$")
@@ -286,12 +289,17 @@ if(TUREEN_APPS AND TARGET tureen_pal AND TARGET tureen_zstd_dec)
 endif()
 
 # ---- CLI: `tureen permissions` (Phase 3), dev loop and agent commands (Phase 4),
-# store and `tureen build` (Phase 5, needs OpenSSL and zlib; POSIX only for now) ----
+# store and `tureen build` (Phase 5, needs OpenSSL and zlib) ----
 set(TUREEN_TRUSTED_KEYS "" CACHE STRING "minisign public keys (base64, ';' separated) trusted for runtime downloads")
 set(TUREEN_RELEASE_ORIGIN "" CACHE STRING "Default origin for runtime downloads (https URL)")
 if(TUREEN_CLI)
   add_executable(tureen ../cli/src/main.cpp ../cli/src/permissions.cpp ../cli/src/common.cpp ../cli/src/ui.cpp
-    ../cli/src/help.cpp ../cli/src/session.cpp ../cli/src/dev.cpp ../cli/src/commands.cpp ../cli/src/mcp.cpp)
+    ../cli/src/help.cpp ../cli/src/session.cpp ../cli/src/dev.cpp ../cli/src/devio.cpp ../cli/src/commands.cpp ../cli/src/mcp.cpp)
+  if(WIN32)
+    # Named pipes, job objects and the user SID (devio.cpp), BCryptGenRandom.
+    target_compile_definitions(tureen PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+    target_link_libraries(tureen PRIVATE advapi32 bcrypt ws2_32)
+  endif()
   target_sources(tureen PRIVATE ../cli/src/migrate.cpp ../cli/src/migrate_source.cpp ../cli/src/migrate_tauri.cpp)
   target_sources(tureen PRIVATE ../cli/src/local_device.cpp)
   set(AGENT_REGISTRY "${CMAKE_CURRENT_BINARY_DIR}/agent_registry.cpp")
@@ -313,7 +321,10 @@ if(TUREEN_CLI)
     endforeach()
   endif()
   set(TUREEN_DIST OFF)
-  if(NOT WIN32 AND TARGET tureen_zstd AND TARGET tureen_blake3)
+  # Windows: OpenSSL 3 and zlib built for the target (vcpkg); opt in, so that
+  # a host OpenSSL found by a cross toolchain is never linked.
+  option(TUREEN_WIN_STORE "Windows: build the store and `tureen build` (OpenSSL 3 and zlib)" OFF)
+  if((NOT WIN32 OR TUREEN_WIN_STORE) AND TARGET tureen_zstd AND TARGET tureen_blake3)
     find_package(OpenSSL 3.0 COMPONENTS Crypto SSL)
     find_package(ZLIB)
     if(OpenSSL_FOUND AND ZLIB_FOUND)
@@ -323,21 +334,29 @@ if(TUREEN_CLI)
     endif()
   endif()
   if(TUREEN_DIST)
-    target_sources(tureen PRIVATE ../cli/src/test_runner.cpp ../cli/src/evidence.cpp ../cli/src/replay.cpp)
+    if(NOT WIN32)  # the WebView test runner and remote workers are POSIX only
+      target_sources(tureen PRIVATE ../cli/src/test_runner.cpp ../cli/src/evidence.cpp ../cli/src/replay.cpp)
+    endif()
     set(package_cpp "${CMAKE_CURRENT_BINARY_DIR}/package_sh.cpp")
     add_custom_command(OUTPUT "${package_cpp}"
       COMMAND "${CMAKE_COMMAND}" -DOUT=${package_cpp} -DSYM=tureen_package_sh
               -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/../cli/src/package.sh -P "${EMBED}"
       DEPENDS ../cli/src/package.sh "${EMBED}" VERBATIM)
     add_library(tureen_dist STATIC ../cli/src/store.cpp ../cli/src/store_cmd.cpp ../cli/src/build.cpp
-      ../cli/src/minisign.cpp ../cli/src/http.cpp ../cli/src/worker.cpp ../cli/src/worker_tls.cpp "${package_cpp}")
+      ../cli/src/minisign.cpp ../cli/src/http.cpp "${package_cpp}")
+    if(WIN32)
+      target_compile_definitions(tureen_dist PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+      target_link_libraries(tureen_dist PUBLIC ws2_32 crypt32)
+    else()
+      target_sources(tureen_dist PRIVATE ../cli/src/worker.cpp ../cli/src/worker_tls.cpp)
+    endif()
     target_include_directories(tureen_dist PUBLIC ../cli/src)
     target_compile_definitions(tureen_dist PUBLIC TUREEN_DIST
       TUREEN_TRUSTED_KEYS="${TUREEN_TRUSTED_KEYS}" TUREEN_RELEASE_ORIGIN="${TUREEN_RELEASE_ORIGIN}")
     target_link_libraries(tureen_dist PUBLIC tureen_policy tureen_pack tureen_zstd tureen_blake3
       OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB)
     target_link_libraries(tureen PRIVATE tureen_dist)
-    if(TUREEN_TESTS)
+    if(TUREEN_TESTS AND NOT WIN32)
       add_executable(test_worker_job tests/test_worker_job.cpp ../cli/src/common.cpp ../cli/src/ui.cpp)
       target_link_libraries(test_worker_job PRIVATE tureen_dist)
       add_test(NAME worker_job COMMAND test_worker_job)

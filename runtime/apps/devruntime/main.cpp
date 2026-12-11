@@ -3,12 +3,13 @@
 //
 // Unlike the sample apps it reads tureen.json and the pages from the
 // project directory at run time, or loads pages from a loopback dev server.
-// It connects as a client to the session socket of `tureen dev` and opens
-// no listening socket itself.
+// It connects as a client to the session endpoint of `tureen dev` (a Unix
+// socket, or on Windows a named pipe served by the parent process) and
+// opens no listening socket itself.
 //
 // Environment (set by `tureen dev`):
 //   TUREEN_PROJECT     absolute project directory (required)
-//   TUREEN_DEV_SOCKET  Unix socket of the session (required)
+//   TUREEN_DEV_SOCKET  session endpoint: Unix socket or named pipe (required)
 //   TUREEN_DEV_TOKEN   session token sent in the hello line (required)
 //   TUREEN_DEV_URL     dev server origin and base, e.g. http://127.0.0.1:5173
 //
@@ -17,7 +18,9 @@
 //   runtime -> host  {"id":n,"ok":true,"value":...} or {"id":n,"ok":false,"error":{code,message}}
 //                    {"type":"hello"|"page"|"window-closed", ...} events
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -26,24 +29,24 @@
 #include <string>
 #include <thread>
 
+#include <csignal>
+#include <memory>
+
+#include "read_beneath.h"
 #if defined(_WIN32)
-int main() {
-  std::fprintf(stderr, "tureen-dev-runtime: not implemented on Windows yet\n");
-  return 4;
-}
+#include <tlhelp32.h>
 #else
 #include <fcntl.h>
-#include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+#endif
 
 #include "core_modules.h"
 #include "std_modules.h"
 #include "manifest.h"
 #include "runtime.h"
-#include "read_beneath.h"
 #include "history.h"
 
 extern "C" const unsigned char tureen_dev_bridge_js[];
@@ -83,6 +86,77 @@ std::string base64(const std::string &in) {
   return out;
 }
 
+#if defined(_WIN32)
+using Channel = HANDLE;
+const Channel kNoChannel = INVALID_HANDLE_VALUE;
+
+// Resolves links and junctions; true if `path` is `root` or inside it.
+bool inside(const std::string &root, const std::string &path, std::string &real) {
+  auto r = tureen::final_path(path);
+  if (!r) return false;
+  real = *r;
+  return (real.size() == root.size() && _stricmp(real.c_str(), root.c_str()) == 0) ||
+         (real.size() > root.size() && _strnicmp(real.c_str(), root.c_str(), root.size()) == 0 &&
+          real[root.size()] == '\\');
+}
+
+long channel_io(HANDLE h, char *buf, size_t n, bool write) {
+  OVERLAPPED ov{};
+  ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  DWORD done = 0;
+  BOOL ok = write ? WriteFile(h, buf, static_cast<DWORD>(n), nullptr, &ov)
+                  : ReadFile(h, buf, static_cast<DWORD>(n), nullptr, &ov);
+  if (ok || GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(h, &ov, &done, TRUE);
+  bool more = !ok && GetLastError() == ERROR_MORE_DATA;
+  CloseHandle(ov.hEvent);
+  return ok || more ? static_cast<long>(done) : -1;
+}
+long channel_read(Channel h, char *buf, size_t n) { return channel_io(h, buf, n, false); }
+long channel_write(Channel h, const char *buf, size_t n) { return channel_io(h, const_cast<char *>(buf), n, true); }
+
+DWORD parent_pid() {
+  DWORD me = GetCurrentProcessId(), out = 0;
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snap == INVALID_HANDLE_VALUE) return 0;
+  PROCESSENTRY32 pe{};
+  pe.dwSize = sizeof pe;
+  for (BOOL ok = Process32First(snap, &pe); ok; ok = Process32Next(snap, &pe))
+    if (pe.th32ProcessID == me) out = pe.th32ParentProcessID;
+  CloseHandle(snap);
+  return out;
+}
+
+// The session pipe, at identification level, and only if the process
+// serving it is the `tureen dev` that started this runtime.
+Channel connect_session(const std::string &name, std::string &error) {
+  if (name.rfind("\\\\.\\pipe\\tureen-", 0) != 0) {
+    error = "not a session pipe";
+    return kNoChannel;
+  }
+  HANDLE h = CreateFileA(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                         FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+  if (h == INVALID_HANDLE_VALUE) {
+    error = "error " + std::to_string(GetLastError());
+    return kNoChannel;
+  }
+  ULONG server = 0;
+  DWORD parent = parent_pid();
+  if (!parent || !GetNamedPipeServerProcessId(h, &server) || server != parent) {
+    CloseHandle(h);
+    error = "the pipe is not served by the parent process";
+    return kNoChannel;
+  }
+  return h;
+}
+
+void close_channel(Channel h) {
+  CancelIoEx(h, nullptr);  // wakes the reader
+}
+int64_t self_pid() { return GetCurrentProcessId(); }
+#else
+using Channel = int;
+const Channel kNoChannel = -1;
+
 // Resolves symlinks; true if `path` is `root` or inside it.
 bool inside(const std::string &root, const std::string &path, std::string &real) {
   char buf[PATH_MAX];
@@ -90,6 +164,46 @@ bool inside(const std::string &root, const std::string &path, std::string &real)
   real = buf;
   return real == root || (real.size() > root.size() && real.compare(0, root.size(), root) == 0 && real[root.size()] == '/');
 }
+
+long channel_read(Channel fd, char *buf, size_t n) {
+  for (;;) {
+    ssize_t r = ::read(fd, buf, n);
+    if (r < 0 && errno == EINTR) continue;
+    return r;
+  }
+}
+long channel_write(Channel fd, const char *buf, size_t n) {
+  for (;;) {
+    ssize_t r = ::write(fd, buf, n);
+    if (r < 0 && errno == EINTR) continue;
+    return r;
+  }
+}
+
+Channel connect_session(const std::string &path, std::string &error) {
+  int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  if (fd >= 0) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  if (fd < 0 || path.size() >= sizeof addr.sun_path) {
+    if (fd >= 0) ::close(fd);
+    error = "bad session socket";
+    return kNoChannel;
+  }
+  std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+  if (::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
+    error = std::strerror(errno);
+    ::close(fd);
+    return kNoChannel;
+  }
+  return fd;
+}
+
+void close_channel(Channel fd) {
+  ::shutdown(fd, SHUT_RDWR);  // wakes the reader; its last post fails once the loop stopped
+}
+int64_t self_pid() { return getpid(); }
+#endif
 
 class DevHost {
  public:
@@ -99,7 +213,8 @@ class DevHost {
   std::string root;  // realpath of frontend.root
   tureen::Manifest manifest;
   tureen::AppDirs dirs;
-  int fd = -1;
+  Channel fd = kNoChannel;
+  std::atomic<bool> reader_done{false};
   std::mutex write_mu;
   bool reloading = false;
   bool replay = false;
@@ -111,8 +226,7 @@ class DevHost {
     std::lock_guard<std::mutex> lock(write_mu);
     size_t off = 0;
     while (off < line.size()) {
-      ssize_t n = ::write(fd, line.data() + off, line.size() - off);
-      if (n < 0 && errno == EINTR) continue;
+      long n = channel_write(fd, line.data() + off, line.size() - off);
       if (n <= 0) return;  // the host went away; the reader thread quits
       off += static_cast<size_t>(n);
     }
@@ -382,8 +496,7 @@ class DevHost {
     std::string buf;
     char chunk[65536];
     for (;;) {
-      ssize_t n = ::read(fd, chunk, sizeof chunk);
-      if (n < 0 && errno == EINTR) continue;
+      long n = channel_read(fd, chunk, sizeof chunk);
       if (n <= 0) break;
       buf.append(chunk, static_cast<size_t>(n));
       if (buf.size() > (16u << 20)) break;
@@ -402,6 +515,7 @@ class DevHost {
     }
     // The session ended: quit.
     tureen_pal_post_main([](void *p) { static_cast<DevHost *>(p)->rt.quit(0); }, this);
+    reader_done = true;
   }
 };
 
@@ -452,6 +566,11 @@ int main(int argc, char **argv) {
     return 2;
   }
   h.project = project;
+#if defined(_WIN32)
+  // One spelling of the project path (no 8.3 names, resolved links) so
+  // that paths below it compare as text.
+  if (auto canonical = tureen::final_path(h.project)) h.project = *canonical;
+#endif
   h.socket_path = sock;
   h.token = token;
   if (const char *u = env("TUREEN_DEV_URL")) {
@@ -482,18 +601,16 @@ int main(int argc, char **argv) {
     return 3;
   }
 
-  h.fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
-  if (h.fd >= 0) ::fcntl(h.fd, F_SETFD, FD_CLOEXEC);
-  sockaddr_un addr{};
-  addr.sun_family = AF_UNIX;
-  if (h.fd < 0 || h.socket_path.size() >= sizeof addr.sun_path) return 4;
-  std::memcpy(addr.sun_path, h.socket_path.c_str(), h.socket_path.size() + 1);
-  if (::connect(h.fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
-    std::fprintf(stderr, "tureen-dev-runtime: cannot connect to the session: %s\n", std::strerror(errno));
+  std::string cerr;
+  h.fd = connect_session(h.socket_path, cerr);
+  if (h.fd == kNoChannel) {
+    std::fprintf(stderr, "tureen-dev-runtime: cannot connect to the session: %s\n", cerr.c_str());
     return 4;
   }
 
-  ::signal(SIGPIPE, SIG_IGN);  // a closed session shows up as a write error
+#ifdef SIGPIPE
+  std::signal(SIGPIPE, SIG_IGN);  // a closed session shows up as a write error
+#endif
   h.rt.set_dev_mode(true);
   std::string adapter(reinterpret_cast<const char *>(tureen_test_driver_js), tureen_test_driver_js_len);
   h.rt.set_test_invoke_adapter("invoke => (" + adapter + ")(invoke," + (testing.empty() ? "true," : "false,") +
@@ -544,7 +661,7 @@ int main(int argc, char **argv) {
   }
   Value hello = Value::object();
   hello.set("token", Value::string(h.token));
-  hello.set("pid", Value::number(static_cast<int64_t>(getpid())));
+  hello.set("pid", Value::number(self_pid()));
   hello.set("version", Value::string(tureen::runtime_version()));
   hello.set("url", Value::string(h.base_url()));
   h.event("hello", std::move(hello));
@@ -554,8 +671,14 @@ int main(int argc, char **argv) {
   }
   std::thread reader(&DevHost::reader, &h);
   int rc = h.rt.run();
-  ::shutdown(h.fd, SHUT_RDWR);  // wakes the reader; its last post fails once the loop stopped
+  // Repeat: the reader may be between two reads when the first one lands.
+  while (!h.reader_done) {
+    close_channel(h.fd);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
   reader.join();
+#if defined(_WIN32)
+  CloseHandle(h.fd);
+#endif
   return rc;
 }
-#endif

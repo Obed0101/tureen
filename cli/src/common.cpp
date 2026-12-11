@@ -2,6 +2,7 @@
 
 #include "ui.h"
 
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -308,15 +309,150 @@ std::optional<std::string> which(const std::string &name) {
   return std::nullopt;
 }
 
+#if defined(_WIN32)
+namespace {
+
+// Command-line quoting understood by the Microsoft C runtime.
+std::string win_quote(const std::string &a) {
+  if (!a.empty() && a.find_first_of(" \t\n\v\"") == std::string::npos) return a;
+  std::string out = "\"";
+  size_t slashes = 0;
+  for (char c : a) {
+    if (c == '\\') {
+      slashes++;
+      continue;
+    }
+    out.append(c == '"' ? slashes * 2 + 1 : slashes, '\\');
+    slashes = 0;
+    out += c;
+  }
+  out.append(slashes * 2, '\\');
+  return out + "\"";
+}
+
+// CreateProcess that hands the child only `inherit`.
+bool win_create(const std::string &app, const std::string &cmdline, const std::string &cwd, DWORD flags, HANDLE in,
+                HANDLE out, HANDLE err, std::vector<HANDLE> inherit, PROCESS_INFORMATION &pi) {
+  SIZE_T size = 0;
+  InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+  std::string attrs(size, '\0');
+  auto *list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrs.data());
+  if (!InitializeProcThreadAttributeList(list, 1, 0, &size)) return false;
+  bool ok = UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit.data(),
+                                      inherit.size() * sizeof(HANDLE), nullptr, nullptr) != 0;
+  STARTUPINFOEXA si{};
+  si.StartupInfo.cb = sizeof si;
+  si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  si.StartupInfo.hStdInput = in;
+  si.StartupInfo.hStdOutput = out;
+  si.StartupInfo.hStdError = err;
+  si.lpAttributeList = list;
+  std::string cl = cmdline;
+  ok = ok && CreateProcessA(app.c_str(), cl.data(), nullptr, nullptr, TRUE, flags | EXTENDED_STARTUPINFO_PRESENT,
+                            nullptr, cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi) != 0;
+  DeleteProcThreadAttributeList(list);
+  return ok;
+}
+
+}  // namespace
+#endif
+
+bool same_path(const std::string &a, const std::string &b) {
+#if defined(_WIN32)
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); i++) {
+    auto x = static_cast<unsigned char>(a[i] == '/' ? '\\' : a[i]);
+    auto y = static_cast<unsigned char>(b[i] == '/' ? '\\' : b[i]);
+    if (std::tolower(x) != std::tolower(y)) return false;
+  }
+  return true;
+#else
+  return a == b;
+#endif
+}
+
+bool replace_file(const std::string &from, const std::string &to) {
+#if defined(_WIN32)
+  return MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+  return ::rename(from.c_str(), to.c_str()) == 0;
+#endif
+}
+
 int run_capture(const std::vector<std::string> &argv, std::string &out, int timeout_ms, bool merge,
                 const std::string &cwd) {
 #if defined(_WIN32)
-  (void)argv;
-  (void)out;
-  (void)timeout_ms;
-  (void)merge;
-  (void)cwd;
-  return -1;  // not needed on Windows yet: the dev loop is POSIX only
+  if (argv.empty()) return -1;
+  std::string app = argv[0];
+  if (app.find_first_of("/\\") == std::string::npos) {
+    auto found = which(app);
+    if (!found) return -1;
+    app = *found;
+  }
+  std::string cmdline;
+  for (size_t i = 0; i < argv.size(); i++) cmdline += (i ? " " : "") + win_quote(i ? argv[i] : app);
+  std::string ext = app.size() > 4 ? app.substr(app.size() - 4) : "";
+  for (auto &c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  bool script = ext == ".cmd" || ext == ".bat";
+  std::string shell;
+  if (script) {  // batch files run through cmd.exe
+    char sys[MAX_PATH];
+    UINT n = GetSystemDirectoryA(sys, MAX_PATH);
+    if (!n || n >= MAX_PATH) return -1;
+    shell = std::string(sys, n) + "\\cmd.exe";
+    cmdline = "cmd.exe /d /s /c \"" + cmdline + "\"";
+  }
+  SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+  HANDLE rd = nullptr, wr = nullptr;
+  if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;
+  SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+  HANDLE nul = CreateFileA("NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                           OPEN_EXISTING, 0, nullptr);
+  PROCESS_INFORMATION pi{};
+  bool ok = nul != INVALID_HANDLE_VALUE &&
+            win_create(script ? shell : app, cmdline, cwd, CREATE_NO_WINDOW, nul, wr, merge ? wr : nul, {nul, wr}, pi);
+  CloseHandle(wr);
+  if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+  if (!ok) {
+    CloseHandle(rd);
+    return -1;
+  }
+  CloseHandle(pi.hThread);
+  int64_t deadline = now_ms() + timeout_ms;
+  char buf[8192];
+  bool timed_out = false;
+  for (;;) {
+    if (now_ms() >= deadline) {
+      timed_out = true;
+      break;
+    }
+    DWORD avail = 0;
+    if (!PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr)) break;  // the child closed its end
+    if (!avail) {
+      Sleep(10);
+      continue;
+    }
+    DWORD r = 0;
+    if (!ReadFile(rd, buf, sizeof buf, &r, nullptr) || r == 0) break;
+    if (out.size() + r > (4u << 20)) {
+      timed_out = true;
+      out.clear();
+      break;
+    }
+    out.append(buf, r);
+  }
+  CloseHandle(rd);
+  int64_t left = deadline - now_ms();
+  if (!timed_out && WaitForSingleObject(pi.hProcess, static_cast<DWORD>(left > 0 ? left : 0)) != WAIT_OBJECT_0)
+    timed_out = true;
+  if (timed_out) {
+    TerminateProcess(pi.hProcess, 1);
+    WaitForSingleObject(pi.hProcess, 5000);
+  }
+  DWORD code = 0;
+  GetExitCodeProcess(pi.hProcess, &code);
+  CloseHandle(pi.hProcess);
+  return timed_out ? -1 : static_cast<int>(code);
 #else
   if (argv.empty()) return -1;
   int pipefd[2];

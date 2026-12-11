@@ -404,6 +404,8 @@ Citing documents:
 - <https://learn.microsoft.com/en-us/visualstudio/install/workload-component-id-vs-build-tools?view=vs-2026>
 - <https://learn.microsoft.com/en-us/visualstudio/releases/2026/vs-system-requirements>
 - <https://learn.microsoft.com/en-us/windows/win32/api/unknwn/nn-unknwn-iunknown>
+- <https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights>
+- <https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea>
 - <https://mdapi.fedoraproject.org/f44/srcpkg/webkitgtk>
 - <https://packages.debian.org/sid/amd64/clang-21>
 - <https://packages.debian.org/trixie/amd64/libwebkit2gtk-4.1-0>

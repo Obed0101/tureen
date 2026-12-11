@@ -3,8 +3,12 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
+#if defined(_WIN32)
+#include <winsock2.h>
+#else
 #include <sys/socket.h>
 #include <sys/time.h>
+#endif
 
 #include <cctype>
 #include <charconv>
@@ -90,6 +94,10 @@ Response get_once(const Url &u, size_t max_body, int timeout_ms, std::string &lo
   SSL_CTX_set_min_proto_version(ctx.get(), TLS1_2_VERSION);
   SSL_CTX_set_verify(ctx.get(), SSL_VERIFY_PEER, nullptr);
   SSL_CTX_set_default_verify_paths(ctx.get());
+#if defined(_WIN32) && OPENSSL_VERSION_NUMBER >= 0x30200000L
+  // Windows keeps trusted roots in the system certificate store.
+  SSL_CTX_load_verify_store(ctx.get(), "org.openssl.winstore://");
+#endif
   if (const char *ca = std::getenv("TUREEN_CA_FILE"); ca && *ca)
     if (SSL_CTX_load_verify_locations(ctx.get(), ca, nullptr) != 1) {
       r.error = std::string("cannot load TUREEN_CA_FILE: ") + ssl_error();
@@ -116,9 +124,15 @@ Response get_once(const Url &u, size_t max_body, int timeout_ms, std::string &lo
   int fd = -1;
   BIO_get_fd(bio.get(), &fd);
   if (fd >= 0) {
+#if defined(_WIN32)
+    DWORD ms = static_cast<DWORD>(timeout_ms);
+    setsockopt(static_cast<SOCKET>(fd), SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&ms), sizeof ms);
+    setsockopt(static_cast<SOCKET>(fd), SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char *>(&ms), sizeof ms);
+#else
     timeval tv{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+#endif
   }
   if (BIO_do_handshake(bio.get()) != 1) {
     long v = SSL_get_verify_result(ssl);

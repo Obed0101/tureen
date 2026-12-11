@@ -2,8 +2,9 @@
 // (specs/devloop/LIVE_RELOAD.md, specs/product/DEVELOPER_EXPERIENCE.md).
 //
 // One process per session. It owns:
-//   - the session socket (Unix socket in a 0700 directory) that the runtime
-//     and the other CLI commands connect to,
+//   - the session endpoint (a Unix socket in a 0700 directory; on Windows a
+//     named pipe whose DACL grants only the user, see devio.h) that the
+//     runtime and the other CLI commands connect to,
 //   - the dev server (Vite on 127.0.0.1) when the project uses one,
 //   - the dev runtime process (tureen-dev-runtime),
 //   - the file watcher that classifies changes into update levels 1-3,
@@ -20,131 +21,46 @@
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
+#include <csignal>
 #include <cstring>
 #include <deque>
 #include <functional>
 #include <map>
 #include <set>
 
+#include "devio.h"
 #include "manifest.h"
 #include "session.h"
 #include "ui.h"
 
 #if !defined(_WIN32)
 #include "console_location.h"
-#include <arpa/inet.h>
 #include "dev_modules.h"
-#include <dirent.h>
 #include <fcntl.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/un.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #endif
 
 namespace tureen::cli {
 
 #if defined(_WIN32)
-
-int dev_main(const std::vector<std::string> &args) {
-  bool json_out = false;
-  for (const auto &a : args) json_out = json_out || a == "--json";
-  return report({"E_UNSUPPORTED", "tureen dev is not implemented on Windows yet", "", kEnvironment}, json_out);
-}
-
-#else
+// Module rollback (state.*, dev.edit) and source map lookups rely on
+// openat-style reads that never follow links; they are POSIX only for now.
+class DevModules {
+ public:
+  json::Value run(const std::string &, const std::string &, const std::string &, const json::Value &, Error &err) {
+    err = {"E_UNSUPPORTED", "state checkpoints and dev.edit are not implemented on Windows yet", "", kEnvironment};
+    return {};
+  }
+};
+inline std::string console_location(const std::string &, const std::string &, std::string_view) { return {}; }
+#endif
 
 namespace {
 
 using json::Value;
 
-volatile sig_atomic_t g_stop = 0;
+volatile std::sig_atomic_t g_stop = 0;
 void on_signal(int) { g_stop = 1; }
-
-void set_cloexec(int fd) { ::fcntl(fd, F_SETFD, FD_CLOEXEC); }
-void set_nonblock(int fd) { ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK); }
-
-bool write_all(int fd, const std::string &s) {
-  size_t off = 0;
-  while (off < s.size()) {
-    ssize_t n = ::write(fd, s.data() + off, s.size() - off);
-    if (n < 0 && errno == EINTR) continue;
-    if (n < 0 && errno == EAGAIN) {
-      pollfd p{fd, POLLOUT, 0};
-      if (::poll(&p, 1, 5000) <= 0) return false;
-      continue;
-    }
-    if (n <= 0) return false;
-    off += static_cast<size_t>(n);
-  }
-  return true;
-}
-
-int free_loopback_port() {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-  if (fd < 0) return 0;
-  sockaddr_in a{};
-  a.sin_family = AF_INET;
-  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  a.sin_port = 0;
-  socklen_t len = sizeof a;
-  int port = 0;
-  if (::bind(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0 &&
-      ::getsockname(fd, reinterpret_cast<sockaddr *>(&a), &len) == 0)
-    port = ntohs(a.sin_port);
-  ::close(fd);
-  return port;
-}
-
-bool port_open(int port) {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-  if (fd < 0) return false;
-  sockaddr_in a{};
-  a.sin_family = AF_INET;
-  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  a.sin_port = htons(static_cast<uint16_t>(port));
-  bool ok = ::connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
-  ::close(fd);
-  return ok;
-}
-
-// fork + exec with stdout and stderr into a pipe. With `group`, the child
-// leads a new session so the whole tree can be signalled (npm, node).
-pid_t spawn(const std::vector<std::string> &argv, const std::string &cwd,
-            const std::vector<std::pair<std::string, std::string>> &env, bool group, int &out_fd) {
-  int p[2];
-  if (::pipe(p) != 0) return -1;
-  set_cloexec(p[0]);
-  pid_t pid = ::fork();
-  if (pid < 0) {
-    ::close(p[0]);
-    ::close(p[1]);
-    return -1;
-  }
-  if (pid == 0) {
-    if (group) ::setsid();
-    int devnull = ::open("/dev/null", O_RDONLY);
-    if (devnull >= 0) ::dup2(devnull, 0);
-    ::dup2(p[1], 1);
-    ::dup2(p[1], 2);
-    if (!cwd.empty() && ::chdir(cwd.c_str()) != 0) ::_exit(127);
-    for (const auto &e : env) ::setenv(e.first.c_str(), e.second.c_str(), 1);
-    ::signal(SIGPIPE, SIG_DFL);
-    std::vector<char *> av;
-    for (const auto &s : argv) av.push_back(const_cast<char *>(s.c_str()));
-    av.push_back(nullptr);
-    ::execv(av[0], av.data());
-    ::_exit(127);
-  }
-  ::close(p[1]);
-  set_nonblock(p[0]);
-  out_fd = p[0];
-  return pid;
-}
 
 // A dev server URL path ("/src/style.css?t=1") as a project-relative path.
 std::string project_path(std::string p) {
@@ -249,7 +165,7 @@ class Host {
 #ifdef TUREEN_INSPECTOR
   Inspector inspector;
 #endif
-  pid_t runtime_pid = -1, vite_pid = -1;
+  dio::Pid runtime_pid = -1, vite_pid = -1;
   int runtime_out = -1, vite_out = -1;
   std::string runtime_buf, vite_buf;
   std::map<int, Conn> conns;  // by fd
@@ -410,7 +326,7 @@ class Host {
     if (const Value *w = args.get("window"); w && w->is_string()) target = w->text();
     req.set("args", std::move(args));
     pending[rid] = Pending{now_ms() + timeout_ms, std::move(done), page, target, now_ms()};
-    if (!write_all(it->second.fd, json::write(req) + "\n")) {
+    if (!dio::write_all(it->second.fd, json::write(req) + "\n")) {
       auto p = std::move(pending[rid]);
       pending.erase(rid);
       Value e = Value::object();
@@ -454,7 +370,7 @@ class Host {
       r.set("id", cid);
       r.set("ok", Value::boolean(ok));
       r.set(ok ? "value" : "error", v);
-      write_all(c.second.fd, json::write(r) + "\n");
+      dio::write_all(c.second.fd, json::write(r) + "\n");
       return;
     }
   }
@@ -789,7 +705,7 @@ class Host {
     Value v = session_json(info);
     v.set("socket", Value::string(info.socket));
     std::string tmp = info_path + ".tmp";
-    if (!write_file(tmp, json::write(v)) || ::rename(tmp.c_str(), info_path.c_str()) != 0)
+    if (!write_file(tmp, json::write(v)) || !replace_file(tmp, info_path))
       log("error", "tureen", "cannot write the session file");
     Value ev = session_json(info);
     ev.set("type", Value::string("ready"));
@@ -802,8 +718,8 @@ class Host {
     if (ready_fd >= 0) {
       Value r = session_json(info);
       r.set("ok", Value::boolean(true));
-      write_all(ready_fd, json::write(r) + "\n");
-      ::close(ready_fd);
+      dio::write_all(ready_fd, json::write(r) + "\n");
+      dio::close(ready_fd);
       ready_fd = -1;
     }
   }
@@ -811,32 +727,22 @@ class Host {
   // ---- file watching and update levels ----
   void scan(const std::string &rel, std::map<std::string, FileState> &out, size_t &count) {
     std::string dir = rel.empty() ? project : join_path(project, rel);
-    DIR *d = ::opendir(dir.c_str());
-    if (!d) return;
-    while (dirent *e = ::readdir(d)) {
-      std::string name = e->d_name;
+    for (const auto &e : dio::read_dir(dir)) {
+      const std::string &name = e.name;
       // Hidden entries, dependencies and Vite's temporary config bundles.
       if (name.empty() || name[0] == '.' || name == "node_modules" || name.find(".timestamp-") != std::string::npos)
         continue;
       std::string r = rel.empty() ? name : rel + "/" + name;
-      struct stat st {};
-      if (::lstat(join_path(project, r).c_str(), &st) != 0) continue;
-      if (S_ISDIR(st.st_mode)) {
+      if (e.is_dir) {
         scan(r, out, count);
-      } else if (S_ISREG(st.st_mode)) {
+      } else if (e.is_file) {
         if (++count > 20000) {
           files_truncated = true;
           continue;
         }
-#if defined(__APPLE__)
-        int64_t mt = int64_t(st.st_mtimespec.tv_sec) * 1000 + st.st_mtimespec.tv_nsec / 1000000;
-#else
-        int64_t mt = int64_t(st.st_mtim.tv_sec) * 1000 + st.st_mtim.tv_nsec / 1000000;
-#endif
-        out[r] = FileState{mt, static_cast<int64_t>(st.st_size)};
+        out[r] = FileState{e.mtime_ms, e.size};
       }
     }
-    ::closedir(d);
   }
 
   void watch_tick(bool initial) {
@@ -974,20 +880,19 @@ class Host {
         stop("the dev runtime disconnected");
       }
     }
-    ::close(fd);
+    dio::close(fd);
     conns.erase(it);
   }
 
   void drain_output(int &fd, std::string &buf, const char *source) {
     char chunk[8192];
     for (;;) {
-      ssize_t n = ::read(fd, chunk, sizeof chunk);
-      if (n < 0 && errno == EINTR) continue;
-      if (n < 0 && errno == EAGAIN) break;
-      if (n <= 0) {
+      long n = dio::read(fd, chunk, sizeof chunk);
+      if (n < 0) break;
+      if (n == 0) {
         if (!buf.empty()) log("info", source, buf);
         buf.clear();
-        ::close(fd);
+        dio::close(fd);
         fd = -1;
         break;
       }
@@ -1014,9 +919,9 @@ class Host {
 
   void read_conn(Conn &c) {
     char chunk[65536];
-    ssize_t n = ::read(c.fd, chunk, sizeof chunk);
-    if (n < 0 && (errno == EINTR || errno == EAGAIN)) return;
-    if (n <= 0) {
+    long n = dio::read(c.fd, chunk, sizeof chunk);
+    if (n < 0) return;
+    if (n == 0) {
       close_conn(c.fd);
       return;
     }
@@ -1074,46 +979,44 @@ class Host {
       inspector.tick();
 #endif
       if (g_stop) stop("interrupted");
-      std::vector<pollfd> pf;
-      if (test_lifetime_fd >= 0) pf.push_back({test_lifetime_fd, POLLIN, 0});
-      pf.push_back({listen_fd, POLLIN, 0});
-      for (auto &c : conns) pf.push_back({c.first, POLLIN, 0});
-      if (runtime_out >= 0) pf.push_back({runtime_out, POLLIN, 0});
-      if (vite_out >= 0) pf.push_back({vite_out, POLLIN, 0});
+      std::vector<dio::PollItem> pf;
+      if (test_lifetime_fd >= 0) pf.push_back({test_lifetime_fd});
+      pf.push_back({listen_fd});
+      for (auto &c : conns) pf.push_back({c.first});
+      if (runtime_out >= 0) pf.push_back({runtime_out});
+      if (vite_out >= 0) pf.push_back({vite_out});
       int wait = static_cast<int>(std::max<int64_t>(0, next_scan - now_ms()));
-      int n = ::poll(pf.data(), pf.size(), wait);
-      if (n < 0 && errno != EINTR) break;
+      int n = dio::poll(pf, wait);
+      if (n < 0) break;
       for (const auto &p : pf) {
-        if (!(p.revents & (POLLIN | POLLHUP | POLLERR))) continue;
-        if (p.fd == test_lifetime_fd) {
+        if (!p.ready) continue;
+        if (p.h == test_lifetime_fd) {
           stop("test runner disconnected");
-        } else if (p.fd == listen_fd) {
-          int fd = ::accept(listen_fd, nullptr, nullptr);
+        } else if (p.h == listen_fd) {
+          int fd = dio::accept(listen_fd);
           if (fd >= 0) {
-            set_cloexec(fd);
             Conn c;
             c.id = next_conn++;
             c.fd = fd;
             conns[fd] = c;
           }
-        } else if (p.fd == runtime_out) {
+        } else if (p.h == runtime_out) {
           drain_output(runtime_out, runtime_buf, "runtime");
-        } else if (p.fd == vite_out) {
+        } else if (p.h == vite_out) {
           drain_output(vite_out, vite_buf, "vite");
-        } else if (conns.count(p.fd)) {
-          read_conn(conns[p.fd]);
+        } else if (conns.count(p.h)) {
+          read_conn(conns[p.h]);
         }
       }
       int status = 0;
-      if (runtime_pid > 0 && ::waitpid(runtime_pid, &status, WNOHANG) == runtime_pid) {
+      if (runtime_pid > 0 && dio::reap(runtime_pid, status)) {
         runtime_pid = -1;
         if (!stopping) {
           exit_code = 1;
-          stop("the dev runtime exited with status " +
-               std::to_string(WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status)));
+          stop("the dev runtime exited with status " + std::to_string(status));
         }
       }
-      if (vite_pid > 0 && ::waitpid(vite_pid, &status, WNOHANG) == vite_pid) {
+      if (vite_pid > 0 && dio::reap(vite_pid, status)) {
         vite_pid = -1;
         if (!stopping) {
           exit_code = 1;
@@ -1139,32 +1042,34 @@ class Host {
     if (runtime_conn) {
       runtime_request("quit", Value::object(), 1000, [](bool, const Value &) {});
     }
-    auto wait_for = [](pid_t &pid, int ms) {
+    auto wait_for = [](dio::Pid &pid, int ms) {
       for (int i = 0; pid > 0 && i < ms / 20; i++) {
         int st = 0;
-        if (::waitpid(pid, &st, WNOHANG) == pid) {
+        if (dio::reap(pid, st)) {
           pid = -1;
           return;
         }
-        ::usleep(20000);
+        dio::sleep_ms(20);
       }
     };
     wait_for(runtime_pid, 2000);
     if (runtime_pid > 0) {
-      ::kill(runtime_pid, SIGTERM);
+      dio::terminate(runtime_pid, false, false);
       wait_for(runtime_pid, 2000);
-      if (runtime_pid > 0) ::kill(runtime_pid, SIGKILL), wait_for(runtime_pid, 1000);
+      if (runtime_pid > 0) dio::terminate(runtime_pid, false, true), wait_for(runtime_pid, 1000);
     }
     if (vite_pid > 0) {
-      ::kill(-vite_pid, SIGTERM);
+      dio::terminate(vite_pid, true, false);
       wait_for(vite_pid, 3000);
-      if (vite_pid > 0) ::kill(-vite_pid, SIGKILL), wait_for(vite_pid, 1000);
+      if (vite_pid > 0) dio::terminate(vite_pid, true, true), wait_for(vite_pid, 1000);
     }
-    for (auto &c : conns) ::close(c.first);
+    for (auto &c : conns) dio::close(c.first);
     conns.clear();
-    if (listen_fd >= 0) ::close(listen_fd);
-    ::unlink(info.socket.c_str());
-    ::unlink(info_path.c_str());
+    if (listen_fd >= 0) dio::close(listen_fd);
+    if (runtime_out >= 0) dio::close(runtime_out), runtime_out = -1;
+    if (vite_out >= 0) dio::close(vite_out), vite_out = -1;
+    dio::remove_endpoint(info.socket);
+    std::remove(info_path.c_str());
   }
 
   void fail_ready(const Error &e) {
@@ -1176,8 +1081,8 @@ class Host {
     r.set("ok", Value::boolean(false));
     r.set("error", std::move(err));
     r.set("exit", Value::number(e.exit));
-    write_all(ready_fd, json::write(r) + "\n");
-    ::close(ready_fd);
+    dio::write_all(ready_fd, json::write(r) + "\n");
+    dio::close(ready_fd);
     ready_fd = -1;
   }
 };
@@ -1216,6 +1121,7 @@ int dev_main(const std::vector<std::string> &argv) {
   std::string root_path = join_path(*project, manifest->frontend.root);
   std::string mode = "static";
   std::string vite_bin = join_path(*project, "node_modules/.bin/vite");
+  std::vector<std::string> vite_cmd = {vite_bin};
   if (!manifest->frontend.dev_url.empty()) {
     mode = "url";
   } else if (!a->has("--no-vite") && (manifest->frontend.dev_server == "vite" ||
@@ -1225,6 +1131,16 @@ int dev_main(const std::vector<std::string> &argv) {
                      "run `npm install`", kEnvironment},
                     json_out);
     mode = "vite";
+#if defined(_WIN32)
+    // npm's .bin shims are scripts on Windows: start Vite's entry with node.
+    auto node = which("node");
+    std::string entry = join_path(*project, "node_modules/vite/bin/vite.js");
+    if (!node || !is_file(entry))
+      return report({"E_VITE_MISSING", "Vite needs node on PATH and node_modules/vite/bin/vite.js", "run `npm install`",
+                     kEnvironment},
+                    json_out);
+    vite_cmd = {*node, entry};
+#endif
   }
   if (mode == "static" && !is_dir(root_path))
     return report({"E_CONFIG", "frontend.root \"" + manifest->frontend.root + "\" is not a directory", "", kConfig},
@@ -1238,6 +1154,7 @@ int dev_main(const std::vector<std::string> &argv) {
   if (!dir) return report(err, json_out);
 
   Host h;
+#if !defined(_WIN32)
   if (const char *fd = std::getenv("TUREEN_TEST_LIFETIME_FD")) {
     int n = -1;
     const char *end = fd + std::strlen(fd);
@@ -1245,9 +1162,10 @@ int dev_main(const std::vector<std::string> &argv) {
     struct stat st{};
     if (parsed.ec == std::errc() && parsed.ptr == end && n >= 3 && !fstat(n, &st) && S_ISFIFO(st.st_mode)) {
       h.test_lifetime_fd = n;
-      set_cloexec(n);
+      ::fcntl(n, F_SETFD, FD_CLOEXEC);
     }
   }
+#endif
   h.json_out = json_out;
   h.verbose = a->has("--verbose");
   h.project = *project;
@@ -1263,31 +1181,21 @@ int dev_main(const std::vector<std::string> &argv) {
   h.info.id = "s_" + random_hex(4);
   h.info.project = *project;
   h.info.mode = mode;
-  h.info.socket = join_path(*dir, h.info.id + ".sock");
+  h.info.socket = dio::endpoint(*dir, h.info.id);
   h.info.started_ms = now_ms();
   h.info_path = join_path(*dir, h.info.id + ".json");
   h.token = random_hex(16);
 
-  ::signal(SIGPIPE, SIG_IGN);
+#ifdef SIGPIPE
+  std::signal(SIGPIPE, SIG_IGN);
+#endif
   if (a->has("--detach")) {
-    int p[2];
-    if (::pipe(p) != 0) return report({"E_INTERNAL", "pipe failed", "", kFailure}, json_out);
-    std::fflush(stdout);
-    pid_t pid = ::fork();
-    if (pid < 0) return report({"E_INTERNAL", "fork failed", "", kFailure}, json_out);
-    if (pid > 0) {
-      ::close(p[1]);
-      std::string line;
-      char c;
-      int64_t deadline = now_ms() + 90000;
-      while (now_ms() < deadline) {
-        pollfd pf{p[0], POLLIN, 0};
-        if (::poll(&pf, 1, 500) <= 0) continue;
-        ssize_t n = ::read(p[0], &c, 1);
-        if (n <= 0 || c == '\n') break;
-        line += c;
-      }
-      ::close(p[0]);
+    std::vector<std::string> again = {"dev"};
+    again.insert(again.end(), argv.begin(), argv.end());
+    auto d = dio::detach(again, join_path(*dir, h.info.id + ".log"), 90000);
+    if (!d.error.empty()) return report({"E_INTERNAL", d.error, "", kFailure}, json_out);
+    if (d.parent) {
+      const std::string &line = d.line;
       auto pr = json::parse(line);
       if (!pr.ok() || !pr.value.is_object())
         return report({"E_SESSION_START", "the session did not start; see " + join_path(*dir, h.info.id + ".log"), "",
@@ -1298,7 +1206,9 @@ int dev_main(const std::vector<std::string> &argv) {
         if (json_out) {
           std::printf("%s\n", line.c_str());
         } else {
-          std::printf("session %s started (%s)\n", h.info.id.c_str(), mode.c_str());
+          const Value *id = pr.value.get("session");
+          std::printf("session %s started (%s)\n", id && id->is_string() ? id->text().c_str() : h.info.id.c_str(),
+                      mode.c_str());
         }
         return 0;
       }
@@ -1309,47 +1219,24 @@ int dev_main(const std::vector<std::string> &argv) {
                x && x->is_number() ? static_cast<int>(x->as_int().value_or(1)) : 1};
       return report(fe, json_out);
     }
-    ::close(p[0]);
-    ::setsid();
-    std::string logp = join_path(*dir, h.info.id + ".log");
-    int lf = ::open(logp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    int nul = ::open("/dev/null", O_RDONLY);
-    if (nul >= 0) ::dup2(nul, 0);
-    if (lf >= 0) {
-      ::dup2(lf, 1);
-      ::dup2(lf, 2);
-    }
     h.json_out = true;
-    h.ready_fd = p[1];
-    set_cloexec(p[1]);
+    h.ready_fd = d.ready;
   }
-  h.info.pid = ::getpid();
+  h.info.pid = dio::self();
 
-  // Session socket, user-only.
-  ::unlink(h.info.socket.c_str());
-  h.listen_fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
-  sockaddr_un addr{};
-  addr.sun_family = AF_UNIX;
-  if (h.listen_fd < 0 || h.info.socket.size() >= sizeof addr.sun_path) {
-    Error e{"E_SESSION_DIR", "session socket path too long: " + h.info.socket, "", kEnvironment};
+  // Session endpoint, user-only.
+  std::string lerr;
+  h.listen_fd = dio::listen(h.info.socket, lerr);
+  if (h.listen_fd < 0) {
+    Error e{"E_SESSION_DIR", lerr, "", kEnvironment};
     h.fail_ready(e);
     return report(e, h.json_out);
   }
-  set_cloexec(h.listen_fd);
-  std::memcpy(addr.sun_path, h.info.socket.c_str(), h.info.socket.size() + 1);
-  mode_t old = ::umask(0177);
-  int b = ::bind(h.listen_fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr);
-  ::umask(old);
-  if (b != 0 || ::listen(h.listen_fd, 16) != 0) {
-    Error e{"E_SESSION_DIR", std::string("cannot listen on the session socket: ") + std::strerror(errno), "",
-            kEnvironment};
-    h.fail_ready(e);
-    return report(e, h.json_out);
-  }
-  set_nonblock(h.listen_fd);
-  ::signal(SIGINT, on_signal);
-  ::signal(SIGTERM, on_signal);
-  ::signal(SIGHUP, on_signal);
+  std::signal(SIGINT, on_signal);
+  std::signal(SIGTERM, on_signal);
+#ifdef SIGHUP
+  std::signal(SIGHUP, on_signal);
+#endif
 
   Value ev = session_json(h.info);
   ev.set("type", Value::string("session"));
@@ -1361,17 +1248,18 @@ int dev_main(const std::vector<std::string> &argv) {
     size_t path = url.find('/', 8);
     if (path != std::string::npos) url = url.substr(0, path);
   } else if (mode == "vite") {
-    int port = free_loopback_port();
-    h.vite_pid = spawn({vite_bin, "--host", "127.0.0.1", "--port", std::to_string(port), "--strictPort",
-                        "--clearScreen", "false"},
-                       *project, {}, true, h.vite_out);
+    int port = dio::free_loopback_port();
+    for (const char *x : {"--host", "127.0.0.1", "--port"}) vite_cmd.push_back(x);
+    vite_cmd.push_back(std::to_string(port));
+    for (const char *x : {"--strictPort", "--clearScreen", "false"}) vite_cmd.push_back(x);
+    h.vite_pid = dio::spawn(vite_cmd, *project, {}, true, h.vite_out);
     url = "http://127.0.0.1:" + std::to_string(port);
     h.human("tureen dev: starting Vite on " + url);
     int64_t deadline = now_ms() + 60000;
-    while (!port_open(port)) {
+    while (!dio::port_open(port)) {
       int st = 0;
       if (h.vite_out >= 0) h.drain_output(h.vite_out, h.vite_buf, "vite");
-      if (h.vite_pid <= 0 || ::waitpid(h.vite_pid, &st, WNOHANG) == h.vite_pid || now_ms() > deadline || g_stop) {
+      if (h.vite_pid <= 0 || dio::reap(h.vite_pid, st) || now_ms() > deadline || g_stop) {
         h.vite_pid = -1;
         Error e{"E_DEV_SERVER", "Vite did not start; see `tureen logs` output above", "", kEnvironment};
         for (const auto &l : h.logs) h.human("vite: " + l.text);
@@ -1379,7 +1267,7 @@ int dev_main(const std::vector<std::string> &argv) {
         h.shutdown_children();
         return report(e, h.json_out);
       }
-      ::usleep(50000);
+      dio::sleep_ms(50);
     }
   }
   h.info.url = url.empty() ? "tureen://app" : url;
@@ -1387,7 +1275,7 @@ int dev_main(const std::vector<std::string> &argv) {
   std::vector<std::pair<std::string, std::string>> env = {
       {"TUREEN_PROJECT", *project}, {"TUREEN_DEV_SOCKET", h.info.socket}, {"TUREEN_DEV_TOKEN", h.token}};
   if (!url.empty()) env.emplace_back("TUREEN_DEV_URL", url);
-  h.runtime_pid = spawn({*runtime_bin}, *project, env, false, h.runtime_out);
+  h.runtime_pid = dio::spawn({*runtime_bin}, *project, env, false, h.runtime_out);
   if (h.runtime_pid < 0) {
     Error e{"E_RUNTIME_START", "cannot start " + *runtime_bin, "", kEnvironment};
     h.fail_ready(e);
@@ -1419,7 +1307,5 @@ int dev_main(const std::vector<std::string> &argv) {
   h.emit(res);
   return rc;
 }
-
-#endif
 
 }  // namespace tureen::cli

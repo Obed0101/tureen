@@ -74,7 +74,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
@@ -119,6 +119,40 @@ jobs:
               print(('skip' if c.get('skipped') else 'ok  ' if c['ok'] else 'FAIL'), c['name'], c.get('skipped') or c.get('error') or '')
           "
           grep -q '^SELFTEST {"app":"desktop","ok":true' selftest-desktop.log
+      # Dev loop, agent command, signed store and `tureen build` on Windows.
+      - name: vcpkg binary cache (OpenSSL, zlib)
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-x64-windows-static-md-openssl-zlib-${{ runner.os }}-v1
+      - name: OpenSSL and zlib (vcpkg) and minisign
+        shell: bash
+        run: |
+          export VCPKG_BINARY_SOURCES="clear;files,$GITHUB_WORKSPACE/vcpkg-cache,readwrite"
+          mkdir -p vcpkg-cache
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows-static-md zlib:x64-windows-static-md
+          curl -fsSL --retry 2 -o minisign.zip \
+            https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip
+          echo "37b600344e20c19314b2e82813db2bfdcc408b77b876f7727889dbd46d539479  minisign.zip" | sha256sum -c -
+          unzip -q minisign.zip -d minisign
+          mkdir -p smoke-key
+          ./minisign/minisign-win64/x86_64/minisign.exe -G -W -p smoke-key/pub -s smoke-key/sec
+      - name: Build the CLI with the store
+        run: |
+          $pub = (Get-Content smoke-key/pub)[1]
+          cmake -S runtime -B build-dist -G Ninja -DCMAKE_BUILD_TYPE=Release -DTUREEN_PAL=win `
+            -DTUREEN_WEBVIEW2_DIR="$env:GITHUB_WORKSPACE/wv2" -DTUREEN_WV2_STATIC=ON -DTUREEN_TESTS=OFF `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DTUREEN_WIN_STORE=ON -DTUREEN_TRUSTED_KEYS="$pub"
+          cmake --build build-dist --target tureen tureen-release tureen-runtime tureen-dev-runtime
+      - name: Desktop smoke (dev session, snapshot, store, build)
+        shell: bash
+        run: |
+          python runtime/ci/desktop_smoke.py --tureen build-dist/tureen.exe \
+            --dev-runtime "$PWD/build-dist/tureen-dev-runtime.exe" --work "$RUNNER_TEMP/smoke" \
+            --release build-dist/tureen-release.exe --runtime build-dist/tureen-runtime.exe \
+            --key smoke-key --notices runtime/NOTICES.txt \
+            --minisign ./minisign/minisign-win64/x86_64/minisign.exe
 
   macos:
     needs: changes
@@ -143,3 +177,7 @@ jobs:
             TUREEN_SELFTEST=1 ./build/tureen-$app | tee "selftest-$app.log"
             grep -q '^SELFTEST {"app":"'$app'","ok":true' "selftest-$app.log"
           done
+      - name: Desktop smoke (dev session, snapshot)
+        run: |
+          python3 runtime/ci/desktop_smoke.py --tureen build/tureen \
+            --dev-runtime "$PWD/build/tureen-dev-runtime" --work "$RUNNER_TEMP/smoke"
