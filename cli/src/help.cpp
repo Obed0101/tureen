@@ -17,10 +17,11 @@ const std::vector<Command> kCommands = {
     {"create", "Project", "Create a project (--template vanilla|vite)",
      "tureen create my-app\n"
      "tureen create my-app --template vite --id com.example.myapp"},
-    {"migrate", "Project", "Preview migration from tauri or electron (--write, --report, --stubs)",
+    {"migrate", "Project", "Preview migration from tauri or electron (--write, --report, --stubs, --check)",
      "tureen migrate --from electron ../old-app\n"
      "tureen migrate --from tauri ../old-app --report --json\n"
-     "tureen migrate --from tauri ../old-app --write"},
+     "tureen migrate --from tauri ../old-app --write\n"
+     "tureen migrate --from tauri ../old-app --check"},
     {"info", "Project", "Project, dev runtime and sessions", "tureen info --json"},
     {"doctor", "Project", "Check toolchain, WebView, store, devices and project",
      "tureen doctor\n"

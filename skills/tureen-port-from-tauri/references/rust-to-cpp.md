@@ -105,3 +105,6 @@ applies the scope itself.
    `<module>_ops::register_ops(rt)` before `rt.run()`.
 3. Grant `<module>:<command>` permissions in `tureen.json`.
 4. Until the host exists, test the page with `app.mock("<module>.<op>", value)`.
+5. With `--stubs`, `tureen-shim/commands.ts` sends each command to its
+   operation; the page keeps calling `invoke("save_note")` through the core
+   shim.

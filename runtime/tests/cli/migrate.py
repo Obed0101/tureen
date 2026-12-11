@@ -41,6 +41,11 @@ with tempfile.TemporaryDirectory() as tmp:
     uncertain.unlink()
     acl = project / "src-tauri/capabilities/limit.json"
     acl.write_text('{"identifier":"limit","windows":["editor"],"permissions":["core:window:deny-close"]}')
+    limited = {c["id"]: c for c in run("tauri", project)["manifest"]["capabilities"]}
+    assert limited["limit"]["deny"] == ["window:close"] and limited["limit"]["permissions"] == [], limited
+    assert "editor" in limited
+    # A deny without a Tureen equivalent withholds every grant.
+    acl.write_text('{"identifier":"limit","windows":["editor"],"permissions":["notes:deny-save"]}')
     assert not run("tauri", project)["manifest"]["capabilities"]
     acl.unlink()
     marker = project / "migration-report.md"
@@ -54,6 +59,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert marker.read_text() == preview["markdown"]
     assert src.read_text().count('"@tureen/api"') == 2
     assert before.split("const sample")[1] == src.read_text().split("const sample")[1]
+    shim = project / "tureen-shim"
+    assert (shim / "core.ts").is_file() and (shim / "sdk/index.ts").is_file() and (shim / "vite.mjs").is_file()
+    assert '"editor"' in (shim / "config.ts").read_text()
+    assert '"@tureen/api"' not in (shim / "plugin-fs.ts").read_text()
+    for row in preview["findings"]:
+        if row["status"] != "mapped" and row["file"] != "":
+            assert row.get("docs", "").startswith("https://"), row
     run("tauri", project, "--write", ok=False)
     odd = pathlib.Path(shutil.copytree(fixtures / "tauri", root / "odd"))
     conf = odd / "src-tauri/tauri.conf.json"
@@ -61,9 +73,75 @@ with tempfile.TemporaryDirectory() as tmp:
     data["app"]["windows"] = [{"label": "main window", "title": "", "width": 50, "height": 650.5}]
     conf.write_text(json.dumps(data))
     odd_result = run("tauri", odd)
-    assert odd_result["manifest"]["windows"][0] == {"label": "main"}, odd_result["manifest"]["windows"]
+    assert odd_result["manifest"]["windows"][0] == {"label": "main", "url": "/"}, odd_result["manifest"]["windows"]
     for item in ["window.title", "window.width", "window.height", "window.label: main window"]:
         assert item in odd_result["markdown"], item
+    # A Vite + SvelteKit project: aliases instead of rewritten imports,
+    # client-side routes, inline scripts and --check.
+    kit = root / "kit"
+    files = {
+        "package.json": '{"name":"kit","devDependencies":{"vite":"^5","@sveltejs/kit":"^2"}}',
+        "vite.config.ts": 'import { sveltekit } from "@sveltejs/kit/vite";\nimport { defineConfig } from "vite";\n\n'
+                          'export default defineConfig({ plugins: [sveltekit()] });\n',
+        "src/app.html": '<!doctype html>\n<html>\n<body>\n<script>\nwindow.boot = 1;\n</script>\n</body>\n</html>\n',
+        "src/routes/+page.svelte": '<h1>Hi</h1>\n<script lang="ts">\nimport { invoke } from "@tauri-apps/api/core";\n'
+                                   'import { getCurrentWindow } from "@tauri-apps/api/window";\n'
+                                   'invoke("greet", { name: "x" });\n</script>\n',
+        "src-tauri/Cargo.toml": '[package]\nname = "kit"\n\n[dependencies]\ntauri = "2"\n',
+        "src-tauri/build.rs": "fn main() { tauri_build::build() }\n",
+        "src-tauri/src/lib.rs": "#[tauri::command]\nfn greet(name: String) -> String { name }\n",
+        "src-tauri/tauri.conf.json": json.dumps({
+            "identifier": "org.example.kit", "productName": "Kit", "version": "1.0.0",
+            "build": {"frontendDist": "../build", "devUrl": "http://localhost:5173",
+                      "beforeBuildCommand": "npm run build"},
+            "app": {"windows": [{"label": "main", "title": "Kit", "decorations": False},
+                                {"label": "settings", "url": "/settings"}],
+                    "security": {"csp": None}}}),
+        "src-tauri/capabilities/default.json": json.dumps({
+            "identifier": "default", "windows": ["main", "settings"],
+            "permissions": ["core:default", "fs:deny-write-text-file", "fs:allow-read-text-file"]}),
+    }
+    for name, text in files.items():
+        (kit / name).parent.mkdir(parents=True, exist_ok=True)
+        (kit / name).write_text(text)
+    migrated = run("tauri", kit, "--write")
+    m = migrated["manifest"]
+    assert m["frontend"] == {"root": ".", "devServer": "vite", "dist": "build",
+                             "buildCommand": "npm run build && node tureen-shim/postbuild.mjs build --route /settings/"}, m
+    assert [w["url"] for w in m["windows"]] == ["/", "/settings/"], m["windows"]
+    cap = m["capabilities"][0]
+    assert cap["deny"] == ["fs:write"] and "fs:read" in cap["permissions"] and "event:emit" in cap["permissions"], cap
+    vite = (kit / "vite.config.ts").read_text()
+    assert vite.startswith('import { withTureenShim } from "./tureen-shim/vite.mjs";\n'), vite
+    assert "export default withTureenShim(defineConfig({ plugins: [sveltekit()] }));" in vite, vite
+    assert (kit / "src/routes/+page.svelte").read_text() == files["src/routes/+page.svelte"]
+    found = {(r["file"], r["item"]): r for r in migrated["findings"]}
+    assert found[("src/routes/+page.svelte", "invoke greet")]["line"] == 5
+    assert found[("src/routes/+page.svelte", "@tauri-apps/api/window getCurrentWindow")]["status"] == "partial"
+    assert found[("src/app.html", "inline <script>")]["line"] == 4
+    assert found[("src-tauri/tauri.conf.json", "window.decorations")]["status"] == "not-implemented"
+    assert found[("src-tauri/tauri.conf.json", "app.security.csp")]["docs"].endswith("#inline-scripts-and-csp")
+    assert ("package.json", 'client-side router "@sveltejs/kit"') in found
+    assert "Suggested issue" in found[("src-tauri/tauri.conf.json", "window.decorations")]["action"]
+    commands = (kit / "tureen-shim/commands.ts").read_text()
+    assert "export interface GreetArgs {\n  name: string;\n}" in commands, commands
+
+    def check(directory):
+        proc = subprocess.run([sys.argv[1], "migrate", "--json", "--from", "tauri", directory, "--check"],
+                              capture_output=True, text=True)
+        return proc.returncode, json.loads(proc.stdout)
+
+    code, checked = check(kit)
+    assert code == 1 and [p["item"] for p in checked["pending"]] == ["command greet"], checked
+    ported = "\n".join(line if "notPorted(\"greet\"" not in line else '  greet: async (args) => `Hello ${args.name}`,'
+                       for line in commands.split("\n"))
+    (kit / "tureen-shim/commands.ts").write_text(ported)
+    code, checked = check(kit)
+    assert code == 0 and checked["ok"], checked
+    (kit / "vite.config.ts").write_text(files["vite.config.ts"])
+    code, checked = check(kit)
+    assert code == 1 and checked["pending"][0]["item"] == "Vite aliases", checked
+
     electron = pathlib.Path(shutil.copytree(fixtures / "electron", root / "electron"))
     result = run("electron", electron, "--write")
     assert result["manifest"]["windows"] == [{"label":"main","title":"Notes","width":810,"height":640}]

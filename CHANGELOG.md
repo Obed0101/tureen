@@ -166,6 +166,18 @@ once releases begin.
   navigation before the window is shown was measured and had no effect
   ([development note](benchmarks/results/2026-12-11-linux-startup-dev.md),
   not a protocol run).
+- `tureen migrate --from tauri --write` adds `tureen-shim/`: TypeScript
+  shims for `@tauri-apps/api/*` and 19 `@tauri-apps/plugin-*` packages,
+  resolved by a Vite alias (`withTureenShim`, patched into the Vite config),
+  a typed `commands.ts` entry per `#[tauri::command]` (`serde` structs and
+  enums included) and `postbuild.mjs`, which moves inline scripts to files
+  and copies pages for window routes. Every report row has a file, a line,
+  a status and a link to the migration guide; `not-implemented` rows suggest
+  an issue. Capabilities keep `deny`, platforms and window globs. New
+  `tureen migrate --check` exits 0 when nothing is pending. Coverage on six
+  pinned open source apps is measured by
+  `benchmarks/real-apps/migrate_coverage.py`
+  ([guide](docs/guides/migrating.md#coverage-on-real-apps)).
 
 ### Changed
 
@@ -214,6 +226,9 @@ once releases begin.
 
 ### Fixed
 
+- `tureen migrate --from tauri` maps `deny-*` permissions to `deny`
+  instead of granting them, and reports an unreadable source file as a
+  `manual` row instead of stopping.
 - `tureen migrate --from tauri` no longer fails with `E_MIGRATE` on a
   window with an empty title, a size outside 100-16384 or an invalid label;
   it skips the value and records a finding.

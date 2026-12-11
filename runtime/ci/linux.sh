@@ -182,6 +182,9 @@ if has sdk; then
   (cd "$ROOT/sdk/api" && npx --yes -p typescript@5.9.3 tsc -p . --noEmit) | sed "s|$ROOT/||g" | tee "$RES/sdk-tsc.txt"
   [ "${PIPESTATUS[0]}" = 0 ] || exit 1
   echo "tsc: no errors"
+  (cd "$ROOT/cli/shims/tauri" && npx --yes -p typescript@5.9.3 tsc -p . --noEmit) | sed "s|$ROOT/||g" | tee "$RES/shims-tsc.txt"
+  [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+  echo "tauri shims tsc: no errors"
 fi
 
 if has cli-audit; then

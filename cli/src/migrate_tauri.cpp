@@ -362,6 +362,170 @@ void parse_fn(const std::vector<RTok> &t, size_t i, size_t n, const S &file, boo
   out.commands.push_back(std::move(c));
 }
 
+
+// ---- serde structs and enums -----------------------------------------------------------------
+
+S rename_case(const S &name, const S &rule, bool variant) {
+  // Split snake_case fields or PascalCase variants into lowercase words.
+  std::vector<S> words;
+  S cur;
+  for (char c : name) {
+    if (c == '_') { if (!cur.empty()) words.push_back(cur); cur.clear(); continue; }
+    if (variant && std::isupper(static_cast<unsigned char>(c)) && !cur.empty()) { words.push_back(cur); cur.clear(); }
+    cur += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  if (!cur.empty()) words.push_back(cur);
+  auto cap = [](S w) { if (!w.empty()) w[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(w[0]))); return w; };
+  auto upper = [](S w) { for (char &c : w) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return w; };
+  S out;
+  if (rule == "camelCase" || rule == "PascalCase") {
+    for (size_t i = 0; i < words.size(); i++) out += (i == 0 && rule == "camelCase") ? words[i] : cap(words[i]);
+  } else if (rule == "snake_case" || rule == "kebab-case" || rule == "SCREAMING_SNAKE_CASE" || rule == "SCREAMING-KEBAB-CASE") {
+    char sep = rule.find('-') != S::npos ? '-' : '_';
+    for (size_t i = 0; i < words.size(); i++) out += (i ? S(1, sep) : S()) + (rule[0] == 'S' ? upper(words[i]) : words[i]);
+  } else if (rule == "lowercase") {
+    for (auto &w : words) out += w;
+  } else if (rule == "UPPERCASE") {
+    for (auto &w : words) out += upper(w);
+  } else {
+    out = name;
+  }
+  return out;
+}
+
+// serde(...) settings of one attribute body between `[` and `]`.
+struct SerdeAttr {
+  S rename, rename_all;
+  bool skip = false, def = false, flatten = false, untagged = false;
+  S tag;
+};
+void serde_attr(const std::vector<RTok> &t, size_t a, size_t b, SerdeAttr &out) {
+  if (t[a].s != "serde" || t[a+1].s != "(") return;
+  for (size_t j = a+2; j < b; j++) {
+    auto s = t[j].s;
+    auto value = [&]() { return t[j+1].s == "=" ? literal(t[j+2]).value_or("") : S(); };
+    if (s == "rename" && t[j+1].s == "=") out.rename = value();
+    else if (s == "rename_all" && t[j+1].s == "=") out.rename_all = value();
+    else if (s == "rename_all" && t[j+1].s == "(") {
+      // rename_all(serialize = "..", deserialize = ".."): use deserialize, the direction of arguments.
+      for (size_t k = j+2; k < b && t[k].s != ")"; k++)
+        if (t[k].s == "deserialize" && t[k+1].s == "=") out.rename_all = literal(t[k+2]).value_or("");
+    }
+    else if (s == "skip" || s == "skip_deserializing") out.skip = true;
+    else if (s == "default") out.def = true;
+    else if (s == "flatten") out.flatten = true;
+    else if (s == "untagged") out.untagged = true;
+    else if (s == "tag" && t[j+1].s == "=") out.tag = value();
+  }
+}
+
+void parse_type(const std::vector<RTok> &t, size_t i, size_t n, const S &file, const SerdeAttr &attr, RustScan &out) {
+  // i: `struct` or `enum`.
+  bool is_enum = t[i].s == "enum";
+  if (t[i+1].kind != 'w') return;
+  RustType rt;
+  rt.name = S(t[i+1].s);
+  rt.file = file;
+  rt.line = t[i].line;
+  rt.kind = S(t[i].s);
+  size_t j = i+2;
+  if (t[j].s == "<") {
+    int d = 0;
+    for (; j < n; j++) { if (t[j].s == "<") d++; if (t[j].s == ">" && --d == 0) break; }
+    j++;
+  }
+  if (t[j].s == "where") while (j < n && t[j].s != "{" && t[j].s != ";") j++;
+  S where = file + ":" + std::to_string(rt.line);
+  if (!is_enum && t[j].s == "(") {
+    // Tuple struct: a newtype serializes as its single field.
+    size_t close = closing(t, j, n), d = 0, commas = 0;
+    for (size_t k = j+1; k < close; k++) {
+      if (t[k].s == "<" || t[k].s == "(" || t[k].s == "[") d++;
+      else if ((t[k].s == ">" || t[k].s == ")" || t[k].s == "]") && d) d--;
+      else if (t[k].s == "," && !d && k+1 < close) commas++;
+    }
+    size_t a = j+1;
+    while (a < close && (t[a].s == "pub" || t[a].s == "crate")) a++;
+    rt.schema = commas ? typed("array", "Rust tuple struct " + rt.name + " (" + where + ").") : type_of(t, a, close).schema;
+    out.types.push_back(std::move(rt));
+    return;
+  }
+  if (t[j].s != "{") return;
+  size_t close = closing(t, j, n);
+  if (close >= n) return;
+  if (is_enum) {
+    V names = V::array();
+    bool unit = true;
+    SerdeAttr va;
+    for (size_t k = j+1; k < close; k++) {
+      if (t[k].s == "#" && t[k+1].s == "[") {
+        size_t c = closing(t, k+1, n);
+        serde_attr(t, k+2, c, va);
+        k = c;
+        continue;
+      }
+      if (t[k].kind != 'w') continue;
+      S variant(t[k].s);
+      size_t e = k+1;
+      if (t[e].s == "(" || t[e].s == "{") { unit = false; e = closing(t, e, n) + 1; }
+      if (t[e].s == "=") while (e < close && t[e].s != ",") e++;
+      if (!va.skip) names.push(str(!va.rename.empty() ? va.rename : rename_case(variant, attr.rename_all, true)));
+      va = SerdeAttr{};
+      k = e;
+    }
+    if (unit && !attr.untagged && attr.tag.empty()) {
+      rt.schema = typed("string", "Rust enum " + rt.name + " (" + where + ").");
+      rt.schema.set("enum", names);
+    } else {
+      rt.schema = V::object();
+      rt.schema.set("description", str("Rust enum " + rt.name + " with data (" + where + "): variants " +
+                                        json::write(names) + "; check its serde representation."));
+    }
+    out.types.push_back(std::move(rt));
+    return;
+  }
+  V props = V::object(), required = V::array();
+  SerdeAttr fa;
+  bool flatten = false;
+  for (size_t k = j+1; k < close; k++) {
+    if (t[k].s == "#" && t[k+1].s == "[") {
+      size_t c = closing(t, k+1, n);
+      serde_attr(t, k+2, c, fa);
+      k = c;
+      continue;
+    }
+    if (t[k].s == "pub") {
+      if (t[k+1].s == "(") k = closing(t, k+1, n);
+      continue;
+    }
+    if (t[k].kind != 'w' || t[k+1].s != ":") continue;
+    S field(t[k].s);
+    if (field.rfind("r#", 0) == 0) field = field.substr(2);
+    size_t e = k+2, d = 0;
+    for (; e < close; e++) {
+      auto x = t[e].s;
+      if (x == "<" || x == "(" || x == "[") d++;
+      else if ((x == ">" || x == ")" || x == "]") && d) d--;
+      else if (x == "," && !d) break;
+    }
+    auto info = type_of(t, k+2, e);
+    if (fa.flatten) flatten = true;
+    else if (!fa.skip) {
+      S key = !fa.rename.empty() ? fa.rename : rename_case(field, attr.rename_all, false);
+      if (attr.rename_all.empty() && fa.rename.empty()) key = field;
+      props.set(key, info.schema);
+      if (!info.optional && !fa.def && !attr.def) required.push(str(key));
+    }
+    fa = SerdeAttr{};
+    k = e;
+  }
+  rt.schema = typed("object", "Rust struct " + rt.name + " (" + where + ")" +
+                                (flatten ? "; flattened fields are not listed." : "."));
+  rt.schema.set("properties", props);
+  if (!required.items().empty()) rt.schema.set("required", required);
+  out.types.push_back(std::move(rt));
+}
+
 bool emit_method(std::string_view s) {
   return s == "emit" || s == "emit_to" || s == "emit_filter" || s == "emit_str" || s == "emit_str_to";
 }
@@ -421,14 +585,32 @@ bool js_reserved(const S &name) {
   return words.count(name) > 0;
 }
 
-S ts_type(const V &schema) {
+S ts_key(const S &k);
+S ts_type(const V &schema, int depth = 0) {
   auto type = schema.get("type");
   S t = type && type->is_string() ? type->text() : "any";
+  if (t == "string" && schema.get("enum") && schema.get("enum")->is_array() && !schema.get("enum")->items().empty()) {
+    S out;
+    for (auto &x : schema.get("enum")->items()) {
+      if (!out.empty()) out += " | ";
+      json::write_string(out, x.text());
+    }
+    return out;
+  }
+  if (t == "object" && schema.get("properties") && depth < 6) {
+    auto props = schema.get("properties");
+    std::set<S> req;
+    if (auto r = schema.get("required")) for (auto &x : r->items()) req.insert(x.text());
+    S out = "{ ";
+    for (auto &f : props->fields())
+      out += ts_key(f.first) + (req.count(f.first) ? ": " : "?: ") + ts_type(f.second, depth+1) + "; ";
+    return out + "}";
+  }
   if (t == "string") return "string";
   if (t == "integer" || t == "number") return "number";
   if (t == "boolean") return "boolean";
   if (t == "null") return "null";
-  if (t == "array") return "Array<" + (schema.get("items") ? ts_type(*schema.get("items")) : S("unknown")) + ">";
+  if (t == "array") return "Array<" + (schema.get("items") ? ts_type(*schema.get("items"), depth+1) : S("unknown")) + ">";
   if (t == "object") return "Record<string, unknown>";
   if (t == "bytes") return "Uint8Array | unknown";
   return "unknown";
@@ -532,13 +714,28 @@ void scan_rust(const std::string &file, const std::string &input, RustScan &out)
         seen.insert(S(kind) + "\n" + name).second)
       out.refs.push_back({kind, std::move(name), file, std::move(detail), line});
   };
+  size_t attr_end = S::npos;
+  bool serde = false;
+  SerdeAttr attrs;
   for (size_t i = 0; i < n; i++) {
     auto s = t[i].s;
     if (s == "#" && (t[i+1].s == "[" || (t[i+1].s == "!" && t[i+2].s == "["))) {
       size_t open = t[i+1].s == "[" ? i+1 : i+2, close = closing(t, open, n);
       bool snake = false, async = false;
       if (close < n && command_attr(t, open+1, close, snake, async)) parse_fn(t, close+1, n, file, snake, async, out);
+      if (attr_end == S::npos || attr_end + 1 != i) { serde = false; attrs = SerdeAttr{}; }
+      if (close < n && t[open+1].s == "derive")
+        for (size_t k = open+2; k < close; k++) serde = serde || t[k].s == "Serialize" || t[k].s == "Deserialize";
+      if (close < n) serde_attr(t, open+1, close, attrs);
+      attr_end = close;
       i = close < n ? close : n;
+      continue;
+    }
+    if ((s == "struct" || s == "enum") && t[i].kind == 'w' && serde && attr_end != S::npos) {
+      size_t j = i;
+      while (j > attr_end + 1 && oneof(S(t[j-1].s), {"pub", "crate", "super", "self", "in", "(", ")"})) j--;
+      if (j == attr_end + 1 && out.types.size() < 4096) parse_type(t, i, n, file, attrs, out);
+      serde = false;
       continue;
     }
     if (s == "generate_handler" && t[i+1].s == "!" && (t[i+2].s == "[" || t[i+2].s == "(")) {
@@ -644,29 +841,29 @@ Mapping map_plugin(const std::string &plugin) {
     {"clipboard-manager", "partial", "clipboard", "Text, HTML and PNG; Linux only, E_UNSUPPORTED elsewhere."},
     {"deep-link", "partial", "deeplink", "Schemes in modules.deeplink; registration with the OS at install time is not implemented."},
     {"dialog", "partial", "dialog", "dialog.open returns an array of paths that become session grants; Linux only."},
-    {"fs", "partial", "fs", "Object parameters with absolute paths, fs scopes in capabilities; no baseDir option, no file handles or streams."},
+    {"fs", "partial", "fs", "The fs shim keeps the Tauri calls, baseDir and file handles over the fs module; needs fs scopes; no streams."},
     {"geolocation", "not-implemented", "", "No geolocation module."},
-    {"global-shortcut", "not-implemented", "", "The shortcut module is planned, not implemented."},
+    {"global-shortcut", "not-implemented", "", "System-wide shortcuts are not implemented; the shim only sees keys while the window has focus."},
     {"haptics", "not-implemented", "", "No haptics module."},
-    {"http", "partial", "http", "http.fetch with an http URL scope returns an object, not a Response; no streaming; Linux only."},
+    {"http", "partial", "http", "The http shim returns a Response over http.fetch with an http URL scope; no streaming; Linux only."},
     {"localhost", "n.a.", "", "Packaged assets are served from tureen://app without a listener."},
-    {"log", "partial", "log", "log.write({ level, message, fields }); no configurable targets."},
+    {"log", "mapped", "log", "The log shim keeps trace/debug/info/warn/error over log.write; no configurable targets."},
     {"nfc", "not-implemented", "", "No NFC module."},
     {"notification", "partial", "notification", "notification.show and permissionState; Linux only."},
     {"opener", "partial", "shell", "shell.open opens URLs allowed by the shell scope; opening paths and revealing files are not implemented."},
-    {"os", "partial", "os", "os.info() is asynchronous and returns platform, arch, version and locale."},
+    {"os", "partial", "os", "The os shim answers from os.info(); hostname is not implemented."},
     {"persisted-scope", "not-implemented", "", "Dialog grants end when the window closes; persistent grants are not implemented."},
     {"positioner", "not-implemented", "", "No positioner module."},
     {"process", "partial", "app", "app.exit; relaunch is not implemented."},
     {"shell", "partial", "process", "process.run and process.spawn with commands declared in modules.process (POSIX); shell.open for URLs; sidecars are not implemented."},
     {"single-instance", "partial", "deeplink", "modules.deeplink.singleInstance forwards deep links on Linux; generic argument forwarding is not implemented."},
     {"sql", "not-implemented", "", "The sql module is planned, not implemented; use store, a process command or a native operation."},
-    {"store", "partial", "store", "store.get/set/delete/keys/clear; named stores need the store scope."},
+    {"store", "mapped", "store", "The store shim keeps Store, LazyStore and load over the store module; data of the Tauri app is not imported."},
     {"stronghold", "not-implemented", "", "No secrets module; keep credentials in the OS store through a native operation or process command."},
     {"updater", "partial", "updater", "Signed manifests with rollback; Linux only."},
     {"upload", "not-implemented", "", "No transfer module; http.fetch has no streaming."},
-    {"websocket", "not-implemented", "", "No websocket module; use the WebView WebSocket API if the CSP allows it."},
-    {"window-state", "not-implemented", "", "Saving and restoring window geometry is not implemented."},
+    {"websocket", "partial", "", "The websocket shim uses the WebView WebSocket API; allow the server in security.csp connect-src."},
+    {"window-state", "partial", "", "The window-state shim restores the size from localStorage; position and maximized state are not implemented."},
   };
   for (auto &r : rows) if (plugin == r.name) return {r.status, r.tureen, r.note};
   return {"manual", "", "Community or app plugin: port to TS over SDK modules, a process command or native operations."};
@@ -677,6 +874,22 @@ Mapping map_permission(const V &perm, V &permissions, V &scopes) {
                                                ? perm.get("identifier")->text() : S());
   size_t colon = id.find(':');
   S plugin = colon == S::npos ? S() : id.substr(0, colon), action = colon == S::npos ? id : id.substr(colon+1);
+  // deny-<x>: the Tureen permission that allow-<x> would grant goes to
+  // capabilities[].deny. A deny is coarser than in Tauri, never weaker.
+  size_t deny_at = action.find("deny-");
+  if (deny_at != S::npos && (deny_at == 0 || action[deny_at-1] == ':')) {
+    if (plugin.empty()) return {"manual", "", "App-defined deny rule: grants are withheld until it is reviewed."};
+    V allow_perms = V::array(), allow_scopes = V::object();
+    S allow_id = plugin + ":" + action.substr(0, deny_at) + "allow-" + action.substr(deny_at + 5);
+    Mapping am = map_permission(V::string(allow_id), allow_perms, allow_scopes);
+    if (am.status == "not-implemented" || am.status == "n.a.")
+      return {"n.a.", "", "Denies a control that Tureen does not have."};
+    if (allow_perms.items().empty() || am.status == "manual")
+      return {"manual", "", "Deny rule without a Tureen permission: grants are withheld until it is reviewed."};
+    S list;
+    for (auto &x : allow_perms.items()) list += (list.empty() ? "" : " ") + x.text();
+    return {"mapped", "deny " + list, "Goes to capabilities[].deny; it denies the whole Tureen permission, not one command."};
+  }
   Mapping m{"mapped", "", ""};
   auto grant = [&](const char *p) { add_unique(permissions, p); m.tureen += S(m.tureen.empty() ? "" : " ") + p; };
   auto partial = [&](S note) { if (m.status == "mapped") m.status = "partial"; m.note = std::move(note); };
@@ -684,7 +897,7 @@ Mapping map_permission(const V &perm, V &permissions, V &scopes) {
   if (plugin == "core") {
     size_t c2 = action.find(':');
     S mod = c2 == S::npos ? action : action.substr(0, c2), act = c2 == S::npos ? S() : action.substr(c2+1);
-    if (mod == "default") { grant("app:read"); grant("path:read"); grant("window:read"); partial("core:default allows many reads; keep only what the app calls. Listening to events needs no permission."); }
+    if (mod == "default") { grant("app:read"); grant("path:read"); grant("window:read"); grant("event:emit"); partial("core:default allows many reads; keep only what the app calls. Listening to events needs no permission."); }
     else if (mod == "window" || mod == "webview") {
       if (act == "allow-close" || act == "allow-destroy") grant("window:close");
       else if (act == "allow-create" || act == "allow-create-webview-window") grant("window:create");
@@ -696,8 +909,8 @@ Mapping map_permission(const V &perm, V &permissions, V &scopes) {
       } else missing("This window or webview control is not implemented.");
       if (mod == "webview" && m.status == "mapped") partial("One WebView per window; webview controls map to window.");
     } else if (mod == "event") {
-      if (act == "allow-emit" || act == "allow-emit-to" || act == "default") { grant("event:emit"); partial("event.emit needs an event scope listing the names."); }
-      else m.note = "Listening needs no permission in Tureen.";
+      if (act == "allow-emit" || act == "allow-emit-to" || act == "default") { grant("event:emit"); m.note = "Grants event:emit; an event scope can restrict the names."; }
+      else { m.status = "n.a."; m.note = "Listening needs no permission in Tureen."; }
     } else if (mod == "path") grant("path:read");
     else if (mod == "app") {
       if (act == "default" || act == "allow-version" || act == "allow-name" || act == "allow-tauri-version" ||
@@ -814,6 +1027,94 @@ Mapping map_permission(const V &perm, V &permissions, V &scopes) {
   return m;
 }
 
+namespace {
+// "Rust type models::Note<'a>: declare its fields." -> "Note"
+S declared_name(const V &schema) {
+  auto d = schema.get("description");
+  if (!d || !d->is_string() || d->text().rfind("Rust type ", 0) != 0) return {};
+  S x = d->text().substr(10);
+  size_t end = x.find_first_of("<:");
+  while (end != S::npos && x.compare(end, 2, "::") == 0) {
+    x = x.substr(end + 2);
+    end = x.find_first_of("<:");
+  }
+  return x.substr(0, end);
+}
+V resolve(const V &schema, const std::map<S, const RustType *> &types, int depth) {
+  S name = declared_name(schema);
+  auto it = types.find(name);
+  if (!name.empty() && it != types.end() && depth < 4) return resolve(it->second->schema, types, depth + 1);
+  if (!schema.is_object()) return schema;
+  V out = V::object();
+  for (auto &f : schema.fields()) {
+    if (f.first == "items") out.set(f.first, resolve(f.second, types, depth + 1));
+    else if (f.first == "properties") {
+      V props = V::object();
+      for (auto &p : f.second.fields()) props.set(p.first, resolve(p.second, types, depth + 1));
+      out.set(f.first, std::move(props));
+    } else out.set(f.first, f.second);
+  }
+  return out;
+}
+}  // namespace
+
+void resolve_types(RustScan &scan) {
+  std::map<S, const RustType *> types;
+  std::set<S> twice;
+  for (auto &t : scan.types)
+    if (!types.emplace(t.name, &t).second) twice.insert(t.name);
+  for (auto &n : twice) types.erase(n);  // ambiguous across modules
+  for (auto &c : scan.commands) {
+    for (auto &p : c.params) p.schema = resolve(p.schema, types, 0);
+    c.result = resolve(c.result, types, 0);
+  }
+}
+
+std::string commands_ts(const std::vector<RustCommand> &commands, bool native) {
+  S out = "// Written by `tureen migrate` from the #[tauri::command] functions of this\n"
+          "// project. invoke(\"name\", args) in tureen-shim/core.ts calls the entry\n"
+          "// with the same name. Port each body to TypeScript over @tureen/api";
+  out += native ? ",\n// or keep it in `native` to call the operation generated by --stubs.\n"
+                : ";\n// `tureen migrate --stubs` generates native operations instead.\n";
+  out += "// `tureen migrate --check` lists the entries that still call notPorted.\n"
+         "import type { Handler } from \"./internal.js\";\n"
+         "import { unsupported } from \"./internal.js\";\n\n"
+         "// eslint-disable-next-line @typescript-eslint/no-unused-vars\n"
+         "const notPorted = (command: string, where: string, _args: unknown): Promise<never> =>\n"
+         "  Promise.reject(unsupported(`invoke(\"${command}\")`, `port the Rust command at ${where} to tureen-shim/commands.ts`));\n";
+  S entries, ops;
+  std::set<S> seen;
+  for (const auto &c : commands) {
+    if (!seen.insert(c.name).second) continue;
+    S iface = camel(c.name);
+    if (iface.empty()) continue;
+    iface[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(iface[0])));
+    iface += "Args";
+    out += "\n/** " + comment(c.file) + ":" + std::to_string(c.line) + ": " + comment(c.signature) + " */\n";
+    out += "export interface " + iface + " {\n";
+    for (const auto &p : c.params)
+      if (p.injected.empty()) out += "  " + ts_key(p.js) + (p.optional ? "?: " : ": ") + ts_type(p.schema) + ";\n";
+    out += "}\n";
+    S where = c.file + ":" + std::to_string(c.line);
+    S key;
+    json::write_string(key, c.name);
+    S loc;
+    json::write_string(loc, where);
+    if (native && !c.op.empty()) {
+      S op;
+      json::write_string(op, c.op);
+      ops += "  " + key + ": " + op + ",\n";
+    } else {
+      entries += "  // Returns " + comment(ts_type(c.result)) + (c.fallible ? "; Err(" + comment(c.error) + ") rejects" : S()) +
+                 ".\n  " + key + ": (args) => notPorted(" + key + ", " + loc + ", args as unknown as " + iface + "),\n";
+    }
+  }
+  out += "\nexport const commands: Record<string, Handler> = {\n" + entries + "};\n";
+  out += "\n// Commands served by native operations (tureen-port/, written by --stubs).\n"
+         "export const native: Record<string, string> = {\n" + ops + "};\n";
+  return out;
+}
+
 std::map<std::string, std::string> stubs(const std::string &module, const std::vector<RustCommand> &commands) {
   V defs = V::object(), perms = V::object(), ops = V::array();
   S cpp, ts;
@@ -892,6 +1193,9 @@ std::map<std::string, std::string> stubs(const std::string &module, const std::v
       else if (t == "number") cpp += "    double " + v + " = std::strtod(" + get + ".text().c_str(), nullptr);\n";
       else if (t == "boolean") cpp += "    bool " + v + " = " + get + ".as_bool();\n";
       else cpp += "    const json::Value &" + v + " = " + get + ";  // " + t + "\n";
+      if (auto props = p.schema.get("properties"))
+        for (auto &f : props->fields())
+          cpp += "    //   " + v + ".get(\"" + comment(f.first) + "\"): " + comment(ts_type(f.second)) + "\n";
       unused += "    (void)" + v + ";\n";
     }
     auto rt = c.result.get("type");
@@ -906,6 +1210,11 @@ std::map<std::string, std::string> stubs(const std::string &module, const std::v
     else hint = "Result::ok(value) with json::Value::object() and set()";
     cpp += unused;
     cpp += "    // TODO: port the body of " + c.name + ". On success respond with " + hint + ".\n";
+    if (auto props = c.result.get("properties")) {
+      cpp += "    //   json::Value out = json::Value::object();\n";
+      for (auto &f : props->fields())
+        cpp += "    //   out.set(\"" + comment(f.first) + "\", ...);  // " + comment(ts_type(f.second)) + "\n";
+    }
     if (c.fallible)
       cpp += "    // Err(" + comment(c.error) + ") becomes Result::error(code::kIo, message) or another E_ code.\n";
     cpp += "    r.responder.respond(Result::error(code::kUnsupported, \"" + c.op + " is not ported yet\"));\n  });\n";
