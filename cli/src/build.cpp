@@ -566,6 +566,10 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   Value fetch = Value::object();
   auto art = store::ensure(*st, id, origin, a->has("--offline"), e, &fetch);
   if (!art) return report(e, json_out);
+  // ADR 0012: the lock stays authoritative; say when it is behind or ahead
+  // of the runtime this CLI ships.
+  const std::string locked_version = locked ? locked->id.version : std::string();
+  const bool lock_differs = locked && locked_version != cli::version();
   if (locked && locked->manifest != art->hash)
     return report({"E_LOCK_MISMATCH", id.label() + ": the signed manifest differs from the one in tureen.lock",
                    "if the release was re-signed on purpose, delete the entry from tureen.lock", kVerification},
@@ -698,6 +702,12 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     r.set("manifest", Value::string(art->hash));
     for (const auto &f : fetch.fields()) r.set(f.first, f.second);
     v.set("runtime", std::move(r));
+    if (lock_differs) {
+      Value l = Value::object();
+      l.set("runtimeVersion", Value::string(locked_version));
+      l.set("cliVersion", Value::string(cli::version()));
+      v.set("lock", std::move(l));
+    }
     Value as = Value::object();
     as.set("files", Value::number(static_cast<int64_t>(asset_count)));
     as.set("bytes", Value::number(static_cast<int64_t>(raw_bytes)));
@@ -714,6 +724,10 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     std::printf("%s (%s, %zu assets, runtime %s, %lld ms without the frontend build)\n", artifact.c_str(),
                 store::format_size(archive->size()).c_str(), asset_count, art->id.version.c_str(),
                 static_cast<long long>(pkg_ms));
+    if (lock_differs)
+      std::printf("note: tureen.lock pins runtime %s; this CLI ships runtime %s. To take it, remove the runtime\n"
+                  "      entries from tureen.lock and build again.\n",
+                  locked_version.c_str(), cli::version());
   }
   return kOk;
 }
