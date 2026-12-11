@@ -220,7 +220,8 @@ The updater uses the same slots, trial start and rollback as on Linux
   the asset pack, the `Resources` files and `Info.plist`.
 - The trial reports success when its first page from `tureen://app`
   loads with a 2xx status: `NavigationCompleted` in WebView2,
-  `didFinishNavigation` with the response status in WKWebView.
+  `didFinishNavigation` in WKWebView, with the main document status that
+  the `tureen://` scheme handler answered.
 
 | Check | Result | Status | Evidence |
 |---|---|---|---|
