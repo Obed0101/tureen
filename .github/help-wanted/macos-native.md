@@ -3,11 +3,11 @@ title: "Help wanted: build and run the macOS WKWebView runtime"
 labels: "help wanted, needs-hardware, platform/macos"
 ---
 
-The AppKit and WKWebView platform layer (`runtime/src/pal/macos/`) was
-written against Apple's documentation and has **never been compiled**
-([results](../../runtime/RESULTS.md#macos)). The `macos` job in
-[runtime.yml](../workflows/runtime.yml) has not run either. Expect build
-errors; a log of the first failure is already useful evidence.
+The AppKit and WKWebView platform layer (`runtime/src/pal/macos/`) builds
+and passes its unit tests and the `hello` and `stream` self-tests on a
+GitHub-hosted macOS 15 runner ([results](../../runtime/RESULTS.md#macos)).
+It has not run on a user's Mac yet. A run on real hardware, with the
+inspector and socket checks below, is the missing evidence.
 
 ## What you need
 
