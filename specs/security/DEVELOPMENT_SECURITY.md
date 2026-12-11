@@ -95,16 +95,24 @@ Defaults:
 
 ### Phase 4 implementation
 
-What the local dev loop does today (Linux; [results](../../runtime/RESULTS.md#phase-4)).
+What the local dev loop does today (Linux and macOS, and Windows with a
+named pipe; [results](../../runtime/RESULTS.md#phase-4)).
 It needs the security review by a maintainer that this document requires.
 
 - **Session socket**: each `tureen dev` process listens on a Unix socket in
   `$XDG_RUNTIME_DIR/tureen` or `$TMPDIR/tureen-<uid>`. The directory must
   be a real directory owned by the user with mode 0700 or the CLI refuses
-  to use it; the socket is created with mode 0600. Any process of the same
-  user can control the session: roles are **not implemented**.
+  to use it; the socket is created with mode 0600. On Windows the session
+  listens on a named pipe in place of the socket: a protected DACL grants
+  only the current user's SID, `FILE_FLAG_FIRST_PIPE_INSTANCE` and
+  `PIPE_REJECT_REMOTE_CLIENTS` are set, clients connect at identification
+  level and check the server process id, and the session directory under
+  `%LOCALAPPDATA%` gets a user-only DACL
+  ([IPC](../core/IPC.md#local-dev-transport)). Neither listens on TCP. Any
+  process of the same user can control the session: roles are **not
+  implemented**.
 - **Dev runtime**: connects to the socket as a client and sends a random
-  128-bit token read from `/dev/urandom`; until it does, the session
+  128-bit token read from `/dev/urandom` (`BCryptGenRandom` on Windows); until it does, the session
   ignores runtime messages from that connection. The dev runtime opens no
   listening socket.
 - **Dev server**: Vite is started on `127.0.0.1` with a free port and

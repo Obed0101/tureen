@@ -6,14 +6,20 @@
 #include <cstdlib>
 #include <cstring>
 
-#if !defined(_WIN32)
-#include <dirent.h>
+#include <filesystem>
+#include <system_error>
+
+#include "devio.h"
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <bcrypt.h>
+#include <stdlib.h>
+#else
 #include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/un.h>
 #include <unistd.h>
 #endif
 
@@ -31,29 +37,15 @@ json::Value session_json(const SessionInfo &s) {
   return v;
 }
 
-#if defined(_WIN32)
-
-std::optional<std::string> session_dir(Error &err) {
-  err = {"E_UNSUPPORTED", "dev sessions are not implemented on Windows yet", "", kEnvironment};
-  return std::nullopt;
-}
-std::vector<SessionInfo> list_sessions() { return {}; }
-std::optional<SessionInfo> pick_session(const Args &, Error &err) { return session_dir(err), std::nullopt; }
-std::optional<SessionInfo> find_session(const std::string &, Error &err) { return session_dir(err), std::nullopt; }
-std::string random_hex(size_t) { return {}; }
-void start_lock_client(const std::string &) {}
-std::optional<json::Value> session_call(const SessionInfo &, const std::string &, const json::Value &, Error &err,
-                                        int) {
-  session_dir(err);
-  return std::nullopt;
-}
-
-#else
-
 std::string random_hex(size_t bytes) {
   std::string raw(bytes, '\0');
-  int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
   size_t got = 0;
+#if defined(_WIN32)
+  if (BCryptGenRandom(nullptr, reinterpret_cast<unsigned char *>(raw.data()), static_cast<ULONG>(bytes),
+                      BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0)
+    got = bytes;
+#else
+  int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
   while (fd >= 0 && got < bytes) {
     ssize_t n = ::read(fd, &raw[got], bytes - got);
     if (n < 0 && errno == EINTR) continue;
@@ -61,6 +53,7 @@ std::string random_hex(size_t bytes) {
     got += static_cast<size_t>(n);
   }
   if (fd >= 0) ::close(fd);
+#endif
   if (got < bytes) std::abort();  // no randomness: never fall back to a guessable value
   static const char *hex = "0123456789abcdef";
   std::string out;
@@ -73,6 +66,21 @@ std::string random_hex(size_t bytes) {
 
 std::optional<std::string> session_dir(Error &err) {
   std::string base;
+#if defined(_WIN32)
+  // %LOCALAPPDATA%\tureen\sessions, with a DACL that grants only this user.
+  const char *local = std::getenv("LOCALAPPDATA");
+  if (!local || !*local || !is_dir(local)) {
+    err = {"E_SESSION_DIR", "LOCALAPPDATA is not set", "", kEnvironment};
+    return std::nullopt;
+  }
+  std::string parent = join_path(local, "tureen");
+  std::error_code ec;
+  if (!is_dir(parent) && !std::filesystem::create_directory(parent, ec) && !is_dir(parent)) {
+    err = {"E_SESSION_DIR", "cannot create " + parent, "", kEnvironment};
+    return std::nullopt;
+  }
+  base = join_path(parent, "sessions");
+#else
   const char *xdg = std::getenv("XDG_RUNTIME_DIR");
   if (xdg && xdg[0] == '/' && is_dir(xdg)) {
     base = join_path(xdg, "tureen");
@@ -80,15 +88,10 @@ std::optional<std::string> session_dir(Error &err) {
     const char *tmp = std::getenv("TMPDIR");
     base = join_path(tmp && tmp[0] == '/' ? tmp : "/tmp", "tureen-" + std::to_string(::getuid()));
   }
-  if (::mkdir(base.c_str(), 0700) != 0 && errno != EEXIST) {
-    err = {"E_SESSION_DIR", "cannot create " + base + ": " + std::strerror(errno), "", kEnvironment};
-    return std::nullopt;
-  }
-  struct stat st {};
-  if (::lstat(base.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != ::getuid() ||
-      (st.st_mode & 0077) != 0) {
-    err = {"E_SESSION_DIR", base + " must be a directory owned by this user with mode 0700",
-           "remove it and run the command again", kEnvironment};
+#endif
+  std::string why;
+  if (!dio::private_dir(base, why)) {
+    err = {"E_SESSION_DIR", why, "remove it and run the command again", kEnvironment};
     return std::nullopt;
   }
   return base;
@@ -96,8 +99,14 @@ std::optional<std::string> session_dir(Error &err) {
 
 void start_lock_client(const std::string &kind) {
   auto id = kind + "-" + random_hex(12);
-  ::setenv("TUREEN_LOCK_OWNER",id.c_str(),1);
-  ::setenv("TUREEN_LOCK_LABEL",id.substr(0,kind.size()+9).c_str(),1);
+  auto label = id.substr(0, kind.size() + 9);
+#if defined(_WIN32)
+  _putenv_s("TUREEN_LOCK_OWNER", id.c_str());
+  _putenv_s("TUREEN_LOCK_LABEL", label.c_str());
+#else
+  ::setenv("TUREEN_LOCK_OWNER", id.c_str(), 1);
+  ::setenv("TUREEN_LOCK_LABEL", label.c_str(), 1);
+#endif
 }
 
 namespace {
@@ -107,8 +116,6 @@ std::optional<SessionInfo> read_info(const std::string &path) {
   return text ? parse_session_info(*text) : std::nullopt;
 }
 
-bool alive(int64_t pid) { return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM; }
-
 }  // namespace
 
 std::vector<SessionInfo> list_sessions() {
@@ -116,22 +123,21 @@ std::vector<SessionInfo> list_sessions() {
   Error err;
   auto dir = session_dir(err);
   if (!dir) return out;
-  DIR *d = ::opendir(dir->c_str());
-  if (!d) return out;
-  while (dirent *e = ::readdir(d)) {
-    std::string name = e->d_name;
-    if (name.size() < 7 || name.compare(0, 2, "s_") != 0 || name.compare(name.size() - 5, 5, ".json") != 0) continue;
+  for (const auto &e : dio::read_dir(*dir)) {
+    const std::string &name = e.name;
+    if (!e.is_file || name.size() < 7 || name.compare(0, 2, "s_") != 0 ||
+        name.compare(name.size() - 5, 5, ".json") != 0)
+      continue;
     std::string path = join_path(*dir, name);
     auto s = read_info(path);
-    if (!s || name != s->id + ".json" || s->socket != join_path(*dir, s->id + ".sock")) continue;
-    if (!alive(s->pid)) {
-      ::unlink(path.c_str());
-      ::unlink(s->socket.c_str());
+    if (!s || name != s->id + ".json" || s->socket != dio::endpoint(*dir, s->id)) continue;
+    if (!dio::alive(s->pid)) {
+      std::remove(path.c_str());
+      dio::remove_endpoint(s->socket);
       continue;
     }
     out.push_back(*s);
   }
-  ::closedir(d);
   return out;
 }
 
@@ -148,7 +154,7 @@ std::optional<SessionInfo> pick_session(const Args &a, Error &err) {
   if (!project) return std::nullopt;
   std::vector<SessionInfo> mine;
   for (auto &s : list_sessions())
-    if (s.project == *project) mine.push_back(s);
+    if (same_path(s.project, *project)) mine.push_back(s);
   if (mine.size() == 1) return mine[0];
   if (mine.empty()) {
     err = {"E_SESSION_NOT_FOUND", "no dev session for " + *project, "start one with `tureen dev --detach`",
@@ -162,40 +168,25 @@ std::optional<SessionInfo> pick_session(const Args &a, Error &err) {
 
 std::optional<json::Value> session_call(const SessionInfo &s, const std::string &op, const json::Value &args,
                                         Error &err, int timeout_ms) {
-  int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
-  if (fd >= 0) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-  sockaddr_un addr{};
-  addr.sun_family = AF_UNIX;
-  if (fd < 0 || s.socket.size() >= sizeof addr.sun_path) {
-    if (fd >= 0) ::close(fd);
-    err = {"E_SESSION_UNAVAILABLE", "bad session socket", "", kUnavailable};
-    return std::nullopt;
-  }
-  std::memcpy(addr.sun_path, s.socket.c_str(), s.socket.size() + 1);
-  if (::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
-    ::close(fd);
-    err = {"E_SESSION_UNAVAILABLE", "cannot reach session " + s.id + ": " + std::strerror(errno), "", kUnavailable};
+  std::string why;
+  int h = dio::connect(s.socket, s.pid, why);
+  if (h < 0) {
+    err = {"E_SESSION_UNAVAILABLE", "cannot reach session " + s.id + ": " + why, "", kUnavailable};
     return std::nullopt;
   }
   json::Value req = json::Value::object();
   req.set("id", json::Value::number(1));
   req.set("op", json::Value::string(op));
+  std::string fallback = "cli-" + std::to_string(dio::parent());
   const char *owner = std::getenv("TUREEN_LOCK_OWNER");
-  req.set("client", json::Value::string(owner && *owner ? owner : "cli-" + std::to_string(::getppid())));
+  req.set("client", json::Value::string(owner && *owner ? owner : fallback));
   const char *label = std::getenv("TUREEN_LOCK_LABEL");
-  req.set("label", json::Value::string(label && *label ? label : "cli-" + std::to_string(::getppid())));
+  req.set("label", json::Value::string(label && *label ? label : fallback));
   req.set("args", args.is_object() ? args : json::Value::object());
-  std::string line = json::write(req) + "\n";
-  size_t off = 0;
-  while (off < line.size()) {
-    ssize_t n = ::write(fd, line.data() + off, line.size() - off);  // SIGPIPE is ignored in main
-    if (n < 0 && errno == EINTR) continue;
-    if (n <= 0) {
-      ::close(fd);
-      err = {"E_SESSION_UNAVAILABLE", "session closed the connection", "", kUnavailable};
-      return std::nullopt;
-    }
-    off += static_cast<size_t>(n);
+  if (!dio::write_all(h, json::write(req) + "\n")) {  // SIGPIPE is ignored in main
+    dio::close(h);
+    err = {"E_SESSION_UNAVAILABLE", "session closed the connection", "", kUnavailable};
+    return std::nullopt;
   }
   std::string buf;
   int64_t deadline = now_ms() + timeout_ms;
@@ -203,24 +194,20 @@ std::optional<json::Value> session_call(const SessionInfo &s, const std::string 
   while (buf.find('\n') == std::string::npos) {
     int64_t left = deadline - now_ms();
     if (left <= 0) {
-      ::close(fd);
+      dio::close(h);
       err = {"E_TIMEOUT", op + " did not answer within " + std::to_string(timeout_ms / 1000) + " s", "", kFailure};
       return std::nullopt;
     }
-    pollfd p{fd, POLLIN, 0};
-    int r = ::poll(&p, 1, static_cast<int>(left));
-    if (r < 0 && errno == EINTR) continue;
-    if (r <= 0) continue;
-    ssize_t n = ::read(fd, chunk, sizeof chunk);
-    if (n < 0 && errno == EINTR) continue;
-    if (n <= 0) break;
+    std::vector<dio::PollItem> items{{h}};
+    if (dio::poll(items, static_cast<int>(left)) <= 0) continue;
+    long n = dio::read(h, chunk, sizeof chunk);
+    if (n < 0) continue;
+    if (n == 0) break;
     buf.append(chunk, static_cast<size_t>(n));
     if (buf.size() > (64u << 20)) break;
   }
-  ::close(fd);
+  dio::close(h);
   return parse_session_reply(buf, err);
 }
-
-#endif
 
 }  // namespace tureen::cli

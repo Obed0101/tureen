@@ -184,7 +184,7 @@ loopback proxy, levels 4 and 5 and the Preview runtime belong to Phase 7.
 | Level 2 | Static mode: the runtime reloads every window. Vite mode: Vite decides; the page reports the new load. |
 | Level 3 | A change to `tureen.json` makes the dev runtime re-read the manifest (windows, capabilities, CSP) and recreate the windows. Fields that need a reinstall do not exist yet on desktop. |
 | Update events | `update` NDJSON events and `tureen updates` carry `seq`, `level`, `reason`, `files`, `ok`, `ms` (file write to the page confirming the update) and `detectMs`. |
-| Platforms | Linux **VERIFIED**. macOS: the code is POSIX and compiles in principle; **UNVERIFIED** (not built). Windows: **not implemented** (`tureen dev` returns `E_UNSUPPORTED`). |
+| Platforms | Linux **VERIFIED**. macOS: `tureen dev --detach`, `tureen snapshot` and `tureen session stop` pass a smoke test on a hosted runner (**VERIFIED** on a hosted runner); Vite and live reload timing are **UNVERIFIED**. Windows: `tureen dev` runs over a per-user named pipe with the WebView2 dev runtime and passes the same smoke test on a hosted runner (**VERIFIED** on a hosted runner, [results](../../runtime/RESULTS.md#windows-dev-loop)); Vite on Windows is **UNVERIFIED**. |
 
 Measured on the Linux builder (Xvfb, WebKitGTK 2.54.3), 50 CSS edits per
 mode, time from the write to the change being visible in the page:

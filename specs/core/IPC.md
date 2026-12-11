@@ -192,6 +192,47 @@ Open questions answered by the implementation:
   set to 2.40 in the build and is **UNVERIFIED** below 2.54.
 - WebView2 `SharedBuffer` and Android web messages: **no evidence** yet.
 
+## Local dev transport
+
+`tureen dev` and the agent commands talk to a dev session over a local
+channel that carries the same NDJSON messages on every platform
+([DEVELOPMENT_SECURITY](../security/DEVELOPMENT_SECURITY.md#phase-4-implementation)).
+The dev runtime is a client of the same channel. Neither side listens on
+TCP; only the dev server (Vite) listens on `127.0.0.1`.
+
+| Platform | Endpoint | Access control |
+| --- | --- | --- |
+| Linux, macOS | Unix socket in `$XDG_RUNTIME_DIR/tureen` or `$TMPDIR/tureen-<uid>` | The directory must be owned by the user with mode 0700; the socket is created with mode 0600. |
+| Windows | Named pipe `\\.\pipe\tureen-<user SID>-<session id>`; the description file lives in `%LOCALAPPDATA%\tureen\sessions` | See below. |
+
+Windows details (what is verified is in the
+[results](../../runtime/RESULTS.md#windows-dev-loop)):
+
+- The pipe's security descriptor has a protected DACL with one entry that
+  grants the current user's SID access (`D:P(A;;GA;;;<SID>)`). No other
+  account, group or the anonymous logon is granted access.
+- The pipe is created with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so the CLI
+  fails if another process already owns the name, and with
+  `PIPE_REJECT_REMOTE_CLIENTS`, so SMB clients are refused.
+- Clients open the pipe with `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`,
+  so the server cannot impersonate them, and check with
+  `GetNamedPipeServerProcessId` that the server is the expected process: the
+  session's recorded pid for the CLI, the parent process for the dev
+  runtime.
+- The session directory gets the same kind of protected DACL (inherited by
+  its files) and is refused if it is a reparse point.
+- The dev runtime still authenticates with the random per-session token
+  (128 bits from `BCryptGenRandom`), passed in its environment.
+- The CLI starts the dev runtime and Vite in a job object with
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and passes only the handles it
+  names (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`).
+
+These are standard Windows access-control mechanisms
+([named pipe security](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights),
+[CreateNamedPipe](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea));
+there is no custom cryptography. As on POSIX, any process of the same user
+can control a session: roles are **not implemented**.
+
 ## Fuzzing and tests
 
 - The envelope decoder, JSON parser, argument validators and stream state

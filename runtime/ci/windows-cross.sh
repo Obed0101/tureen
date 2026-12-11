@@ -109,7 +109,7 @@ build_and_test() {
     else
       echo "tureen permissions explain: FAILED"; tail -20 "$WORK/cli-$name.log"
     fi
-    # Phase 4: create and info work; the dev loop reports E_UNSUPPORTED (exit 4).
+    # Phase 4: create and info.
     rm -rf "$WORK/cli-app-$name"
     if wine "$B/tureen.exe" create "$(winepath -w "$WORK/cli-app-$name")" --json > "$WORK/cli-create-$name.log" 2>&1 \
         && [ -f "$WORK/cli-app-$name/web/index.html" ] \
@@ -119,16 +119,22 @@ build_and_test() {
     else
       echo "tureen create, info: FAILED"; tail -n 20 "$WORK/cli-create-$name.log" "$WORK/cli-info-$name.log" 2>&1 | sed "s|$WORK/|<work>/|g"
     fi
+    # The session host creates its named pipe and starts the dev runtime;
+    # Wine has no WebView2, so the runtime never connects and the session
+    # ends with an error result (exit 1). The real session runs in the
+    # GitHub Actions windows job.
     code=0
-    wine "$B/tureen.exe" dev --project "$(winepath -w "$WORK/cli-app-$name")" --json > "$WORK/cli-dev-$name.log" 2>&1 \
-      || code=$?
-    if [ "$code" = 4 ] && grep -q E_UNSUPPORTED "$WORK/cli-dev-$name.log"; then
-      echo "tureen dev: E_UNSUPPORTED as documented (passed)"
+    timeout 180 wine "$B/tureen.exe" dev --project "$(winepath -w "$WORK/cli-app-$name")" --json \
+      > "$WORK/cli-dev-$name.log" 2>&1 || code=$?
+    if [ "$code" = 1 ] && grep -q '"type":"session"' "$WORK/cli-dev-$name.log" \
+        && grep '"type":"result"' "$WORK/cli-dev-$name.log" | grep -q '"ok":false'; then
+      echo "tureen dev: session pipe created, runtime started, clean error exit under Wine (passed)"
     else
       echo "tureen dev: FAILED (exit $code)"; tail -20 "$WORK/cli-dev-$name.log"
     fi
-    # Phase 5: the generic runtime starts and reports its version; packaging
-    # and the store are POSIX-only for now (E_UNSUPPORTED, exit 4).
+    # Phase 5: the generic runtime starts and reports its version. These
+    # builds have no Windows OpenSSL, so the store and packaging report
+    # E_UNSUPPORTED (exit 4); the windows job builds them with vcpkg.
     if wine "$B/tureen-runtime.exe" --version > "$WORK/rt-version-$name.log" 2>&1 \
         && grep -q '"runtime":"' "$WORK/rt-version-$name.log"; then
       echo "tureen-runtime --version: passed ($(tr -d '\r' < "$WORK/rt-version-$name.log" | head -1))"

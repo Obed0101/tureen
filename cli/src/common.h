@@ -73,6 +73,12 @@ std::optional<std::string> project_from(const Args &a, Error &err);
 // PATH lookup.
 std::optional<std::string> which(const std::string &name);
 
+// Whether two absolute paths name the same location as text (Windows:
+// case-insensitive, either separator).
+bool same_path(const std::string &a, const std::string &b);
+// rename() that replaces an existing `to` on every platform.
+bool replace_file(const std::string &from, const std::string &to);
+
 // Runs argv, captures stdout (and stderr when `merge`), waits up to
 // `timeout_ms`. Returns the exit status or -1 when it could not run or
 // timed out (the process is killed).

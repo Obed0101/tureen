@@ -517,7 +517,7 @@ int info_main(const std::vector<std::string> &argv) {
   out.set("devRuntime", std::move(rt));
   Value sessions = Value::array();
   for (const auto &s : list_sessions())
-    if (!dir || s.project == *dir) sessions.push(session_json(s));
+    if (!dir || same_path(s.project, *dir)) sessions.push(session_json(s));
   out.set("sessions", std::move(sessions));
   if (json_out) {
     print_ok(out);
@@ -685,10 +685,7 @@ int doctor_main(const std::vector<std::string> &argv) {
 #endif
     );
   }
-#if defined(_WIN32)
-  add("platform", 2, "the dev loop is not implemented on Windows yet", "", kEnvironment);
-#else
-#if !defined(__APPLE__)
+#if !defined(_WIN32) && !defined(__APPLE__)
   const char *disp = std::getenv("DISPLAY");
   const char *wl = std::getenv("WAYLAND_DISPLAY");
   if ((!disp || !*disp) && (!wl || !*wl))
@@ -707,7 +704,6 @@ int doctor_main(const std::vector<std::string> &argv) {
   } else {
     add("sessions", 2, err.message, err.fix);
   }
-#endif
 #if defined(TUREEN_DIST)
   // Store: read-only summary (size, budget, incomplete runtimes).
   {

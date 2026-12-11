@@ -68,7 +68,7 @@ the five core modules of Phase 3 were linked in.
 | Cross-build with mingw-w64, statically linked C++ runtime | 0 warnings | **VERIFIED** | [warnings-mingw.txt](results/windows/) (empty) |
 | PE hardening flags | clang-cl: `HIGH_ENTROPY_VA`, `DYNAMIC_BASE`, `NX_COMPAT`, `GUARD_CF`; mingw: the first three | **VERIFIED** | [pe-flags-msvc.txt](results/windows/pe-flags-msvc.txt), [pe-flags-mingw.txt](results/windows/pe-flags-mingw.txt) |
 | Unit tests under Wine, both toolchains | 6 of 6 suites pass, 71 cases each | **VERIFIED** (Wine, not Windows) | [tests-wine-msvc.txt](results/windows/tests-wine-msvc.txt), [tests-wine-mingw.txt](results/windows/tests-wine-mingw.txt) |
-| `tureen.exe` under Wine: `permissions explain`, `create`, `info`; `dev` and `build` return `E_UNSUPPORTED`; `tureen-runtime.exe --version` | Pass | **VERIFIED** (Wine) | same files |
+| `tureen.exe` under Wine: `permissions explain`, `create`, `info`; `dev` creates the session pipe and starts the dev runtime, which exits with an error because WebView2 does not run under Wine; `build` returns `E_UNSUPPORTED` (built without `TUREEN_WIN_STORE`); `tureen-runtime.exe --version` | Pass | **VERIFIED** (Wine) | same files; [Windows dev loop](#windows-dev-loop) |
 | Executable size, clang-cl release | `hello` 617,984 B; `stream` 617,984 B; `bench` 719,872 B; `modules` 611,840 B; `tureen-runtime` 753,664 B; `tureen` 813,056 B | **VERIFIED** | [sizes-msvc.txt](results/windows/sizes-msvc.txt) |
 | Executable size, mingw (unstripped / stripped) | `hello` 1,816,430 / 661,504 B; `tureen-runtime` 3,813,896 / 1,613,312 B; `tureen` 3,498,675 / 1,497,088 B | **VERIFIED** | [sizes-mingw.txt](results/windows/sizes-mingw.txt) |
 | The apps running on Windows with WebView2 | Pass on a hosted runner | **VERIFIED** (hosted runner) | [Windows (native)](#windows-native-hosted-runner) |
@@ -88,6 +88,7 @@ DLLs.
 | `desktop` self-test with the real Windows services, driven by [`ci/win_session.py`](ci/win_session.py) | 16 of 20 checks pass and 4 are skipped (below) | **VERIFIED** (hosted runner) | [selftest-desktop.json](results/windows-native/selftest-desktop.json) |
 | IPC benchmark, 30 runs | See the [Windows and macOS IPC report](../benchmarks/results/2026-12-11-ipc-phase2-windows-macos.md) | **VERIFIED** (hosted runner) | [bench-runs.json](results/windows-native/bench-runs.json) |
 | Executable size, `cl.exe` release (`/guard:cf`, static WebView2 loader, CMake default C++ runtime `/MD`, so the Visual C++ runtime DLLs are not included) | `hello` 438,784 B; `stream` 438,272 B; `bench` 459,776 B; `modules` 435,712 B; `tureen-runtime` 510,976 B; `tureen` 681,472 B | **VERIFIED** (hosted runner) | [sizes-msvc.txt](results/windows-native/sizes-msvc.txt) |
+| `tureen dev`, agent command, signed store and `tureen build` | See [Windows dev loop](#windows-dev-loop) | **VERIFIED** (hosted runner) | [workflow run](https://github.com/Obed0101/tureen/actions/runs/48709393907) |
 
 WebView2 differs from WebKitGTK in two ways that the Windows PAL handles:
 
@@ -156,6 +157,7 @@ These runs use a hosted runner, not a Windows desktop or a user device.
 | Phase 6 module tests with the fake PAL | `test_modules`: 20 of 20 cases pass, including the dialog, clipboard, shell, notification, menu, tray, drag and drop and `http.fetch` cases | **VERIFIED** (hosted runner) | [modules.txt](results/macos/modules.txt) |
 | Phase 6 services with a user | Keys typed into a WKWebView window, choosing a file in the panel (the panel runs out of process and the test ends its sheet), drops from Finder, notifications from an `.app` bundle and their clicks, a user click on the status item, `http.fetch` to remote hosts: not run | **UNVERIFIED** | — |
 | `updater` and single-instance forwarding | Not available on macOS | **not implemented** | [Phase 6](#phase-6) |
+| `tureen create`, `tureen dev --detach` with WKWebView, `tureen snapshot`, `tureen session stop` | 6 of 6 smoke checks pass (`ci/desktop_smoke.py`) | **VERIFIED** (hosted runner) | [workflow run](https://github.com/Obed0101/tureen/actions/runs/48709393907) |
 
 | Binary | Unstripped | Stripped |
 |---|---|---|
@@ -195,6 +197,48 @@ Behavior of the macOS services, where it differs from Linux:
   follows redirects within the scope, as on Linux). App Transport Security
   may refuse plain `http:` to remote hosts from a bundle without an
   exception (**UNVERIFIED**); loopback `http:` works.
+
+## Windows dev loop
+
+`tureen dev`, the agent commands, the store and `tureen build` run on
+Windows with the same protocol and CLI behavior as on Linux. The session
+listens on a named pipe that only the current user can open, not on TCP
+([IPC](../specs/core/IPC.md#local-dev-transport)). The `windows` job of the
+[runtime workflow](../.github/workflows/runtime.yml) builds the CLI with
+`-DTUREEN_WIN_STORE=ON` (OpenSSL 3 and zlib from vcpkg) and runs
+`ci/desktop_smoke.py` on a GitHub-hosted `windows-2022` runner
+([run](https://github.com/Obed0101/tureen/actions/runs/48709393907)):
+
+| Check | Result | Status |
+|---|---|---|
+| `tureen create` (vanilla) | Pass | **VERIFIED** (hosted runner) |
+| `tureen dev --detach` starts a session with the WebView2 dev runtime | Pass; `session list` shows it | **VERIFIED** (hosted runner) |
+| Agent command: `tureen snapshot` | Returns the page tree with the `Increment` button | **VERIFIED** (hosted runner) |
+| `tureen session stop` | The session is gone from `session list` | **VERIFIED** (hosted runner) |
+| `tureen-release` origin signed with minisign 0.12, `tureen cache import` | Signature verified; 193,454 B fetched into a 515,198 B store entry | **VERIFIED** (hosted runner) |
+| `tureen runtime list`, `tureen cache verify` | Pass | **VERIFIED** (hosted runner) |
+| `tureen build --offline` | `.zip` of 221,079 B with `<slug>/<slug>.exe`, `<slug>/<slug>.tpak` and `THIRD_PARTY_NOTICES.txt`; the packaged executable prints its version | **VERIFIED** (hosted runner) |
+| A corrupt store blob | `tureen cache verify` exits 6 with `E_STORE_CORRUPT` | **VERIFIED** (hosted runner) |
+| Build with clang-cl and mingw-w64 (`ci/windows-cross.sh`) | 0 warnings | **VERIFIED** |
+
+Not covered or not available on Windows:
+
+- The pipe's DACL, the server process check and the rejection of another
+  user's process are not tested by a second account (**UNVERIFIED**).
+- `tureen dev` with Vite (`node` with `node_modules/vite/bin/vite.js`):
+  **UNVERIFIED**. `tureen screenshot` returns `E_UNSUPPORTED` because the
+  Windows PAL has no screenshot (**not implemented**).
+- State operations, `dev.edit` source mapping, the console location map,
+  `tureen test`, remote build workers, the local `devices.install` MCP tool and the `nsis` and
+  `msi` formats on a Windows host: **not implemented**.
+- Runtime downloads over HTTPS (`runtime fetch`, online `tureen build`)
+  were not exercised on Windows; the smoke test imports a local origin
+  (**UNVERIFIED**). The CLI uses the Windows certificate store through
+  OpenSSL 3.2 or later.
+- Paths are handled as ANSI strings: projects under paths with characters
+  outside the active code page are **not implemented**.
+- The store needs OpenSSL 3 and zlib for the target; the release build
+  without them keeps returning `E_UNSUPPORTED` for the store commands.
 
 ## Phase 2 acceptance
 
@@ -257,10 +301,13 @@ passes its 13 self-test checks when run from the archive; `cache import`
 works without a network; corrupted store blobs are found by `tureen cache
 verify` and repaired by the next online build.
 
-On Windows the CLI and `tureen-runtime.exe` build and run under Wine, and
-`tureen build` returns `E_UNSUPPORTED` (exit 4). `tureen build` on Linux also
-writes Windows `.zip` and macOS `.app` layouts; they have not been run on
-those systems (**UNVERIFIED**).
+On Windows, `tureen build`, `cache import` and `cache verify` pass on a
+hosted runner when the CLI is built with `-DTUREEN_WIN_STORE=ON`
+([Windows dev loop](#windows-dev-loop)); without it they return
+`E_UNSUPPORTED` (exit 4). The Windows `.zip` built on Windows has been
+extracted and its executable run with `--version`; the packaged app was
+not started with its WebView there (**UNVERIFIED**). macOS `.app` layouts
+have not run on macOS (**UNVERIFIED**).
 
 ## Phase 6
 

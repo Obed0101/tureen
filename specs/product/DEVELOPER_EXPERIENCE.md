@@ -229,7 +229,9 @@ The `tureen` CLI is a C++17 executable
 - **Daemon**: each `tureen dev` process is the daemon of one session. Its
   Unix socket and a description file live in `$XDG_RUNTIME_DIR/tureen`
   (or `$TMPDIR/tureen-<uid>`), which must be owned by the user with mode
-  0700. The dev runtime connects to the socket and authenticates with a
+  0700. On Windows it listens on a named pipe that only the user can open
+  and the description file lives in `%LOCALAPPDATA%\tureen\sessions`
+  ([IPC](../core/IPC.md#local-dev-transport)). The dev runtime connects to the socket and authenticates with a
   random per-session token. `--detach` runs the session in the background.
   A shared daemon that starts on demand and stops when idle is
   **not implemented**.
@@ -237,10 +239,11 @@ The `tureen` CLI is a C++17 executable
   (it exists per command, see Phase 5 below) and `--agent`;
   `tureen schema`; generating commands from the operation registry;
   `npm create tureen` and the npm distribution.
-- **Platforms**: Linux **VERIFIED**. macOS **UNVERIFIED** (not built).
-  Windows: the CLI builds and `create`, `info` and `permissions`
-  run under Wine; the dev loop returns `E_UNSUPPORTED` (**not
-  implemented**).
+- **Platforms**: Linux **VERIFIED**. macOS and Windows: `create`,
+  `dev --detach`, `snapshot` and `session stop` pass on GitHub-hosted
+  runners (**VERIFIED** there,
+  [results](../../runtime/RESULTS.md#windows-dev-loop)); Windows lacks
+  `screenshot`, state operations and `tureen test` (**not implemented**).
 
 ### Implementation status (CLI output)
 

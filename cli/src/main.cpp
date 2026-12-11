@@ -16,9 +16,11 @@
 #include "ui.h"
 #if defined(TUREEN_DIST)
 #include "build.h"
-#include "test_runner.h"
 #include "store.h"
+#if !defined(_WIN32)
+#include "test_runner.h"
 #include "worker.h"
+#endif
 #endif
 
 #ifdef TUREEN_PAIRING
@@ -148,7 +150,7 @@ int dispatch(const std::string &cmd, std::vector<std::string> rest) {
 #endif
   if (cmd == "dev") return dev_main(rest);
   if (cmd == "test" || cmd == "record" || cmd == "replay" || cmd == "evidence") {
-#if defined(TUREEN_DIST)
+#if defined(TUREEN_DIST) && !defined(_WIN32)
     return testing::main(cmd, rest);
 #else
     return report({"E_UNSUPPORTED", "this build has no WebView test runner", "", kEnvironment},
@@ -176,7 +178,13 @@ int dispatch(const std::string &cmd, std::vector<std::string> rest) {
   if (cmd == "agent" || cmd == "schema") return agent_main(rest, cmd == "schema");
   if (cmd == "worker" || cmd == "build" || cmd == "runtime" || cmd == "cache" || cmd == "store" || cmd == "clean") {
 #if defined(TUREEN_DIST)
+#if defined(_WIN32)
+    if (cmd == "worker")
+      return report({"E_UNSUPPORTED", "`tureen worker` is not implemented on Windows", "", kEnvironment},
+                    std::find(rest.begin(), rest.end(), "--json") != rest.end());
+#else
     if (cmd == "worker") return worker_main(rest);
+#endif
     if (cmd == "build") return build_main(rest);
     if (cmd == "runtime") return store::runtime_main(rest);
     if (cmd == "clean") return store::clean_main(rest);
@@ -185,7 +193,7 @@ int dispatch(const std::string &cmd, std::vector<std::string> rest) {
     bool json_out = false;
     for (const auto &x : rest) json_out = json_out || x == "--json";
     return report({"E_UNSUPPORTED", "`tureen " + cmd + "` is not available in this build of tureen",
-                   "the store and `tureen build` need OpenSSL and zlib; they are built on Linux for now",
+                   "the store and `tureen build` need OpenSSL 3 and zlib at build time",
                    kEnvironment},
                   json_out);
 #endif

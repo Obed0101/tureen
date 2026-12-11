@@ -2,14 +2,24 @@
 #include "ui.h"
 
 #include <fcntl.h>
+#include <sys/stat.h>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <io.h>
+#include <process.h>
+#else
 #include <sys/file.h>
 #include <sys/ioctl.h>
-#include <sys/stat.h>
 #include <unistd.h>
+#endif
 #include <zstd.h>
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -63,11 +73,32 @@ bool valid_hex32(std::string_view s) {
   return true;
 }
 
-bool mkdirs(const std::string &p, mode_t mode = 0755) {
+// Windows has no mode bits: files keep the ACL inherited from the store
+// directory (under the user's profile), and read-only attributes would
+// only get in the way of `tureen cache clean`.
+int set_mode(const std::string &p, int mode) {
+#if defined(_WIN32)
+  (void)p;
+  (void)mode;
+  return 0;
+#else
+  return ::chmod(p.c_str(), static_cast<mode_t>(mode));
+#endif
+}
+
+std::string pid_text() {
+#if defined(_WIN32)
+  return std::to_string(_getpid());
+#else
+  return std::to_string(::getpid());
+#endif
+}
+
+bool mkdirs(const std::string &p, int mode = 0755) {
   std::error_code ec;
   fs::create_directories(p, ec);
   if (ec) return false;
-  ::chmod(p.c_str(), mode);
+  set_mode(p, mode);
   return is_dir(p);
 }
 
@@ -331,9 +362,19 @@ std::string write_artifact(const ArtifactId &id, const std::vector<FileRef> &fil
 
 // ---------------------------------------------------------------- lock
 
+namespace {
+void close_fd(int fd) {
+#if defined(_WIN32)
+  ::_close(fd);
+#else
+  ::close(fd);
+#endif
+}
+}  // namespace
+
 Lock &Lock::operator=(Lock &&o) noexcept {
   if (this != &o) {
-    if (fd_ >= 0) ::close(fd_);
+    if (fd_ >= 0) close_fd(fd_);
     fd_ = o.fd_;
     o.fd_ = -1;
   }
@@ -341,21 +382,36 @@ Lock &Lock::operator=(Lock &&o) noexcept {
 }
 
 Lock::~Lock() {
-  if (fd_ >= 0) ::close(fd_);
+  if (fd_ >= 0) close_fd(fd_);
 }
 
 std::optional<Lock> Lock::take(const std::string &path, bool exclusive, Error &err) {
+#if defined(_WIN32)
+  int fd = ::_open(path.c_str(), _O_RDWR | _O_CREAT | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);
+#else
   int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+#endif
   if (fd < 0) {
     err = {"E_IO", "cannot open " + path + ": " + std::strerror(errno), "", kEnvironment};
     return std::nullopt;
   }
+#if defined(_WIN32)
+  // A byte-range lock on the whole file; closing the handle releases it.
+  OVERLAPPED ov{};
+  if (!LockFileEx(reinterpret_cast<HANDLE>(_get_osfhandle(fd)), exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0, 0, MAXDWORD,
+                  MAXDWORD, &ov)) {
+    close_fd(fd);
+    err = {"E_IO", "cannot lock the store", "", kEnvironment};
+    return std::nullopt;
+  }
+#else
   while (::flock(fd, exclusive ? LOCK_EX : LOCK_SH) != 0)
     if (errno != EINTR) {
-      ::close(fd);
+      close_fd(fd);
       err = {"E_IO", "cannot lock the store", "", kEnvironment};
       return std::nullopt;
     }
+#endif
   Lock l;
   l.fd_ = fd;
   return l;
@@ -368,7 +424,9 @@ std::optional<Store> Store::open(Error &err) {
   if (const char *h = std::getenv("TUREEN_HOME"); h && *h) {
     home = h;
   } else {
-#if defined(__APPLE__)
+#if defined(_WIN32)
+    if (const char *l = std::getenv("LOCALAPPDATA"); l && *l) home = std::string(l) + "\\tureen\\cache";
+#elif defined(__APPLE__)
     const char *u = std::getenv("HOME");
     if (u && *u) home = std::string(u) + "/Library/Caches/tureen";
 #else
@@ -409,14 +467,13 @@ bool Store::put_blob(const FileRef &f, const std::string &data, Error &err) cons
   }
   std::string final = blob_path(f.blake3);
   if (is_file(final)) {
-    if (f.exec) ::chmod(final.c_str(), 0555);
+    if (f.exec) set_mode(final, 0555);
     return true;
   }
   mkdirs(home_ + "/store/b3/" + f.blake3.substr(0, 2));
-  std::string tmp = home_ + "/tmp/" + f.blake3 + "." + std::to_string(::getpid());
-  if (!write_file(tmp, data) || ::chmod(tmp.c_str(), f.exec ? 0555 : 0444) != 0 ||
-      ::rename(tmp.c_str(), final.c_str()) != 0) {
-    ::unlink(tmp.c_str());
+  std::string tmp = home_ + "/tmp/" + f.blake3 + "." + pid_text();
+  if (!write_file(tmp, data) || set_mode(tmp, f.exec ? 0555 : 0444) != 0 || !replace_file(tmp, final)) {
+    std::remove(tmp.c_str());
     err = {"E_IO", "cannot write " + final, "check free space and permissions", kEnvironment};
     return false;
   }
@@ -445,7 +502,7 @@ bool Store::materialize(const FileRef &f, const std::string &dest, Error &err) c
            "run `tureen cache verify`, then fetch the runtime again", kVerification};
     return false;
   }
-  if ((!cloned && !write_file(dest, *data, true)) || ::chmod(dest.c_str(), f.exec ? 0755 : 0644) != 0) {
+  if ((!cloned && !write_file(dest, *data, true)) || set_mode(dest, f.exec ? 0755 : 0644) != 0) {
     err = {"E_IO", "cannot write " + dest, "", kFailure};
     return false;
   }
@@ -472,9 +529,9 @@ std::optional<Artifact> Store::load(const ArtifactId &id) const {
 bool Store::save(const Artifact &a, const std::string &signature, Error &err) const {
   std::string p = index_path(a.id);
   mkdirs(p.substr(0, p.rfind('/')));
-  std::string tmp = home_ + "/tmp/index." + std::to_string(::getpid());
-  if (!write_file(tmp + ".sig", signature) || !write_file(tmp, a.raw) ||
-      ::rename((tmp + ".sig").c_str(), (p + ".minisig").c_str()) != 0 || ::rename(tmp.c_str(), p.c_str()) != 0) {
+  std::string tmp = home_ + "/tmp/index." + pid_text();
+  if (!write_file(tmp + ".sig", signature) || !write_file(tmp, a.raw) || !replace_file(tmp + ".sig", p + ".minisig") ||
+      !replace_file(tmp, p)) {
     err = {"E_IO", "cannot write " + p, "", kEnvironment};
     return false;
   }
@@ -491,7 +548,7 @@ std::vector<Artifact> Store::list() const {
     std::string e;
     if (!raw) continue;
     auto a = parse_artifact(*raw, e);
-    if (a && index_path(a->id) == it->path().string()) out.push_back(std::move(*a));
+    if (a && fs::path(index_path(a->id)) == it->path()) out.push_back(std::move(*a));
   }
   std::sort(out.begin(), out.end(), [](const Artifact &a, const Artifact &b) {
     if (a.id.name != b.id.name) return a.id.name < b.id.name;
@@ -517,7 +574,7 @@ std::vector<std::string> Store::projects() const {
   if (!pr.ok()) return out;
   if (const Value *p = pr.value.get("projects"); p && p->is_array())
     for (const Value &x : p->items())
-      if (x.is_string() && !x.text().empty() && x.text()[0] == '/') out.push_back(x.text());
+      if (x.is_string() && !x.text().empty() && fs::path(x.text()).is_absolute()) out.push_back(x.text());
   return out;
 }
 
@@ -529,8 +586,8 @@ bool write_projects(const std::string &home, std::vector<std::string> ps) {
   for (auto &p : ps) arr.push(Value::string(p));
   Value v = Value::object();
   v.set("projects", std::move(arr));
-  std::string tmp = home + "/tmp/projects." + std::to_string(::getpid());
-  return write_file(tmp, json::write(v) + "\n") && ::rename(tmp.c_str(), (home + "/projects.json").c_str()) == 0;
+  std::string tmp = home + "/tmp/projects." + pid_text();
+  return write_file(tmp, json::write(v) + "\n") && replace_file(tmp, home + "/projects.json");
 }
 }  // namespace
 
@@ -658,8 +715,8 @@ json::Value Store::gc(const GcOptions &o) const {
     removed.push(id_json(a->id));
     if (!o.dry_run) {
       std::string p = index_path(a->id);
-      ::unlink(p.c_str());
-      ::unlink((p + ".minisig").c_str());
+      std::remove(p.c_str());
+      std::remove((p + ".minisig").c_str());
     }
   }
   uint64_t freed = 0;
@@ -677,15 +734,15 @@ json::Value Store::gc(const GcOptions &o) const {
     }
   }
   if (!o.dry_run) {
-    for (const std::string &d : doomed) ::unlink(d.c_str());
+    for (const std::string &d : doomed) std::remove(d.c_str());
     // Empty index directories (deepest first) and partial downloads.
     std::vector<std::string> dirs;
     for (auto it = fs::recursive_directory_iterator(home_ + "/index", ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
       if (it->is_directory(ec)) dirs.push_back(it->path().string());
     std::sort(dirs.begin(), dirs.end(), [](const std::string &a, const std::string &b) { return a.size() > b.size(); });
-    for (const std::string &d : dirs) ::rmdir(d.c_str());
-    for (auto &e : fs::directory_iterator(home_ + "/tmp", ec)) ::unlink(e.path().c_str());
+    for (const std::string &d : dirs) fs::remove(d, ec);  // only empty ones
+    for (auto &e : fs::directory_iterator(home_ + "/tmp", ec)) std::remove(e.path().string().c_str());
   }
   uint64_t after = o.dry_run ? before - std::min(before, freed) : size();
   Value out = Value::object();
@@ -722,7 +779,7 @@ json::Value Store::verify(bool &all_ok) const {
       corrupt.push_back(it->path().string());
     }
   }
-  for (const std::string &c : corrupt) ::unlink(c.c_str());
+  for (const std::string &c : corrupt) std::remove(c.c_str());
   auto keys = trusted_keys();
   Value manifests = Value::array();
   for (const Artifact &a : list()) {
@@ -1069,7 +1126,12 @@ std::optional<std::string> dev_runtime_from_store(const std::string *project) {
         }
   }
   if (!pick) return std::nullopt;
+#if defined(_WIN32)
+  const FileRef *f = pick->file("tureen-dev-runtime.exe");
+  if (!f) f = pick->file("tureen-dev-runtime");
+#else
   const FileRef *f = pick->file("tureen-dev-runtime");
+#endif
   if (!f || !f->exec) return std::nullopt;
   auto bytes = read_file(s->blob_path(f->blake3), f->size);
   if (!bytes || bytes->size() != f->size || blake3_hex(*bytes) != f->blake3) return std::nullopt;
