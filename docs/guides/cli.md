@@ -214,6 +214,27 @@ Examples:
   tureen permissions explain window.setTitle --window main --args '{"title":"x"}'
 ```
 
+## publish
+
+```text
+Usage: tureen publish <artifact> --key <minisign secret key> [options] [--json]
+
+Makes a signed update from a `tureen build` artifact (tar.gz, zip or zipped .app) or from
+an extracted package directory, for apps that use modules.updater. Upload the output
+directory to the location of modules.updater.endpoint.
+
+  --key <file>        minisign secret key (minisign asks for its password, if any)
+  --out <dir>         output directory (default: updates/ next to the artifact)
+  --notes <text>      release notes shown by updater.check
+  --target <t>        target when the artifact name does not say it
+  --minisign <path>   minisign executable (default: minisign on PATH)
+  --no-sign           write the manifest only; sign <manifest> with minisign yourself
+
+Examples:
+  tureen publish release/my-app-1.1.0-linux-x64.tar.gz --key updates.key
+  tureen publish release/my-app-1.1.0-windows-x64.zip --key updates.key --out site --json
+```
+
 ## reload
 
 ```text

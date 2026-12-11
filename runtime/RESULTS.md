@@ -227,9 +227,24 @@ The updater uses the same slots, trial start and rollback as on Linux
 |---|---|---|---|
 | Slots and launcher (`test_update_slots` with a stand-in runtime) | First start, trial commit, argument forwarding, rollback after a failed or unstartable trial, refusal of a second install before restart, broken pointers, exclusive lock; the `.app` layout on macOS | **VERIFIED** on Windows Server 2022 and macOS 15 hosted runners and on Linux | `update_slots` in `ctest` ([workflow](../.github/workflows/runtime.yml)) |
 | Updater module with OpenSSL | `updater_signed_manifest` in `test_modules`: signature and hash checks, downgrade refusal, staging and `{target}` in the endpoint | **VERIFIED** on the hosted runners (OpenSSL from vcpkg on Windows, Homebrew on macOS) | `Updater module tests` steps in the workflow |
+| Packaged app end to end (`ci/update_e2e.py`) | `tureen build` 1.0.0, 2.0.0 and a broken 3.0.0 on a `full` runtime; `tureen publish` to a loopback server; 1.0.0 installs 2.0.0, the trial loads and is kept, a changed manifest fails with `E_SIGNATURE`, the broken 3.0.0 rolls back to 2.0.0; `publish` refuses an untrusted key | **VERIFIED** on Linux (Xvfb) and on the Windows Server 2022 and macOS 15 hosted runners | `update-e2e.txt` (Linux `dist` stage), `Updates end to end` steps in the workflow |
 | Packaged runtime on real hardware | A user's machine, antivirus, SmartScreen, Gatekeeper | **UNVERIFIED** | — |
 | macOS code signature | Files written to `Contents/MacOS` break `codesign --verify` of a signed bundle; a notarized app that updates itself this way is **UNVERIFIED** with Gatekeeper | **UNVERIFIED** | — |
 | Updater in released runtimes | The release pipeline ships a Windows runtime without OpenSSL and no macOS runtime, so a released Windows or macOS runtime has no updater | **not implemented** | [releasing](../docs/guides/releasing.md) |
+
+The end-to-end test found three faults that the slot and module tests did
+not, all fixed in the same change:
+
+- Windows: WebView2 creates `<exe>.WebView2` next to the executable, and
+  the updater refused it as a non-flat package (`E_IO`). The slot now
+  skips it, and every slot uses the base folder through
+  `WEBVIEW2_USER_DATA_FOLDER`.
+- macOS: WKWebView reports the `tureen://` main document to the
+  navigation-response callback without an HTTP status, so every trial
+  rolled back. The scheme handler now records the status.
+- minisign 2.0 (installed by Homebrew) writes `.minisig2` signatures in a
+  format Tureen does not verify; `tureen publish` stops with
+  `E_SIGN_FAILED`, and the job pins minisign 0.12.
 
 ## Windows dev loop
 

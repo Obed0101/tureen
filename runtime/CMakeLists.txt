@@ -355,7 +355,7 @@ if(TUREEN_CLI)
               -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/../cli/src/package.sh -P "${EMBED}"
       DEPENDS ../cli/src/package.sh "${EMBED}" VERBATIM)
     add_library(tureen_dist STATIC ../cli/src/store.cpp ../cli/src/store_cmd.cpp ../cli/src/build.cpp
-      ../cli/src/minisign.cpp ../cli/src/http.cpp "${package_cpp}")
+      ../cli/src/publish.cpp ../cli/src/minisign.cpp ../cli/src/http.cpp "${package_cpp}")
     if(WIN32)
       target_compile_definitions(tureen_dist PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
       target_link_libraries(tureen_dist PUBLIC ws2_32 crypt32)

@@ -16,6 +16,7 @@
 #include "ui.h"
 #if defined(TUREEN_DIST)
 #include "build.h"
+#include "publish.h"
 #include "store.h"
 #if !defined(_WIN32)
 #include "test_runner.h"
@@ -176,7 +177,7 @@ int dispatch(const std::string &cmd, std::vector<std::string> rest) {
   }
   if (cmd == "mcp") return mcp_main(rest);
   if (cmd == "agent" || cmd == "schema") return agent_main(rest, cmd == "schema");
-  if (cmd == "worker" || cmd == "build" || cmd == "runtime" || cmd == "cache" || cmd == "store" || cmd == "clean") {
+  if (cmd == "worker" || cmd == "build" || cmd == "publish" || cmd == "runtime" || cmd == "cache" || cmd == "store" || cmd == "clean") {
 #if defined(TUREEN_DIST)
 #if defined(_WIN32)
     if (cmd == "worker")
@@ -186,6 +187,7 @@ int dispatch(const std::string &cmd, std::vector<std::string> rest) {
     if (cmd == "worker") return worker_main(rest);
 #endif
     if (cmd == "build") return build_main(rest);
+    if (cmd == "publish") return publish_main(rest);
     if (cmd == "runtime") return store::runtime_main(rest);
     if (cmd == "clean") return store::clean_main(rest);
     return store::cache_main(rest);

@@ -187,6 +187,12 @@ once releases begin.
   module tests on the hosted Windows and macOS runners
   ([results](runtime/RESULTS.md#updater-on-windows-and-macos)). On
   Windows every slot keeps the WebView2 data folder of the base package.
+- `tureen publish`: turns a `tureen build` artifact into a signed update
+  (manifest with BLAKE3 hashes, minisign signature checked against the
+  app's keys, a directory for any static host), with `--json`; the
+  [Ship updates](docs/guides/updates.md) guide; and an end-to-end update
+  test (`runtime/ci/update_e2e.py`) on Linux, Windows and macOS.
+  minisign 2.0 signatures (`.minisig2`) stop with `E_SIGN_FAILED`.
 
 ### Changed
 

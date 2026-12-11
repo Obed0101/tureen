@@ -18,6 +18,6 @@ session running to see a style update. From a second terminal in the
 project, run `tureen snapshot` to inspect the window. Stop the foreground
 session with Ctrl+C.
 
-Next: [configure a window](configuration.md), [grant an operation](security.md)
-or [build an archive](packaging.md). If the window does not open,
-start with [troubleshooting](troubleshooting.md).
+Next: [configure a window](configuration.md), [grant an operation](security.md),
+[build an archive](packaging.md) or [ship updates](updates.md). If the
+window does not open, start with [troubleshooting](troubleshooting.md).

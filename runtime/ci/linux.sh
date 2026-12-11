@@ -371,6 +371,11 @@ if has dist || has supply; then
   xrun python3 "$HERE/dist_check.py" --build "$WORK/dist" --src "$SRC" --work "$WORK/distcheck" --res "$RES" \
     --key "$K" --full-runtime "$WORK/dist-full/tureen-runtime" 2>&1 | sed "s|$WORK/|<work>/|g" | tee "$RES/dist.txt"
   [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+  # Updates end to end: tureen publish, install, trial, commit and rollback.
+  xrun python3 "$HERE/update_e2e.py" --tureen "$WORK/dist/tureen" --release "$WORK/dist/tureen-release" \
+    --runtime "$WORK/dist-full/tureen-runtime" --profile full --key "$K" --notices "$SRC/NOTICES.txt" \
+    --work "$WORK/update-e2e" 2>&1 | sed "s|$WORK/|<work>/|g" | tee "$RES/update-e2e.txt"
+  [ "${PIPESTATUS[0]}" = 0 ] || exit 1
 fi
 if has dist; then
   strip -o "$WORK/storage-runtime" "$WORK/dist/tureen-runtime"
