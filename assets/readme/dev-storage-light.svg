@@ -1,18 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="204" viewBox="0 0 760 204" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="174" viewBox="0 0 760 174" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
 <title id="t">Disk used by ten projects, tools included</title>
-<desc id="d">Tureen 6.48 MB; Tauri default 13.05 GB; Tauri optimized 2.17 GB. Lower is better. Allocated bytes, footprint run. Rust and Cargo homes count for Tauri. Source: benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md</desc>
-<rect width="760" height="204" rx="8" fill="#F6F3EE"/>
+<desc id="d">Tureen 7.00 MB; Tauri optimized 2.16 GB. Lower is better. Allocated bytes, footprint run. Tauri default did not fit on the disk. Source: benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md</desc>
+<defs><pattern id="hatch-light" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F6F3EE" fill-opacity="0"/><line x1="0" y1="0" x2="0" y2="6" stroke="#F6F3EE" stroke-width="2.5"/></pattern></defs>
+<rect width="760" height="174" rx="8" fill="#F6F3EE"/>
 <text x="24" y="40" font-size="17" font-weight="600" fill="#1B1F23">Disk used by ten projects, tools included</text>
-<text x="24" y="60" font-size="12.5" fill="#4D545C">Lower is better. Allocated bytes, footprint run. Rust and Cargo homes count for Tauri.</text>
-<text x="164" y="85.5" font-size="13.5" text-anchor="end" fill="#1B1F23" font-weight="600">Tureen</text>
-<path d="M174.0 70.0H175.0Q176.0 70.0 176.0 71.0V91.0Q176.0 92.0 175.0 92.0H174.0Z" fill="#0E8A70"/>
-<text x="184.0" y="85.5" font-size="13" fill="#1B1F23">6.48 MB</text>
-<text x="164" y="115.5" font-size="13.5" text-anchor="end" fill="#1B1F23">Tauri default</text>
-<path d="M174.0 100.0H542.0Q546.0 100.0 546.0 104.0V118.0Q546.0 122.0 542.0 122.0H174.0Z" fill="#C8622A"/>
-<text x="554.0" y="115.5" font-size="13" fill="#1B1F23">13.05 GB</text>
-<text x="164" y="145.5" font-size="13.5" text-anchor="end" fill="#1B1F23">Tauri optimized</text>
-<path d="M174.0 130.0H231.7Q235.7 130.0 235.7 134.0V148.0Q235.7 152.0 231.7 152.0H174.0Z" fill="#5B6FB0"/>
-<text x="243.7" y="145.5" font-size="13" fill="#1B1F23">2.17 GB</text>
-<line x1="174" y1="66" x2="174" y2="156" stroke="#C9C4BB" stroke-width="1"/>
-<text x="24" y="184" font-size="11.5" fill="#4D545C">Tureen 0.6.0 vs Tauri 2.13.0 on one Debian 13 x86-64 VM (WebKitGTK 2.54.3), 2026-12-10. Linux only.</text>
+<text x="24" y="60" font-size="12.5" fill="#4D545C">Lower is better. Allocated bytes, footprint run. Tauri default did not fit on the disk.</text>
+<text x="244" y="85.5" font-size="13.5" text-anchor="end" fill="#1B1F23" font-weight="600">Tureen</text>
+<path d="M254.0 70.0H255.0Q256.0 70.0 256.0 71.0V91.0Q256.0 92.0 255.0 92.0H254.0Z" fill="#0E8A70"/>
+<text x="264.0" y="85.5" font-size="13" fill="#1B1F23">7.00 MB</text>
+<text x="244" y="115.5" font-size="13.5" text-anchor="end" fill="#1B1F23">Tauri optimized</text>
+<path d="M254.0 100.0H542.0Q546.0 100.0 546.0 104.0V118.0Q546.0 122.0 542.0 122.0H254.0Z" fill="#5B6FB0"/>
+<text x="554.0" y="115.5" font-size="13" fill="#1B1F23">2.16 GB</text>
+<line x1="254" y1="66" x2="254" y2="126" stroke="#C9C4BB" stroke-width="1"/>
+<text x="24" y="154" font-size="11.5" fill="#4D545C">Tureen 0.6.0 vs Tauri 2.13.0, Debian 13 x86-64 VMs without a GPU (WebKitGTK 2.54.3, Xvfb), 2026-12-11. Linux only.</text>
 </svg>

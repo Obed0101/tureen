@@ -1,30 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="344" viewBox="0 0 760 344" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
-<title id="t">Launch to first contentful paint</title>
-<desc id="d">Warm launch: Tureen 231 ms (p95 280); Warm launch: Tauri default 217 ms (p95 400); Warm launch: Tauri optimized 214 ms (p95 230); First launch, caches not dropped: Tureen 248 ms (p95 305); First launch, caches not dropped: Tauri default 218 ms (p95 479); First launch, caches not dropped: Tauri optimized 220 ms (p95 251). Lower is better. Median of 30 launches, p95 in brackets. Tureen was slower. Source: benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md</desc>
-<rect width="760" height="344" rx="8" fill="#121518"/>
-<text x="24" y="40" font-size="17" font-weight="600" fill="#ECE8E1">Launch to first contentful paint</text>
-<text x="24" y="60" font-size="12.5" fill="#A9AFB6">Lower is better. Median of 30 launches, p95 in brackets. Tureen was slower.</text>
-<text x="24" y="82" font-size="12.5" font-weight="600" fill="#A9AFB6">Warm launch</text>
-<text x="164" y="105.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
-<path d="M174.0 90.0H516.8Q520.8 90.0 520.8 94.0V108.0Q520.8 112.0 516.8 112.0H174.0Z" fill="#33B396"/>
-<text x="528.8" y="105.5" font-size="13" fill="#ECE8E1">231 ms (p95 280)</text>
-<text x="164" y="135.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default</text>
-<path d="M174.0 120.0H495.2Q499.2 120.0 499.2 124.0V138.0Q499.2 142.0 495.2 142.0H174.0Z" fill="#DD7435"/>
-<text x="507.2" y="135.5" font-size="13" fill="#ECE8E1">217 ms (p95 400)</text>
-<text x="164" y="165.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized</text>
-<path d="M174.0 150.0H491.6Q495.6 150.0 495.6 154.0V168.0Q495.6 172.0 491.6 172.0H174.0Z" fill="#7F93D6"/>
-<text x="503.6" y="165.5" font-size="13" fill="#ECE8E1">214 ms (p95 230)</text>
-<line x1="174" y1="86" x2="174" y2="176" stroke="#3A4046" stroke-width="1"/>
-<text x="24" y="202" font-size="12.5" font-weight="600" fill="#A9AFB6">First launch, caches not dropped</text>
-<text x="164" y="225.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
-<path d="M174.0 210.0H542.0Q546.0 210.0 546.0 214.0V228.0Q546.0 232.0 542.0 232.0H174.0Z" fill="#33B396"/>
-<text x="554.0" y="225.5" font-size="13" fill="#ECE8E1">248 ms (p95 305)</text>
-<text x="164" y="255.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default</text>
-<path d="M174.0 240.0H496.7Q500.7 240.0 500.7 244.0V258.0Q500.7 262.0 496.7 262.0H174.0Z" fill="#DD7435"/>
-<text x="508.7" y="255.5" font-size="13" fill="#ECE8E1">218 ms (p95 479)</text>
-<text x="164" y="285.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized</text>
-<path d="M174.0 270.0H501.0Q505.0 270.0 505.0 274.0V288.0Q505.0 292.0 501.0 292.0H174.0Z" fill="#7F93D6"/>
-<text x="513.0" y="285.5" font-size="13" fill="#ECE8E1">220 ms (p95 251)</text>
-<line x1="174" y1="206" x2="174" y2="296" stroke="#3A4046" stroke-width="1"/>
-<text x="24" y="324" font-size="11.5" fill="#A9AFB6">Tureen 0.6.0 vs Tauri 2.13.0 on one Debian 13 x86-64 VM (WebKitGTK 2.54.3), 2026-12-10. Linux only.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="584" viewBox="0 0 760 584" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<title id="t">Launch to first contentful paint, no GPU, Xvfb</title>
+<desc id="d">Machine A, warm launch: Tureen 103 ms (p95 122); Machine A, warm launch: Tauri default 213 ms (p95 236); Machine A, warm launch: Tauri default, no-GPU env 127 ms (p95 137); Machine B, warm launch: Tureen 93 ms (p95 104); Machine B, warm launch: Tauri optimized 186 ms (p95 199); Machine B, warm launch: Tauri optimized, no-GPU env 107 ms (p95 120); Machine A, first launch, caches not dropped: Tureen 137 ms (p95 172); Machine A, first launch, caches not dropped: Tauri default 219 ms (p95 238); Machine A, first launch, caches not dropped: Tauri default, no-GPU env 157 ms (p95 171); Machine B, first launch, caches not dropped: Tureen 122 ms (p95 145); Machine B, first launch, caches not dropped: Tauri optimized 187 ms (p95 207); Machine B, first launch, caches not dropped: Tauri optimized, no-GPU env 132 ms (p95 144). Lower is better. Median of 30 launches, p95 in brackets. Hatched: not protocol. Source: benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md</desc>
+<defs><pattern id="hatch-dark" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#121518" fill-opacity="0"/><line x1="0" y1="0" x2="0" y2="6" stroke="#121518" stroke-width="2.5"/></pattern></defs>
+<rect width="760" height="584" rx="8" fill="#121518"/>
+<text x="24" y="40" font-size="17" font-weight="600" fill="#ECE8E1">Launch to first contentful paint, no GPU, Xvfb</text>
+<text x="24" y="60" font-size="12.5" fill="#A9AFB6">Lower is better. Median of 30 launches, p95 in brackets. Hatched: not protocol.</text>
+<text x="24" y="82" font-size="12.5" font-weight="600" fill="#A9AFB6">Machine A, warm launch</text>
+<text x="244" y="105.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
+<path d="M254.0 90.0H387.9Q391.9 90.0 391.9 94.0V108.0Q391.9 112.0 387.9 112.0H254.0Z" fill="#33B396"/>
+<text x="399.9" y="105.5" font-size="13" fill="#ECE8E1">103 ms (p95 122)</text>
+<text x="244" y="135.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default</text>
+<path d="M254.0 120.0H534.3Q538.3 120.0 538.3 124.0V138.0Q538.3 142.0 534.3 142.0H254.0Z" fill="#DD7435"/>
+<text x="546.3" y="135.5" font-size="13" fill="#ECE8E1">213 ms (p95 236)</text>
+<text x="244" y="165.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default, no-GPU env</text>
+<path d="M254.0 150.0H419.1Q423.1 150.0 423.1 154.0V168.0Q423.1 172.0 419.1 172.0H254.0Z" fill="#DD7435"/>
+<path d="M254.0 150.0H419.1Q423.1 150.0 423.1 154.0V168.0Q423.1 172.0 419.1 172.0H254.0Z" fill="url(#hatch-dark)"/>
+<text x="431.1" y="165.5" font-size="13" fill="#ECE8E1">127 ms (p95 137)</text>
+<line x1="254" y1="86" x2="254" y2="176" stroke="#3A4046" stroke-width="1"/>
+<text x="24" y="202" font-size="12.5" font-weight="600" fill="#A9AFB6">Machine B, warm launch</text>
+<text x="244" y="225.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
+<path d="M254.0 210.0H374.6Q378.6 210.0 378.6 214.0V228.0Q378.6 232.0 374.6 232.0H254.0Z" fill="#33B396"/>
+<text x="386.6" y="225.5" font-size="13" fill="#ECE8E1">93 ms (p95 104)</text>
+<text x="244" y="255.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized</text>
+<path d="M254.0 240.0H498.2Q502.2 240.0 502.2 244.0V258.0Q502.2 262.0 498.2 262.0H254.0Z" fill="#7F93D6"/>
+<text x="510.2" y="255.5" font-size="13" fill="#ECE8E1">186 ms (p95 199)</text>
+<text x="244" y="285.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized, no-GPU env</text>
+<path d="M254.0 270.0H393.0Q397.0 270.0 397.0 274.0V288.0Q397.0 292.0 393.0 292.0H254.0Z" fill="#7F93D6"/>
+<path d="M254.0 270.0H393.0Q397.0 270.0 397.0 274.0V288.0Q397.0 292.0 393.0 292.0H254.0Z" fill="url(#hatch-dark)"/>
+<text x="405.0" y="285.5" font-size="13" fill="#ECE8E1">107 ms (p95 120)</text>
+<line x1="254" y1="206" x2="254" y2="296" stroke="#3A4046" stroke-width="1"/>
+<text x="24" y="322" font-size="12.5" font-weight="600" fill="#A9AFB6">Machine A, first launch, caches not dropped</text>
+<text x="244" y="345.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
+<path d="M254.0 330.0H433.2Q437.2 330.0 437.2 334.0V348.0Q437.2 352.0 433.2 352.0H254.0Z" fill="#33B396"/>
+<text x="445.2" y="345.5" font-size="13" fill="#ECE8E1">137 ms (p95 172)</text>
+<text x="244" y="375.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default</text>
+<path d="M254.0 360.0H542.0Q546.0 360.0 546.0 364.0V378.0Q546.0 382.0 542.0 382.0H254.0Z" fill="#DD7435"/>
+<text x="554.0" y="375.5" font-size="13" fill="#ECE8E1">219 ms (p95 238)</text>
+<text x="244" y="405.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default, no-GPU env</text>
+<path d="M254.0 390.0H460.1Q464.1 390.0 464.1 394.0V408.0Q464.1 412.0 460.1 412.0H254.0Z" fill="#DD7435"/>
+<path d="M254.0 390.0H460.1Q464.1 390.0 464.1 394.0V408.0Q464.1 412.0 460.1 412.0H254.0Z" fill="url(#hatch-dark)"/>
+<text x="472.1" y="405.5" font-size="13" fill="#ECE8E1">157 ms (p95 171)</text>
+<line x1="254" y1="326" x2="254" y2="416" stroke="#3A4046" stroke-width="1"/>
+<text x="24" y="442" font-size="12.5" font-weight="600" fill="#A9AFB6">Machine B, first launch, caches not dropped</text>
+<text x="244" y="465.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
+<path d="M254.0 450.0H412.8Q416.8 450.0 416.8 454.0V468.0Q416.8 472.0 412.8 472.0H254.0Z" fill="#33B396"/>
+<text x="424.8" y="465.5" font-size="13" fill="#ECE8E1">122 ms (p95 145)</text>
+<text x="244" y="495.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized</text>
+<path d="M254.0 480.0H499.3Q503.3 480.0 503.3 484.0V498.0Q503.3 502.0 499.3 502.0H254.0Z" fill="#7F93D6"/>
+<text x="511.3" y="495.5" font-size="13" fill="#ECE8E1">187 ms (p95 207)</text>
+<text x="244" y="525.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized, no-GPU env</text>
+<path d="M254.0 510.0H426.8Q430.8 510.0 430.8 514.0V528.0Q430.8 532.0 426.8 532.0H254.0Z" fill="#7F93D6"/>
+<path d="M254.0 510.0H426.8Q430.8 510.0 430.8 514.0V528.0Q430.8 532.0 426.8 532.0H254.0Z" fill="url(#hatch-dark)"/>
+<text x="438.8" y="525.5" font-size="13" fill="#ECE8E1">132 ms (p95 144)</text>
+<line x1="254" y1="446" x2="254" y2="536" stroke="#3A4046" stroke-width="1"/>
+<text x="24" y="564" font-size="11.5" fill="#A9AFB6">Tureen 0.6.0 vs Tauri 2.13.0, Debian 13 x86-64 VMs without a GPU (WebKitGTK 2.54.3, Xvfb), 2026-12-11. Linux only.</text>
 </svg>

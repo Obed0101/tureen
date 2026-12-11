@@ -150,6 +150,16 @@ once releases begin.
   harness in `benchmarks/real-apps/`, a partial Tureen port of Pomotroid,
   and Tauri-only measurements of Floral Notepaper and CC Switch
   ([report](benchmarks/results/2026-12-11-real-apps-linux.md)).
+- Protocol rerun of the Linux `hello` comparison against Tauri v2 after
+  the no-GPU WebKit change, on machines without a GPU under Xvfb, with
+  raw observations. Idle PSS 0.587× Tauri default and 0.589× Tauri
+  optimized; shorter first paint than both. A deviation series launches
+  Tauri with the same no-GPU WebKit variables: 0.959× and 0.968× PSS.
+  Ten Tauri default projects did not fit on the disk
+  ([report](benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md)).
+- README: a "Coming from Tauri?" section (agent skill, `tureen migrate`
+  modes, limits of the automatic port) and a short Pomotroid real-app
+  summary.
 
 ### Changed
 
@@ -166,6 +176,11 @@ once releases begin.
   the [runtime results](runtime/RESULTS.md) and a FAQ. Benchmark charts in
   `assets/readme/` are drawn from the recorded summaries by
   `scripts/charts/readme_charts.py` (standard library only).
+- README benchmark figures and charts now come from the 2026-12-11 Linux
+  rerun and show the Tauri series with the no-GPU variables as hatched
+  bars. The platform table lists the Windows `tureen dev`, `tureen build`
+  and desktop services, and the macOS desktop services, verified on hosted
+  runners.
 - New logo. The mark, favicon, app icons for Windows, macOS and Linux and
   the social preview are built from one master image by
   `scripts/brand/build_icons.py`; the README and the documentation site

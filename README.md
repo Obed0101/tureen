@@ -17,6 +17,7 @@ runtime instead of a per-app native build.</p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#coming-from-tauri">Coming from Tauri</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#measured-so-far">Benchmarks</a> ·
   <a href="#how-tureen-compares">Comparison</a> ·
@@ -51,6 +52,43 @@ pairing, remote build workers) goes through one versioned protocol. The
 same operation registry generates the TypeScript SDK, the CLI's `--json`
 output, the MCP tools and the reference docs, so a person and a coding
 agent drive the app the same way.
+
+## Coming from Tauri?
+
+Tureen keeps the parts of a Tauri app that already fit: the frontend, the
+window settings and the capabilities. The CLI and an agent skill do the
+mechanical part of a port, and tell you what is left.
+
+1. **Give your coding agent the skill.** Copy
+   [`skills/tureen-port-from-tauri`](skills/tureen-port-from-tauri/SKILL.md)
+   (`SKILL.md` and `references/` with
+   [`mapping.md`](skills/tureen-port-from-tauri/references/mapping.md),
+   [`rust-to-cpp.md`](skills/tureen-port-from-tauri/references/rust-to-cpp.md)
+   and [`pitfalls.md`](skills/tureen-port-from-tauri/references/pitfalls.md))
+   into the skills directory your agent reads.
+2. **Run the migration commands**, or let the agent run them:
+
+   ```sh
+   tureen migrate --from tauri ./my-app                  # preview; changes nothing
+   tureen migrate --from tauri ./my-app --report --json  # inventory and status
+   tureen migrate --from tauri ./my-app --stubs          # preview tureen-port/
+   tureen migrate --from tauri ./my-app --write          # tureen.json, @tureen/api imports
+   ```
+
+   `--report` lists every command, `invoke` call, event, plugin,
+   capability and native Rust construct as `mapped`, `partial`, `manual`
+   or `not-implemented`, with suggested Tureen permissions. `--stubs`
+   generates operation definitions, C++ handler skeletons and TypeScript
+   wrappers under `tureen-port/` (add `--write` to write them).
+3. **Ask the agent:** "Port this Tauri app to Tureen."
+
+The automatic part covers configuration, imports and skeletons. Plugins
+without a Tureen equivalent and native Rust code are ported by hand: in
+the one [real-app port](benchmarks/results/2026-12-11-real-apps-linux.md),
+Pomotroid, 25 Rust commands became 490 lines of TypeScript, and global
+shortcuts, the WebSocket server, the updater and most window controls
+had no Tureen equivalent. That port is partial. Details are in the
+[migration guide](docs/guides/migrating.md).
 
 ## Quick start
 
@@ -178,69 +216,96 @@ with evidence in [`runtime/results/`](runtime/results/).
 - **14 standard modules** (`fs`, `dialog`, `clipboard`, `shell`,
   `notification`, `menu`, `tray`, `http`, `store`, `updater` and more),
   with a generated [TypeScript API](docs/reference/README.md). Desktop
-  services are implemented on Linux only.
+  services are implemented on Linux, Windows and macOS; on Windows and
+  macOS they have run only on hosted CI runners
+  ([results](runtime/RESULTS.md#phase-6)).
 - **Migration report.** `tureen migrate` reads a Tauri or Electron project
   and lists what it converts and what it cannot
   ([guide](docs/guides/migrating.md)).
 
 ## Measured so far
 
-One comparison exists: a matched `hello` app against Tauri v2 on **one
-Linux VM**, under the [registered protocol](specs/BENCHMARK_METHODOLOGY.md).
-Read the [full report](benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md)
-before quoting any number: it lists what was not measured (cold start,
-loaded memory, CPU and energy, Windows, macOS, phones). Tauri "optimized"
-uses a shared Cargo target, `opt-level = "z"`, LTO, stripping,
-`panic = "abort"` and one codegen unit.
+One workload is compared: a matched `hello` app against Tauri v2 on
+**Linux, without a GPU, under Xvfb**, following the
+[registered protocol](benchmarks/hello/protocol.md). Read the
+[full report](benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md)
+before quoting any number: it lists the deviations and what was not
+measured (GPU machines, cold start, loaded memory, CPU and energy,
+Windows, macOS, phones). Tauri "optimized" uses a shared Cargo target,
+`opt-level = "z"`, LTO, stripping, `panic = "abort"` and one codegen
+unit. Each Tauri profile was compared on its own machine (A and B).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/installer-size-dark.svg">
-  <img alt="Installer size (.deb): Tureen 219,044 B, Tauri default 3,108,444 B, Tauri optimized 1,434,618 B" src="assets/readme/installer-size-light.svg" width="760">
+  <img alt="Installer size (.deb): Tureen 225,168 B, Tauri default 3,108,582 B, Tauri optimized 1,434,604 B" src="assets/readme/installer-size-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/idle-memory-dark.svg">
-  <img alt="Idle memory, process tree PSS median: Tureen 267,012 KiB, Tauri default 275,802.5 KiB, Tauri optimized 273,923 KiB" src="assets/readme/idle-memory-light.svg" width="760">
+  <img alt="Idle memory, process tree PSS median, no GPU, Xvfb. Machine A: Tureen 162,073 KiB, Tauri default 276,250 KiB, Tauri default with the no-GPU variables 168,938 KiB. Machine B: Tureen 161,324 KiB, Tauri optimized 273,890 KiB, Tauri optimized with the no-GPU variables 166,594 KiB" src="assets/readme/idle-memory-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/first-paint-dark.svg">
-  <img alt="Launch to first contentful paint, median: warm launch Tureen 231 ms, Tauri default 217 ms, Tauri optimized 214 ms; first launch Tureen 248 ms, Tauri default 218 ms, Tauri optimized 220 ms" src="assets/readme/first-paint-light.svg" width="760">
+  <img alt="Launch to first contentful paint, median, no GPU, Xvfb. Warm launch: machine A Tureen 103 ms, Tauri default 213 ms, with the variables 127 ms; machine B Tureen 93 ms, Tauri optimized 186 ms, with the variables 107 ms. First launch: machine A Tureen 137 ms, Tauri default 219 ms, with the variables 157 ms; machine B Tureen 122 ms, Tauri optimized 187 ms, with the variables 132 ms" src="assets/readme/first-paint-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/edit-to-package-dark.svg">
-  <img alt="Frontend edit to a new package, median: Tureen 86.5 ms, Tauri default 16.2 s, Tauri optimized 31.7 s" src="assets/readme/edit-to-package-light.svg" width="760">
+  <img alt="Frontend edit to a new package, median: machine A Tureen 84.0 ms, Tauri default 16.6 s; machine B Tureen 80.6 ms, Tauri optimized 27.4 s" src="assets/readme/edit-to-package-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dev-storage-dark.svg">
-  <img alt="Disk used by ten projects including tools: Tureen 6.48 MB, Tauri default 13.05 GB, Tauri optimized 2.17 GB" src="assets/readme/dev-storage-light.svg" width="760">
+  <img alt="Disk used by ten projects including tools: Tureen 7.00 MB, Tauri optimized 2.16 GB; Tauri default did not fit on the disk" src="assets/readme/dev-storage-light.svg" width="760">
 </picture>
 
 What this shows, and what it does not:
 
-- **Smaller package.** The Tureen deb was 219,044 B against 3,108,444 B
-  (Tauri default) and 1,434,618 B (Tauri optimized). Single builds.
-- **Memory is close to a tie.** Idle PSS was 3% below both Tauri
-  profiles, inside the 1.10× limit. Both apps run in the same WebKitGTK
-  engine.
-- **Startup is slower.** Tureen's median first paint took longer than
-  both Tauri profiles on first and warm launches. For warm launch against
-  Tauri default, the 95% interval of the difference includes zero.
-- **Edits and disk.** A frontend edit to a new package took 86.5 ms against
-  16 to 32 s, and ten projects with their tools used 6.48 MB against
-  13.05 GB and 2.17 GB. The Tauri numbers include the Rust toolchain and
-  Cargo caches; this app has no `node_modules`.
+- **Smaller package.** The Tureen deb was 225,168 B against 3,108,582 B
+  (Tauri default) and 1,434,604 B (Tauri optimized). Single builds.
+- **Less idle memory without a GPU, mostly from one WebKit setting.**
+  Tureen's median PSS was 0.59× both Tauri profiles. When no GPU render
+  node exists, Tureen turns off WebKit's hardware acceleration. Tauri
+  launched with `WEBKIT_DISABLE_DMABUF_RENDERER=1` and
+  `WEBKIT_DISABLE_COMPOSITING_MODE=1` (hatched bars, not part of the
+  protocol) came within about 4% of Tureen. On machines with a GPU,
+  Tureen keeps WebKit's defaults; that case was not measured in this run.
+- **Earlier first paint, here.** Tureen's median first paint was shorter
+  than every Tauri series, with intervals that exclude zero: 110 ms and
+  93 ms on warm launch against the protocol builds, 23 ms and 14 ms
+  against the builds with the variables. In the
+  [previous run](benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md),
+  with WebKit defaults in both, Tureen was **slower**.
+- **Edits and disk.** A frontend edit to a new package took 81 to 84 ms
+  against 16.6 s and 27.4 s, and ten projects with their tools used
+  7.00 MB against 2.16 GB for Tauri optimized. Ten Tauri default projects
+  did not fit on the 16 GB disk (13.05 GB in the previous run). The Tauri
+  numbers include the Rust toolchain and Cargo caches; this app has no
+  `node_modules`.
 - **Two of the six [1.0 criteria](specs/product/PRODUCT.md#success-criteria-for-10)
   are met, on Linux only.** None is met on every platform.
 
-The charts are drawn from the [timing](benchmarks/results/2026-12-10-hello-linux.json)
-and [footprint](benchmarks/results/2026-12-10-hello-footprint-linux.json)
-summaries by [`scripts/charts/readme_charts.py`](scripts/charts/readme_charts.py).
+### A real app: Pomotroid (partial port)
+
+One open-source Tauri app, [Pomotroid](https://github.com/Splode/pomotroid),
+was ported to Tureen and measured on Linux
+([report](benchmarks/results/2026-12-11-real-apps-linux.md)). Building it
+with Tauri left a 4.67 GB debug `target/` and a 1.99 GB release
+`target/`; the Tureen project, with its outputs, used 12.97 MB and
+compiled nothing. A release package took 170 s with Tauri and 5.6 s with
+Tureen, including the same SvelteKit build. This is **one app** and a
+**partial port**: global shortcuts, the WebSocket server, the updater and
+most window controls were dropped, and the Rust backend was rewritten in
+TypeScript.
+
+The charts are drawn from the
+[summaries](benchmarks/results/2026-12-11-hello-linux/) of the
+2026-12-11 run by [`scripts/charts/readme_charts.py`](scripts/charts/readme_charts.py).
 The [Phase 2 IPC report](benchmarks/results/2026-12-10-ipc-phase2.md)
 measures Tureen's own bridge; it has no comparator. Results from more
-machines are [welcome](.github/help-wanted/benchmark-machines.md).
+machines, especially with a GPU, are
+[welcome](.github/help-wanted/benchmark-machines.md).
 
 ## How Tureen compares
 
@@ -274,8 +339,10 @@ Where the others are stronger today:
   block `eval` through CSP in our tests, and Tureen adds a script-level
   block that is weaker than engine enforcement
   ([IPC](specs/core/IPC.md)).
-- **Startup.** Tauri reached first paint sooner in the only benchmark
-  above.
+- **Startup with a GPU.** With WebKit's default settings in both hosts,
+  Tauri reached first paint sooner in the
+  [2026-12-10 run](benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md).
+  Tureen's lead in the latest run holds only on machines without a GPU.
 - **Native power.** Tauri, Wails and Flutter make custom native code a
   first-class path. In Tureen it is an optional plugin through a C ABI.
 
@@ -288,8 +355,8 @@ virtual machine, not a desktop or a user device.
 | Platform | Status | Verified | Missing |
 |---|---|---|---|
 | Linux x64 (WebKitGTK) | **VERIFIED** on Debian 13 builders under Xvfb | Runtime, unit, sanitizer and fuzz tests, reference apps, `tureen dev` with live reload, inspector, CLI and MCP agent loop, 14 standard modules, `tureen build`, signed store, deb, rpm, AppImage and tar.gz; release stages also pass on Ubuntu 22.04 | Real desktop sessions (not Xvfb) and more distributions |
-| Windows x64 (WebView2) | **VERIFIED on a hosted runner** | Build with MSVC, 19 of 19 unit tests, `hello` and `stream` self-tests (14 and 11 checks); cross-builds with clang-cl and mingw-w64 | A real Windows desktop. **Not implemented:** `tureen dev`, `tureen build` and the desktop services of the standard modules |
-| macOS (WKWebView) | **VERIFIED on a hosted runner** (Apple silicon) | Build, 28 of 28 unit tests, `hello` and `stream` self-tests | A real Mac, a release build and install method. **Not implemented:** the desktop services of the standard modules |
+| Windows x64 (WebView2) | **VERIFIED on a hosted runner** | Build with MSVC, 20 of 20 unit tests, `hello` and `stream` self-tests (14 and 11 checks); desktop services of the standard modules in a `desktop` self-test (16 of 20 checks pass, 4 skipped); `tureen create`, `tureen dev --detach`, `tureen snapshot`, signed store import and `tureen build --offline` to a zip; cross-builds with clang-cl and mingw-w64 | A real Windows desktop; `tureen dev` with Vite and online runtime downloads (**UNVERIFIED**). **Not implemented:** `process`, the updater, single instance, screenshots, `tureen test`, and nsis or msi on a Windows host |
+| macOS (WKWebView) | **VERIFIED on a hosted runner** (Apple silicon) | Build, 29 of 29 unit tests, `hello` and `stream` self-tests; desktop services of the standard modules against the real AppKit objects (11 of 11 cases); `tureen create`, `tureen dev --detach`, `tureen snapshot` | A real Mac, user interaction with the services, `tureen build` on a Mac, a release build and install method. **Not implemented:** the updater and single instance |
 | Android | **Partly VERIFIED** | Debug APKs build and pass manifest and signature checks; pairing tested against a JVM receiver on Linux | Install, QR and USB pairing and live reload on a phone |
 | iOS | **UNVERIFIED** | Worker contract tests against Apple tool stand-ins on Linux | A Mac with a signing identity and an iPhone |
 
@@ -330,7 +397,9 @@ If your app needs one pinned engine, Electron is the better choice.
 **Is the benchmark fair to Tauri?**
 It follows a [registered protocol](benchmarks/hello/protocol.md),
 measures a default and an optimized Tauri setup, and reports where
-Tureen loses. It is one app on one Linux machine. Reruns on other
+Tureen loses. The latest run also launches Tauri with the same no-GPU
+WebKit setting that Tureen applies, so you can see how much of the gap
+comes from that setting. It is one app on Linux machines without a GPU. Reruns on other
 hardware are the best way to challenge it.
 
 **Can I migrate an existing app?**
