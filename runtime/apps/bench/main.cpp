@@ -12,6 +12,19 @@
 
 #include "app.h"
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <psapi.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#endif
+
 using namespace tureen;
 
 // Monotonic native clock in microseconds. Pages map it to their own
@@ -22,12 +35,27 @@ static int64_t mono_us() {
       .count();
 }
 
+// Resident set of the app process (not the WebView processes): VmRSS on
+// Linux, the working set on Windows, the resident size on macOS.
 static int64_t rss_kib() {
+#if defined(_WIN32)
+  PROCESS_MEMORY_COUNTERS pmc{};
+  if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc))
+    return static_cast<int64_t>(pmc.WorkingSetSize / 1024);
+  return -1;
+#elif defined(__APPLE__)
+  mach_task_basic_info_data_t info{};
+  mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+  if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
+    return static_cast<int64_t>(info.resident_size / 1024);
+  return -1;
+#else
   std::ifstream f("/proc/self/status");
   std::string line;
   while (std::getline(f, line))
     if (line.rfind("VmRSS:", 0) == 0) return std::stoll(line.substr(6));
   return -1;  // not available on this platform
+#endif
 }
 
 int main() {

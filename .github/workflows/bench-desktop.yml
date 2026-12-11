@@ -1,0 +1,140 @@
+name: desktop bench
+
+# Opt-in IPC benchmark (runtime/apps/bench) on the GitHub-hosted Windows and
+# macOS runners, with the iteration count of the Linux report. Runs by hand
+# or when the bench app, its summary script or this file change. Hosted
+# runners are shared VMs: the numbers are a regression baseline, not a
+# measurement of user hardware.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Process runs per platform
+        default: "30"
+  pull_request:
+    paths:
+      - ".github/workflows/bench-desktop.yml"
+      - "runtime/apps/bench/**"
+      - "runtime/ci/bench_summary.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BENCH_RUNS: ${{ github.event.inputs.runs || '30' }}
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: WebView2 SDK
+        shell: bash
+        run: |
+          mkdir -p results
+          python - <<'PY' | tee results/webview2-sdk.txt
+          import json, urllib.request, zipfile, io, re, os
+          base = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2"
+          vs = json.load(urllib.request.urlopen(f"{base}/index.json"))["versions"]
+          ver = [v for v in vs if re.fullmatch(r"[0-9.]+", v)][-1]
+          z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(f"{base}/{ver}/microsoft.web.webview2.{ver}.nupkg").read()))
+          os.makedirs("wv2", exist_ok=True)
+          for name, dest in [("build/native/include/WebView2.h", "WebView2.h"),
+                             ("build/native/x64/WebView2LoaderStatic.lib", "WebView2LoaderStatic.lib")]:
+              open(f"wv2/{dest}", "wb").write(z.read(name))
+          print("webview2 sdk", ver)
+          PY
+      - name: Build (MSVC release, static WebView2 loader)
+        run: |
+          cmake -S runtime -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTUREEN_PAL=win `
+            -DTUREEN_WEBVIEW2_DIR="$env:GITHUB_WORKSPACE/wv2" -DTUREEN_WV2_STATIC=ON
+          cmake --build build
+      - name: Machine and sizes
+        shell: bash
+        run: |
+          set +o pipefail
+          {
+            echo "image: $ImageOS $ImageVersion"
+            echo "runner: $RUNNER_OS $RUNNER_ARCH"
+            powershell -NoProfile -Command '(Get-CimInstance Win32_OperatingSystem).Caption + " " + (Get-CimInstance Win32_OperatingSystem).Version; (Get-CimInstance Win32_Processor | Select-Object -First 1).Name; "logical processors: " + (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors; "memory MiB: " + [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB)'
+            cl 2>&1 | head -1 || true
+            cmake --version | head -1
+            cat results/webview2-sdk.txt
+          } | tr -d '\r' | tee results/probe-bench.txt
+          for f in build/tureen-hello.exe build/tureen-stream.exe build/tureen-bench.exe build/tureen-modules.exe \
+                   build/tureen-runtime.exe build/tureen.exe; do
+            if [ -f "$f" ]; then printf '%s %s\n' "$(basename "$f" .exe)" "$(stat -c %s "$f")"; fi
+          done | tee results/sizes-msvc.txt
+      - name: IPC benchmark
+        shell: bash
+        run: |
+          for i in $(seq 1 "$BENCH_RUNS"); do
+            TUREEN_SELFTEST=1 timeout 900 ./build/tureen-bench.exe > "run-$i.log" 2>&1 || true
+            tr -d '\r' < "run-$i.log" | grep '^SELFTEST ' | sed 's/^SELFTEST //' > "results/selftest-bench-$i.json" || true
+            grep -q '"ok":true' "results/selftest-bench-$i.json" || { tail -40 "run-$i.log"; exit 1; }
+            echo "run $i done"
+          done
+          PYTHONUTF8=1 python runtime/ci/bench_summary.py results | tee results/bench-summary.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: bench-windows
+          path: results/
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build (release)
+        run: |
+          cmake -S runtime -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j 4
+      - name: Machine and sizes
+        run: |
+          set +o pipefail
+          mkdir -p results
+          {
+            echo "image: $ImageOS $ImageVersion"
+            echo "runner: $RUNNER_OS $RUNNER_ARCH"
+            sw_vers | tr '\n' ' '; echo
+            sysctl -n machdep.cpu.brand_string
+            echo "logical processors: $(sysctl -n hw.logicalcpu)"
+            echo "memory MiB: $(( $(sysctl -n hw.memsize) / 1048576 ))"
+            clang --version | head -1
+            xcrun --show-sdk-version | sed 's/^/sdk: /'
+          } | tee results/probe-bench.txt
+          for app in hello stream bench modules runtime; do
+            f="build/tureen-$app"
+            [ -f "$f" ] || continue
+            strip -o "$f.stripped" "$f"
+            echo "tureen-$app $(stat -f %z "$f") $(stat -f %z "$f.stripped")"
+          done | tee results/sizes.txt
+          if [ -f build/tureen ]; then
+            strip -o build/tureen.stripped build/tureen
+            echo "tureen $(stat -f %z build/tureen) $(stat -f %z build/tureen.stripped)" | tee -a results/sizes.txt
+          fi
+      - name: IPC benchmark
+        run: |
+          for i in $(seq 1 "$BENCH_RUNS"); do
+            TUREEN_SELFTEST=1 ./build/tureen-bench > "run-$i.log" 2>&1 || true
+            grep '^SELFTEST ' "run-$i.log" | sed 's/^SELFTEST //' > "results/selftest-bench-$i.json" || true
+            grep -q '"ok":true' "results/selftest-bench-$i.json" || { tail -40 "run-$i.log"; exit 1; }
+            echo "run $i done"
+          done
+          python3 runtime/ci/bench_summary.py results | tee results/bench-summary.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: bench-macos
+          path: results/
