@@ -44,6 +44,7 @@ Details: [linux/probe.txt](results/linux/probe.txt),
 | No listening sockets: `ss` sampled over the app process tree (app, WebKit web and network processes) during the `stream` self-test | 0 TCP or UDP listeners; the only Unix listeners are the Xvfb display | **VERIFIED** | [sockets.txt](results/linux/sockets.txt) |
 | Binary size, x86_64 release (unstripped / stripped) | See the table below | **VERIFIED** | [sizes.txt](results/linux/sizes.txt) |
 | IPC benchmark | See the [Phase 2 IPC report](../benchmarks/results/2026-12-10-ipc-phase2.md) | **VERIFIED** on this builder | [bench-runs.json](results/linux/bench-runs.json) |
+| Idle memory without a GPU render node: no accelerated compositing, no X11 DMA-BUF renderer, and heap trimmed after load | `hello` process-tree PSS 267,209.5 → 164,270 KiB, n = 10; all self-tests, including ASan, pass with the change | **VERIFIED** on one GPU-less builder; not a protocol run | [development note](../benchmarks/results/2026-12-11-linux-idle-memory-dev.md) |
 
 | Binary | Unstripped | Stripped |
 |---|---|---|
