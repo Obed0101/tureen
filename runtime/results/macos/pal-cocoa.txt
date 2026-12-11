@@ -1,0 +1,17 @@
+ok   clipboard
+ok   shell_open_refuses_programs
+ok   notifications_unbundled
+ok   window_menu_and_key_equivalents
+ok   popup_menu
+ok   message_dialogs
+  open panel folder: <tmp>
+  folder dialog: <tmp>/folder
+  saved: <tmp>/saved.txt
+ok   file_dialogs
+ok   dialogs_fail_when_the_window_closes
+ok   file_drops
+ok   tray
+  /big: the response is larger than maxBytes
+  /slow: timed out
+ok   http
+11 cases, 0 failed checks

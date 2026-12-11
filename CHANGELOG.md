@@ -107,6 +107,11 @@ once releases begin.
   `npx tureen`, `.deb` and `.rpm` packages, AUR, Nix, Homebrew, Scoop and
   winget recipes rendered by `packaging/render.py`, and a Linux CI stage
   that tests them against a throwaway-key candidate.
+- Phase 6 services in the macOS PAL: dialogs, clipboard, `shell.open`,
+  notifications (inside an `.app` bundle), menus with key equivalents,
+  status item tray, file drops and `http.fetch` with AppKit, Foundation
+  and `NSURLSession`, with a native `test_pal_cocoa` test
+  ([results](runtime/RESULTS.md#macos)).
 
 ### Changed
 

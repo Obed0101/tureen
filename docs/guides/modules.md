@@ -17,8 +17,10 @@ as self-tests in CI:
 - [`desktop`](../../runtime/apps/desktop/): every module, including
   `tray`, `process`, `http`, `deeplink`, `updater` and `log`.
 
-Platform support: all modules work on Linux. On Windows and macOS the
-platform services return `E_UNSUPPORTED`; see the
+Platform support: all modules work on Linux. On macOS all modules work
+except `updater` and single-instance forwarding; notifications need an
+`.app` bundle. On Windows the platform services return `E_UNSUPPORTED`;
+see the
 [module catalog](../../specs/core/API_DESIGN.md#module-catalog).
 
 ## fs
