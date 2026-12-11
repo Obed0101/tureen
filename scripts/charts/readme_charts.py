@@ -84,10 +84,27 @@ def duration(ms):
     return f"{ms / 1000:.1f} s" if ms >= 1000 else f"{ms:.1f} ms"
 
 
+def storage_at(projects):
+    """Allocated bytes after `projects` projects, read from the raw footprint series.
+
+    The ten-project summary misses Tauri default (the disk filled after five
+    projects), so the chart uses the largest count measured for every profile.
+    """
+    out = {}
+    for profile in ("tureen", "default", "optimized"):
+        values = [json.loads(line)["total"]["allocated"]
+                  for line in (FOOTPRINT.parent / f"{profile}.jsonl").read_text(encoding="utf-8").splitlines()
+                  if line.strip() and json.loads(line).get("metric") == "storage"
+                  and json.loads(line).get("projects") == projects]
+        out[profile] = {"n": len(values), "median": values[0]} if values else {"n": 0}
+    return out
+
+
 def charts():
     timing = {key: load(path) for key, path in TIMING.items()}
     adjusted = {key: load(path) for key, path in ADJUSTED.items()}
     footprint = load(FOOTPRINT)
+    footprint["storage-5-allocated-bytes"] = storage_at(5)
 
     def row(summary, metric, profile, fmt, hatch=False):
         c = cell(summary, metric, profile)
@@ -136,10 +153,9 @@ def charts():
          "groups": per_machine("incremental-ms", lambda c: duration(c["median"]), with_env=False,
                                title=lambda k: machine[k])},
         {"name": "dev-storage",
-         "title": "Disk used by ten projects, tools included",
-         "note": "Lower is better. Allocated bytes, footprint run. Tauri default did not fit on the disk.",
-         "groups": footprint_rows("storage-10-allocated-bytes", lambda c: size(c["median"]),
-                                  ("tureen", "optimized"))},
+         "title": "Disk used by five projects, tools included",
+         "note": "Lower is better. Allocated bytes, footprint run. Five is the most projects Tauri default fit on a 16 GB disk.",
+         "groups": footprint_rows("storage-5-allocated-bytes", lambda c: size(c["median"]))},
     ]
 
 
