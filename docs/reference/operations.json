@@ -113,7 +113,8 @@
       "permission": "clipboard:read",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -133,7 +134,8 @@
       "permission": "clipboard:write",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -160,7 +162,8 @@
       "permission": "clipboard:read",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -180,7 +183,8 @@
       "permission": "clipboard:write",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -211,7 +215,8 @@
       "permission": "clipboard:read",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -233,7 +238,8 @@
       "permission": "clipboard:write",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -277,7 +283,8 @@
       "permission": "dialog:open",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -346,7 +353,8 @@
       "permission": "dialog:save",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -408,7 +416,8 @@
       "permission": "dialog:message",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -448,7 +457,8 @@
       "permission": "dialog:message",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -566,7 +576,8 @@
       "permission": "dragdrop:receive",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -586,7 +597,8 @@
       "permission": "dragdrop:receive",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1232,7 +1244,8 @@
       },
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1369,7 +1382,8 @@
       "permission": "menu:set",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1435,7 +1449,8 @@
       "permission": "menu:set",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1501,7 +1516,8 @@
       "permission": "notification:show",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1526,7 +1542,8 @@
       "permission": "notification:show",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -2017,7 +2034,8 @@
       },
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -2231,7 +2249,8 @@
       "permission": "tray:set",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -2298,7 +2317,8 @@
       "permission": "tray:set",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
