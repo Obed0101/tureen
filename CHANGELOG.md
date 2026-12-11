@@ -187,6 +187,9 @@ once releases begin.
 
 ### Fixed
 
+- `tureen migrate --from tauri` no longer fails with `E_MIGRATE` on a
+  window with an empty title, a size outside 100-16384 or an invalid label;
+  it skips the value and records a finding.
 - The `bench` app measures memory on Windows (working set) and macOS
   (resident size), and its event fan-out keeps 1000 events/s when the
   platform timer is coarser than 1 ms.

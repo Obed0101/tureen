@@ -55,6 +55,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert src.read_text().count('"@tureen/api"') == 2
     assert before.split("const sample")[1] == src.read_text().split("const sample")[1]
     run("tauri", project, "--write", ok=False)
+    odd = pathlib.Path(shutil.copytree(fixtures / "tauri", root / "odd"))
+    conf = odd / "src-tauri/tauri.conf.json"
+    data = json.loads(conf.read_text())
+    data["app"]["windows"] = [{"label": "main window", "title": "", "width": 50, "height": 650.5}]
+    conf.write_text(json.dumps(data))
+    odd_result = run("tauri", odd)
+    assert odd_result["manifest"]["windows"][0] == {"label": "main"}, odd_result["manifest"]["windows"]
+    for item in ["window.title", "window.width", "window.height", "window.label: main window"]:
+        assert item in odd_result["markdown"], item
     electron = pathlib.Path(shutil.copytree(fixtures / "electron", root / "electron"))
     result = run("electron", electron, "--write")
     assert result["manifest"]["windows"] == [{"label":"main","title":"Notes","width":810,"height":640}]
