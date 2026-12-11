@@ -1,0 +1,8 @@
+image: macos15 20261130.0572.1
+runner: macOS ARM64
+ProductName:		macOS ProductVersion:		15.8.2 BuildVersion:		24H232 
+Apple M1 (Virtual)
+logical processors: 3
+memory MiB: 7168
+Apple clang version 17.0.0 (clang-1700.0.13.5)
+sdk: 15.5

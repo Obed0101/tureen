@@ -1,0 +1,9 @@
+image: win22 20261129.381.1
+runner: Windows X64
+Microsoft Windows Server 2022 Datacenter 10.0.20348
+AMD EPYC 9V74 80-Core Processor                
+logical processors: 4
+memory MiB: 16379
+Microsoft (R) C/C++ Optimizing Compiler Version 19.44.35230 for x64
+cmake version 3.31.6
+webview2 sdk 1.0.4370.26

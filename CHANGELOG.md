@@ -33,6 +33,10 @@ once releases begin.
   ([results](runtime/RESULTS.md)).
 - Phase 2 IPC benchmark on Linux
   ([report](benchmarks/results/2026-12-10-ipc-phase2.md)).
+- Phase 2 IPC benchmark on the GitHub-hosted Windows and macOS runners,
+  30 runs each, from the opt-in `bench-desktop` workflow, with raw data and
+  the binary sizes of the `cl.exe` and macOS release builds
+  ([report](benchmarks/results/2026-12-11-ipc-phase2-windows-macos.md)).
 - Windows cross-build with clang-cl against the MSVC headers and libraries
   (MSVC ABI, Control Flow Guard), next to mingw-w64.
 - Phase 3: operation definitions in `runtime/ops`
@@ -140,6 +144,9 @@ once releases begin.
 
 ### Fixed
 
+- The `bench` app measures memory on Windows (working set) and macOS
+  (resident size), and its event fan-out keeps 1000 events/s when the
+  platform timer is coarser than 1 ms.
 - Windows and macOS: `hello` and `stream` pass on GitHub-hosted runners.
   The WebView2 PAL no longer sends COOP and COEP, which removed the bridge,
   and adds the CSP as a `<meta>` element with a script that blocks `eval`
