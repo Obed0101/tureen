@@ -160,10 +160,22 @@ void tauri(Project &pr,V &app,V &manifest) {
   for (auto &w:field(a,"windows").items()) {
     if (!w.is_object()) throw std::runtime_error("app.windows: expected window objects");
     V win=V::object();
-    win.set("label",str(val(w,"label","main")));
+    S label=val(w,"label","main");
+    if (!ops::check_format("window-label",label)) {
+      pr.p.note(file,0,"window.label: "+label,"Invalid Tureen window label; using main.");
+      label="main";
+    }
+    win.set("label",str(label));
     for (auto &kv:w.fields()) {
-      if (oneof(kv.first,{"width","height","title"})) win.set(kv.first,kv.second);
-      else if (kv.first=="url") {
+      // Copy only values the manifest accepts; anything else becomes a finding.
+      if (kv.first=="title") {
+        if (kv.second.is_string() && !kv.second.text().empty() && kv.second.text().size()<=1024) win.set("title",kv.second);
+        else pr.p.note(file,0,"window.title","Empty or invalid title; not copied.");
+      } else if (oneof(kv.first,{"width","height"})) {
+        auto x=kv.second.is_number()?kv.second.as_int():std::nullopt;
+        if (x && *x>=100 && *x<=16384) win.set(kv.first,kv.second);
+        else pr.p.note(file,0,"window."+kv.first,"Size outside 100-16384 or not an integer; not copied.");
+      } else if (kv.first=="url") {
         S url=kv.second.text();
         if (valid_project_path(url) && url.find(':')==S::npos) url="/"+url;
         if (ops::check_format("app-url",url)) win.set("url",str(url));
