@@ -229,6 +229,7 @@ The security review of the policy engine by a maintainer is still open.
 | An agent completes the scripted local task via CLI | Phase 8 rerun: create the app, encounter the fixture fault, find it in the error log, fail the named counter test, repair and pass the same test | **VERIFIED** on Linux | [agent-task-cli.json](results/linux/agent-task-cli.json) |
 | Same task via MCP (`tureen mcp serve --stdio`) | The agent creates and repairs through MCP; only fixture setup injects the fault | **VERIFIED** on Linux | [agent-task-mcp.json](results/linux/agent-task-mcp.json) |
 | `tureen doctor` | Finds the project, grants, frontend, dev runtime and display | **VERIFIED** | [doctor.txt](results/linux/doctor.txt) |
+| CLI output for people and agents | Grouped help, `help --json`, "did you mean", `hint`/`docs`/`exit` in JSON errors, `NO_COLOR` and `TERM=dumb`, doctor table with WebView and store checks, `tureen dev` status view under a pseudo-terminal | **VERIFIED** on Linux (release and ASan); portable cases pass on the hosted Windows and macOS runners; the dev status view is **UNVERIFIED** on Windows | `cli_ui`, `cli_help_json`, `cli_did_you_mean`, `cli_unknown_option`, `cli_error_json`, `cli_doctor_table` in [CMakeLists.txt](CMakeLists.txt) |
 
 Other dev loop timings (p95, observed in the page): full reload 54.5 ms
 static and 44.9 ms with Vite (10 edits each); manifest change with windows
