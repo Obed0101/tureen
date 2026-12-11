@@ -1,15 +1,12 @@
 // macOS PAL: AppKit + WKWebView (macOS 11+ for WKScriptMessageHandlerWithReply).
 //  - message channel: WKScriptMessageHandlerWithReply ("tureen")
 //  - byte channel:    WKURLSchemeHandler on tureen://
-// UNVERIFIED: written without access to a Mac; not compiled or run yet.
-#import <Cocoa/Cocoa.h>
-#import <WebKit/WebKit.h>
-
+// The standard-module services are in pal_cocoa_modules.mm.
 #include <map>
 #include <set>
 #include <string>
 
-#include "tureen/pal.h"
+#include "pal_cocoa_internal.h"
 
 struct tureen_reply {
   tureen_window *w;
@@ -21,17 +18,6 @@ struct tureen_scheme_request {
   id<WKURLSchemeTask> task;
   std::string url, method, body;
   bool stopped = false;
-};
-
-@class TureenDelegate;
-
-struct tureen_window {
-  NSWindow *win = nil;
-  WKWebView *view = nil;
-  TureenDelegate *delegate = nil;
-  bool closing = false;
-  std::set<tureen_reply *> replies;
-  std::set<tureen_scheme_request *> requests;
 };
 
 namespace {
@@ -46,6 +32,8 @@ uint64_t g_next_timer = 1;
 
 bool known(tureen_window *w) { return w && g_windows.count(w) && !w->closing; }
 }  // namespace
+
+bool tureen_cocoa_known(tureen_window *w) { return known(w); }
 
 @interface TureenSchemeHandler : NSObject <WKURLSchemeHandler>
 @end
@@ -140,10 +128,14 @@ static tureen_window *window_for_view(WKWebView *view) {
                            decisionHandler:(void (^)(WKPermissionDecision))decisionHandler API_AVAILABLE(macos(12.0)) {
   decisionHandler(WKPermissionDecisionDeny);
 }
+- (void)windowDidBecomeKey:(NSNotification *)note {
+  if (known(self.w)) tureen_cocoa_window_key(self.w);
+}
 - (void)windowWillClose:(NSNotification *)note {
   tureen_window *w = self.w;
   if (!w || w->closing) return;
   w->closing = true;
+  tureen_cocoa_window_closing(w);  // fails pending dialogs and menus
   g_cb.on_close(g_cb.ctx, w);
   for (auto *r : w->replies) {
     r->handler(nil, @"window closed");
@@ -160,6 +152,7 @@ static tureen_window *window_for_view(WKWebView *view) {
                                                                      contentWorld:WKContentWorld.pageWorld];
   w->view.navigationDelegate = nil;
   w->view.UIDelegate = nil;
+  w->view.tureenWindow = nullptr;
   w->win.delegate = nil;
   g_windows.erase(w);
   self.w = nullptr;
@@ -276,7 +269,8 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   w->win.releasedWhenClosed = NO;
   w->win.title = [NSString stringWithUTF8String:d->title ? d->title : "Tureen"];
   w->win.delegate = del;
-  w->view = [[WKWebView alloc] initWithFrame:frame configuration:cfg];
+  w->view = [[TureenWebView alloc] initWithFrame:frame configuration:cfg];
+  w->view.tureenWindow = w;
   if (@available(macOS 13.3, *)) w->view.inspectable = d->devtools ? YES : NO;
   w->view.navigationDelegate = del;
   w->view.UIDelegate = del;

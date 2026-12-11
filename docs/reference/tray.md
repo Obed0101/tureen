@@ -20,7 +20,7 @@ Grant them in a capability of `tureen.json`. `tray:*` grants every permission of
 Show the tray icon or update it. The icon is PNG bytes (at most 1 MiB) or empty to keep the current one; menu clicks arrive as tray.menu events and icon clicks as tray.click events in the calling window.
 
 - Permission: `tray:set`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 - Takes bytes as the call body
 
@@ -40,7 +40,7 @@ null
 Remove the tray icon.
 
 - Permission: `tray:set`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 Result:

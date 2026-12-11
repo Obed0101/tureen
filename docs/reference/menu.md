@@ -20,7 +20,7 @@ Grant them in a capability of `tureen.json`. `menu:*` grants every permission of
 Set the menu bar of the calling window; an empty array removes it. Top-level items are menus with submenus.
 
 - Permission: `menu:set`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |
@@ -38,7 +38,7 @@ null
 Show a context menu at the pointer in the calling window. Returns the id of the clicked item, or an empty string if the menu was dismissed.
 
 - Permission: `menu:set`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |

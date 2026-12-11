@@ -137,11 +137,12 @@ void write_file(const std::string &path, const std::string &text) { std::ofstrea
 }  // namespace
 
 // Dialogs, clipboard, shell, notifications, menus, tray, drag and drop and
-// http.fetch are declared for Linux only (runtime/ops); elsewhere the runtime
-// answers E_UNSUPPORTED before the fake PAL is reached.
+// http.fetch are declared for Linux and macOS only (runtime/ops); elsewhere the
+// runtime answers E_UNSUPPORTED before the fake PAL is reached.
 #define LINUX_MODULES_ONLY()                                                     \
   do {                                                                           \
-    if (ops::current_platform() != ops::kLinux) {                                \
+    if (ops::current_platform() != ops::kLinux &&                                \
+        ops::current_platform() != ops::kMacos) {                                \
       std::printf("  skipped: uses modules declared for Linux only\n");          \
       return;                                                                    \
     }                                                                            \

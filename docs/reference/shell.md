@@ -21,7 +21,7 @@ Open a URL (http, https, mailto) or a file:// URL with the default handler. The 
 
 - Permission: `shell:open`
 - Scope: `shell` (url) on parameter `url`, allow rule required
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |

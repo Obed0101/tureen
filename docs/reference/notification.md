@@ -20,7 +20,7 @@ Grant them in a capability of `tureen.json`. `notification:*` grants every permi
 Return whether notifications can be shown: granted, denied, or unavailable when no notification service runs.
 
 - Permission: `notification:show`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 Result:
@@ -34,7 +34,7 @@ Result:
 Show a notification. Returns its id; a click arrives as a notification.click event.
 
 - Permission: `notification:show`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |

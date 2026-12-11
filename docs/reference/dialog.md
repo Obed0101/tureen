@@ -23,7 +23,7 @@ Grant them in a capability of `tureen.json`. `dialog:*` grants every permission 
 Ask the user to pick files or a folder. Returns the picked paths; an empty array if the user cancelled. A picked folder grants its whole subtree.
 
 - Permission: `dialog:open`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |
@@ -45,7 +45,7 @@ string[]
 Ask the user for a file to save to. Returns the path; an empty string if the user cancelled.
 
 - Permission: `dialog:save`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |
@@ -66,7 +66,7 @@ string
 Show a message with an OK button.
 
 - Permission: `dialog:message`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |
@@ -86,7 +86,7 @@ null
 Ask a yes/no question. Returns true if the user confirmed.
 
 - Permission: `dialog:message`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |

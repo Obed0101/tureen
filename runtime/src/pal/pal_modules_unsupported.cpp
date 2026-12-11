@@ -1,5 +1,5 @@
-// Standard-module PAL for platforms without an implementation yet (Windows,
-// macOS): every service reports TUREEN_UNSUPPORTED, as pal_modules.h allows.
+// Standard-module PAL for platforms without an implementation yet (Windows):
+// every service reports TUREEN_UNSUPPORTED, as pal_modules.h allows.
 #include "tureen/pal_modules.h"
 
 extern "C" {

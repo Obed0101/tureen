@@ -21,7 +21,7 @@ Grant them in a capability of `tureen.json`. `clipboard:*` grants every permissi
 Return the clipboard text; an empty string if it holds no text.
 
 - Permission: `clipboard:read`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 Result:
@@ -35,7 +35,7 @@ string
 Replace the clipboard with text.
 
 - Permission: `clipboard:write`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |
@@ -53,7 +53,7 @@ null
 Return the clipboard HTML; an empty string if it holds none.
 
 - Permission: `clipboard:read`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 Result:
@@ -67,7 +67,7 @@ string
 Replace the clipboard with HTML and a plain-text alternative.
 
 - Permission: `clipboard:write`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |
@@ -86,7 +86,7 @@ null
 Return the clipboard image as PNG bytes; empty if it holds no image.
 
 - Permission: `clipboard:read`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 
 Result:
@@ -100,7 +100,7 @@ Uint8Array
 Replace the clipboard with an image given as PNG bytes.
 
 - Permission: `clipboard:write`
-- Platforms: linux
+- Platforms: linux, macos
 - Since 0.6.0, experimental
 - Takes bytes as the call body
 
