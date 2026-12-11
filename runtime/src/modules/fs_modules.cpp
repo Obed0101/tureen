@@ -94,12 +94,32 @@ int stat_at(const fs::path &p, struct stat &st) {
 }
 #endif
 
+#if defined(_WIN32)
+// True if `path` names the file open as `fd` (also through another name or link).
+bool same_file(int fd, const std::wstring &path) {
+  HANDLE a = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+  HANDLE b = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (a == INVALID_HANDLE_VALUE || b == INVALID_HANDLE_VALUE) {
+    if (b != INVALID_HANDLE_VALUE) CloseHandle(b);
+    return false;
+  }
+  BY_HANDLE_FILE_INFORMATION x{}, y{};
+  bool same = GetFileInformationByHandle(a, &x) && GetFileInformationByHandle(b, &y) &&
+              x.dwVolumeSerialNumber == y.dwVolumeSerialNumber && x.nFileIndexHigh == y.nFileIndexHigh &&
+              x.nFileIndexLow == y.nFileIndexLow;
+  CloseHandle(b);
+  return same;
+}
+#endif
+
 int open_file(const std::string &path, bool write, bool append, bool create_new, File &f, int source = -1) {
 #if defined(_WIN32)
   int flags = _O_BINARY | _O_NOINHERIT;
   if (!write) flags |= _O_RDONLY;
   else flags |= _O_WRONLY | _O_CREAT | (create_new ? _O_EXCL : 0) | (append ? _O_APPEND : _O_TRUNC);
   std::wstring w = fs::u8path(path).wstring();
+  if (source >= 0 && same_file(source, w)) return EINVAL;  // truncating it would lose the source
   f.fd = _wopen(w.c_str(), flags, _S_IREAD | _S_IWRITE);
 #else
   int flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
@@ -514,6 +534,10 @@ void register_fs(Runtime &rt, StdContext &) {
       }
 #else
       if (rec) {
+        // As on POSIX: create `first` and below only; the folders above it
+        // are outside fs:write and must exist already.
+        if (first != first.root_path() && !fs::is_directory(first.parent_path(), ec))
+          return io_error("mkdir", EACCES);
         fs::create_directories(path, ec);
       } else if (!fs::create_directory(path, ec) && !ec) {
         return io_error("mkdir", EEXIST);

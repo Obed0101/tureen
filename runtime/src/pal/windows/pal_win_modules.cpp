@@ -929,7 +929,9 @@ tureen_status tureen_pal_dialog_message(tureen_window *w, const char *title, con
     GetWindowTextW(w->hwnd, buf, 256);
     t = buf;
   }
-  auto *md = new MessageDialog{w, t, widen(message), (confirm ? MB_YESNO : MB_OK) | icon | MB_SETFOREGROUND,
+  // OK and Cancel, as window.confirm: Esc and the close button answer no
+  // (a MB_YESNO box ignores both).
+  auto *md = new MessageDialog{w, t, widen(message), (confirm ? MB_OKCANCEL : MB_OK) | icon | MB_SETFOREGROUND,
                                done, ctx, {}, false};
   // The message box ends when its owner window is destroyed.
   md->pending.attach(w, [md] { md->finish(TUREEN_ERROR, 0); });

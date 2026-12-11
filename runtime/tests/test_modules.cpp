@@ -67,6 +67,15 @@ const char *const kEcho = "/bin/echo";
 
 std::string quote(const std::string &s) { return json::write(json::Value::string(s)); }
 
+// The form the runtime reports paths in: backslashes on Windows.
+std::string native(const std::string &p) {
+#if defined(_WIN32)
+  return fsys::u8path(p).make_preferred().u8string();
+#else
+  return p;
+#endif
+}
+
 struct Fixture {
   std::string root;  // in the fs scope
   std::string outside;
@@ -192,7 +201,11 @@ TEST(module_config) {
     return parse_module_config(json::parse(text).value, error);
   };
   CHECK(parse("null").has_value());
+#if defined(_WIN32)
+  CHECK(parse(R"({"process":{"commands":{"ls":{"program":"C:/bin/ls.exe","args":["-l",{"path":"read"},{"regex":"[a-z]+"}]}}}})"));
+#else
   CHECK(parse(R"({"process":{"commands":{"ls":{"program":"/bin/ls","args":["-l",{"path":"read"},{"regex":"[a-z]+"}]}}}})"));
+#endif
   CHECK(!parse(R"({"process":{"commands":{"x":{"program":"../bin/ls"}}}})"));
   CHECK(!parse(R"({"process":{"commands":{"x":{"program":"/bin/ls","args":[{"path":"exec"}]}}}})"));
   CHECK(!parse(R"({"process":{"commands":{"x":{"program":"/bin/ls","args":[{"regex":"("}]}}}})"));
@@ -265,7 +278,8 @@ TEST(dialog_session_grants) {
   CHECK(contains(f.call("fs.readTextFile", R"({"path":)" + quote(picked) + "}"), "E_PERMISSION_DENIED"));
   fake::next_file_dialog({picked});
   std::string r = f.call("dialog.open", R"({"title":"Pick","filters":[{"name":"Text","extensions":["txt"]}]})");
-  CHECK(contains(r, quote(picked)));
+  CHECK(contains(r, quote(native(picked))));
+  if (!contains(r, quote(native(picked)))) std::printf("  dialog.open: %.300s\n", r.c_str());
   CHECK_EQ(fake::last_dialog_title(), std::string("Pick"));
   CHECK(contains(f.call("fs.readTextFile", R"({"path":)" + quote(picked) + "}"), R"("value":"chosen")"));
   // Read access only: writing the picked file is still denied.
@@ -284,7 +298,7 @@ TEST(dialog_session_grants) {
   // Save grants write access to the chosen path only.
   std::string target = f.outside + "/saved.txt";
   fake::next_file_dialog({target});
-  CHECK(contains(f.call("dialog.save", R"({"defaultName":"saved.txt"})"), quote(target)));
+  CHECK(contains(f.call("dialog.save", R"({"defaultName":"saved.txt"})"), quote(native(target))));
   CHECK(f.ok(f.call("fs.writeTextFile", R"({"path":)" + quote(target) + R"(,"contents":"ok"})")));
   CHECK(contains(f.call("fs.writeTextFile", R"({"path":)" + quote(f.outside + "/other.txt") + R"(,"contents":"x"})"),
                  "E_PERMISSION_DENIED"));
@@ -319,7 +333,7 @@ TEST(watch_ends_with_its_grant) {
   LINUX_MODULES_ONLY();
   Fixture f;
   fake::next_file_dialog({f.outside});
-  CHECK(contains(f.call("dialog.open", R"({"directory":true})"), quote(f.outside)));
+  CHECK(contains(f.call("dialog.open", R"({"directory":true})"), quote(native(f.outside))));
   std::string w = f.call("fs.watch", R"({"path":)" + quote(f.outside) + "}");
   CHECK(f.ok(w));
   write_file(f.outside + "/one.txt", "1");
@@ -400,8 +414,9 @@ TEST(desktop_services) {
   fake::drop(f.w, {inside, out});
   fake::drain_once(1);
   CHECK(f.events_contain("dragdrop.drop"));
-  CHECK(f.events_contain(inside));
-  CHECK(!f.events_contain(out));  // outside fs:read: filtered
+  auto dropped = [&](const std::string &p) { return f.events_contain(quote(p)) || f.events_contain(quote(native(p))); };
+  CHECK(dropped(inside));
+  CHECK(!dropped(out));  // outside fs:read: filtered
 
   CHECK(f.ok(f.call("tray.set", R"({"tooltip":"Tureen"})")));
   CHECK(fake::tray_visible());
