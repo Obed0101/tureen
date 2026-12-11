@@ -97,7 +97,8 @@
       },
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"

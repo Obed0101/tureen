@@ -20,7 +20,8 @@
       "permission": "clipboard:read",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -45,7 +46,8 @@
       "permission": "clipboard:write",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -63,7 +65,8 @@
       "permission": "clipboard:read",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -92,7 +95,8 @@
       "permission": "clipboard:write",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -110,7 +114,8 @@
       "permission": "clipboard:read",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -128,7 +133,8 @@
       "permission": "clipboard:write",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "body": true,
       "since": "0.6.0",

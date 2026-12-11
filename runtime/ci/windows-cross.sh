@@ -95,7 +95,7 @@ build_and_test() {
     else
       echo "test_plugin_abi: FAILED"
     fi
-    for t in json util runtime ops policy pack; do
+    for t in json util runtime ops policy pack modules; do
       if wine "$B/test_$t.exe" > "$WORK/test-$name-$t.log" 2>&1; then
         echo "test_$t: passed ($(tail -1 "$WORK/test-$name-$t.log" | tr -d '\r'))"
       else
