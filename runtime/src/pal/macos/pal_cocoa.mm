@@ -122,10 +122,10 @@ static tureen_window *window_for_view(WKWebView *view) {
     decidePolicyForNavigationResponse:(WKNavigationResponse *)response
                       decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
   tureen_window *w = self.w;
-  if (known(w) && response.forMainFrame)
-    w->main_status = [response.response isKindOfClass:NSHTTPURLResponse.class]
-                         ? static_cast<int>(static_cast<NSHTTPURLResponse *>(response.response).statusCode)
-                         : 0;
+  // WebKit may hand over a plain NSURLResponse for a custom scheme; then
+  // tureen_pal_scheme_finish has already recorded the status.
+  if (known(w) && response.forMainFrame && [response.response isKindOfClass:NSHTTPURLResponse.class])
+    w->main_status = static_cast<int>(static_cast<NSHTTPURLResponse *>(response.response).statusCode);
   decisionHandler(WKNavigationResponsePolicyAllow);
 }
 static void finish_initial_load(tureen_window *w, bool ok) {
@@ -402,6 +402,9 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
                                        const uint8_t *data, size_t len) {
   if (!r || !known(r->w) || !r->w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
   if (!r->stopped) {
+    // The status of the main document, for the update trial's first load.
+    NSURLRequest *req = r->task.request;
+    if (req.mainDocumentURL && [req.URL isEqual:req.mainDocumentURL]) r->w->main_status = status;
     NSMutableDictionary *h = [NSMutableDictionary dictionary];
     h[@"Content-Type"] = [NSString stringWithUTF8String:mime ? mime : "application/octet-stream"];
     h[@"Content-Length"] = [NSString stringWithFormat:@"%zu", len];
