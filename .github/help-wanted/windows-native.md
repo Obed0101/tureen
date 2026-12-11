@@ -3,12 +3,12 @@ title: "Help wanted: run the WebView2 apps on a real Windows host"
 labels: "help wanted, needs-hardware, platform/windows"
 ---
 
-The Windows runtime cross-compiles with clang-cl and mingw-w64, and its unit
-tests pass under Wine. The apps themselves have **never run on Windows**:
-WebView2 does not work under Wine
-([results](../../runtime/RESULTS.md#windows-ciwindows-crosssh)). This task
-checks that the reference apps run, that release builds keep the WebView2
-inspector disabled, and which processes and sockets an app creates.
+The Windows runtime builds with `cl.exe`, and its unit tests and the
+`hello` and `stream` self-tests pass on a GitHub-hosted Windows Server 2022
+runner ([results](../../runtime/RESULTS.md#windows-native-hosted-runner)).
+It has not run on a Windows 10 or 11 desktop yet. This task checks that the
+reference apps run there, that release builds keep the WebView2 inspector
+disabled, and which processes and sockets an app creates.
 
 ## What you need
 
