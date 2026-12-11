@@ -37,8 +37,9 @@ verified prebuilt runtime from the store. Nothing is compiled.
   --profile <p>         runtime profile (default: the locked one, else minimal)
   --skip-frontend       do not run frontend.buildCommand
   --worker <wrk_id>     package on a paired worker (--sign requests worker-side signing)
-  --sign-command <cmd>  run `sh -c '<cmd> "$1"'` on the staged executable (or .app) before
-                        archiving; $TUREEN_SIGN_TARGET holds the target
+  --sign-command <cmd>  run `sh -c '<cmd> "$1"'` (Windows: `cmd /c <cmd> "<path>"`) on the
+                        staged executable (or .app) before archiving; $TUREEN_SIGN_TARGET
+                        holds the target
   --offline             use the store only
   --origin <o>          where to download a missing runtime
 

@@ -74,7 +74,8 @@ std::optional<std::string> session_dir(Error &err) {
     return std::nullopt;
   }
   std::string parent = join_path(local, "tureen");
-  if (!is_dir(parent) && !std::filesystem::create_directory(parent, std::error_code{}) && !is_dir(parent)) {
+  std::error_code ec;
+  if (!is_dir(parent) && !std::filesystem::create_directory(parent, ec) && !is_dir(parent)) {
     err = {"E_SESSION_DIR", "cannot create " + parent, "", kEnvironment};
     return std::nullopt;
   }
