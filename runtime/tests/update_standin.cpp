@@ -27,7 +27,7 @@ int main(int argc, char **argv) {
     }
   }
   {
-    std::ofstream log(update::root(exe.parent_path()) / "run.log", std::ios::app);
+    std::ofstream log(update::root(exe.parent_path()) / "run.log", std::ios::app | std::ios::binary);
     log << exe.parent_path().filename().string() << (trial ? " trial" : "");
     for (int i = 1; i < argc; ++i) log << ' ' << argv[i];
     log << '\n';
