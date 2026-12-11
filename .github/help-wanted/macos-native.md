@@ -70,6 +70,7 @@ under `runtime/results/macos/` and updates the macOS section of
 [RESULTS](../../runtime/RESULTS.md). Fixes for build errors are welcome in
 a separate pull request.
 
-Out of scope: the desktop services of the standard modules return
-`E_UNSUPPORTED` on macOS (**not implemented**), and `tureen dev` is Linux
-only.
+Also useful: the desktop services of the standard modules (dialogs,
+clipboard, menus, tray, drops, notifications from an `.app` bundle) passed
+automated tests on a hosted runner but have not been used by a person on a
+Mac. Out of scope: the updater, which is Linux only.
