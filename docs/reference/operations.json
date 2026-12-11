@@ -112,7 +112,8 @@
       "summary": "Return the clipboard text; an empty string if it holds no text.",
       "permission": "clipboard:read",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -131,7 +132,8 @@
       "summary": "Replace the clipboard with text.",
       "permission": "clipboard:write",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -157,7 +159,8 @@
       "summary": "Return the clipboard HTML; an empty string if it holds none.",
       "permission": "clipboard:read",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -176,7 +179,8 @@
       "summary": "Replace the clipboard with HTML and a plain-text alternative.",
       "permission": "clipboard:write",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -206,7 +210,8 @@
       "summary": "Return the clipboard image as PNG bytes; empty if it holds no image.",
       "permission": "clipboard:read",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -227,7 +232,8 @@
       "summary": "Replace the clipboard with an image given as PNG bytes.",
       "permission": "clipboard:write",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -270,7 +276,8 @@
       "summary": "Ask the user to pick files or a folder. Returns the picked paths; an empty array if the user cancelled. A picked folder grants its whole subtree.",
       "permission": "dialog:open",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -338,7 +345,8 @@
       "summary": "Ask the user for a file to save to. Returns the path; an empty string if the user cancelled.",
       "permission": "dialog:save",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -399,7 +407,8 @@
       "summary": "Show a message with an OK button.",
       "permission": "dialog:message",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -438,7 +447,8 @@
       "summary": "Ask a yes/no question. Returns true if the user confirmed.",
       "permission": "dialog:message",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -555,7 +565,8 @@
       "summary": "Start sending dragdrop.drop events to the calling window.",
       "permission": "dragdrop:receive",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -574,7 +585,8 @@
       "summary": "Stop sending dragdrop.drop events to the calling window.",
       "permission": "dragdrop:receive",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1219,7 +1231,8 @@
         "required": true
       },
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1355,7 +1368,8 @@
       "summary": "Set the menu bar of the calling window; an empty array removes it. Top-level items are menus with submenus.",
       "permission": "menu:set",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1420,7 +1434,8 @@
       "summary": "Show a context menu at the pointer in the calling window. Returns the id of the clicked item, or an empty string if the menu was dismissed.",
       "permission": "menu:set",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1485,7 +1500,8 @@
       "summary": "Return whether notifications can be shown: granted, denied, or unavailable when no notification service runs.",
       "permission": "notification:show",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1509,7 +1525,8 @@
       "summary": "Show a notification. Returns its id; a click arrives as a notification.click event.",
       "permission": "notification:show",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -1999,7 +2016,8 @@
         "required": true
       },
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -2212,7 +2230,8 @@
       "summary": "Show the tray icon or update it. The icon is PNG bytes (at most 1 MiB) or empty to keep the current one; menu clicks arrive as tray.menu events and icon clicks as tray.click events in the calling window.",
       "permission": "tray:set",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -2278,7 +2297,8 @@
       "summary": "Remove the tray icon.",
       "permission": "tray:set",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental",

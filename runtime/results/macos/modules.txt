@@ -1,0 +1,21 @@
+ok   module_config
+ok   fs_round_trip
+ok   fs_scope
+ok   dialog_session_grants
+ok   dialog_identity_and_navigation
+ok   watch_ends_with_its_grant
+ok   subtree_denials
+ok   desktop_services
+ok   tray_decode_budget
+ok   deeplink_single_instance
+ok   queued_callbacks_after_runtime_teardown
+ok   standard_profile_has_no_optional_modules
+ok   store_and_log
+ok   store_bounded_regular_files
+ok   process_commands
+ok   process_deadline_after_output_closes
+ok   process_stdin_closed_by_child
+ok   http_scope_and_redirects
+ok   http_native_boundaries
+ok   native_event_provenance
+20 cases, 0 failed checks

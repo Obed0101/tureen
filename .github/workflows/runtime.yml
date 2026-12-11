@@ -121,6 +121,10 @@ jobs:
           cmake --build build -j 4
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
+      - name: Desktop service tests
+        run: |
+          ./build/test_pal_cocoa
+          ./build/test_modules
       - name: App self-tests
         run: |
           for app in hello stream; do

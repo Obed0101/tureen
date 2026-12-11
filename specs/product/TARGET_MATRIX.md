@@ -60,11 +60,17 @@ paths and release artifacts.
   StatusNotifierItem trays) (**VERIFIED** under Xvfb with test D-Bus
   services, [results](../../runtime/RESULTS.md#phase-6)). Real drag and drop
   through XDND and real desktop notification servers and tray hosts have
-  not been exercised (**UNVERIFIED**). On Windows and macOS the platform
-  services return `E_UNSUPPORTED` (**not implemented**); `fs`, `store`,
-  `log` and `deeplink` are portable code and `process` is POSIX code. On
-  macOS they pass the `modules` unit tests on a hosted runner; on Windows
-  they have not run (**UNVERIFIED**).
+  not been exercised (**UNVERIFIED**). On macOS the Cocoa PAL implements
+  dialogs, clipboard, `shell.open`, notifications, menus, tray, file drops
+  and `http.fetch` with AppKit and Foundation (**VERIFIED** on a hosted
+  runner, [results](../../runtime/RESULTS.md#macos)); notifications need
+  an `.app` bundle, and use by a person (keyboard, Finder drops, panel
+  choices, notification clicks) is **UNVERIFIED**; `updater` and
+  single-instance forwarding are **not implemented**. On Windows the
+  platform services return `E_UNSUPPORTED` (**not implemented**); `fs`,
+  `store`, `log` and `deeplink` are portable code and `process` is POSIX
+  code. On macOS they pass the `modules` unit tests on a hosted runner; on
+  Windows they have not run (**UNVERIFIED**).
 
 ## What each host can do
 

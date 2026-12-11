@@ -112,12 +112,15 @@ These runs use a hosted runner, not a Windows desktop or a user device.
 | Check | Result | Status | Evidence |
 |---|---|---|---|
 | Build of the Cocoa and WKWebView PAL (`src/pal/macos/pal_cocoa.mm`) and the CLI | Builds | **VERIFIED** (hosted runner) | [workflow](../.github/workflows/runtime.yml) |
-| Unit tests (`ctest`) | 28 of 28 pass | **VERIFIED** (hosted runner) | [unit-tests.txt](results/macos/unit-tests.txt) |
+| Unit tests (`ctest`) | 29 of 29 pass | **VERIFIED** (hosted runner) | [unit-tests.txt](results/macos/unit-tests.txt) |
 | `hello` self-test with WKWebView | 14 of 14 checks pass | **VERIFIED** (hosted runner) | [selftest-hello.json](results/macos/selftest-hello.json) |
 | `stream` self-test with WKWebView | 11 of 11 checks pass | **VERIFIED** (hosted runner) | [selftest-stream.json](results/macos/selftest-stream.json) |
 | IPC benchmark, 30 runs | See the [Windows and macOS IPC report](../benchmarks/results/2026-12-11-ipc-phase2-windows-macos.md) | **VERIFIED** (hosted runner) | [bench-runs.json](results/macos/bench-runs.json) |
 | Binary size, arm64 release (unstripped / stripped) | See the table below | **VERIFIED** (hosted runner) | [sizes.txt](results/macos/sizes.txt) |
-| Phase 6 services | The macOS PAL returns `E_UNSUPPORTED`; their tests are skipped | **not implemented** | [Phase 6](#phase-6) |
+| Phase 6 services in the Cocoa PAL (`src/pal/macos/pal_cocoa_modules.mm`) | `test_pal_cocoa` drives the real AppKit objects: 11 of 11 cases pass (clipboard text, HTML and PNG; `shell.open` refusals; notifications without a bundle; menu bar and key equivalents; popup menus; message sheets; file panel set-up, cancel and confirm; dialogs that fail when their window closes; file drops; status item tray; `http.fetch` status, headers, no redirect following, `maxBytes`, timeout, POST body, no cookies, cancel) | **VERIFIED** (hosted runner) | [pal-cocoa.txt](results/macos/pal-cocoa.txt) |
+| Phase 6 module tests with the fake PAL | `test_modules`: 20 of 20 cases pass, including the dialog, clipboard, shell, notification, menu, tray, drag and drop and `http.fetch` cases | **VERIFIED** (hosted runner) | [modules.txt](results/macos/modules.txt) |
+| Phase 6 services with a user | Keys typed into a WKWebView window, choosing a file in the panel (the panel runs out of process and the test ends its sheet), drops from Finder, notifications from an `.app` bundle and their clicks, a user click on the status item, `http.fetch` to remote hosts: not run | **UNVERIFIED** | — |
+| `updater` and single-instance forwarding | Not available on macOS | **not implemented** | [Phase 6](#phase-6) |
 
 | Binary | Unstripped | Stripped |
 |---|---|---|
@@ -131,6 +134,32 @@ These runs use a hosted runner, not a Windows desktop or a user device.
 The macOS binaries link Cocoa and WebKit dynamically; their sizes do not
 include the system WebView. Sizes come from the opt-in
 [desktop bench workflow](../.github/workflows/bench-desktop.yml).
+
+Behavior of the macOS services, where it differs from Linux:
+
+- Notifications need an application bundle. `UNUserNotificationCenter`
+  serves only processes inside an `.app` with a bundle identifier, so a
+  bare binary (for example a development run) reports
+  `notification.permissionState` as `unavailable` and `notification.show`
+  returns `E_UNSUPPORTED`. Inside a bundle the state is `granted` until
+  the user denies it; the first `notification.show` asks for permission.
+- Accelerators: `Ctrl`, `CmdOrCtrl`, `Super` and `Meta` map to Command,
+  `Alt` to Option. Every menu bar gets an application menu with Hide and
+  Quit (Command-Q closes the windows).
+- File panels have no filter menu: the union of the filter extensions
+  applies.
+- While `dragdrop` is enabled for a window, file drags go to the runtime
+  and not to the page; other drags reach the page.
+- `shell.open` with a `file:` URL refuses, after the core scope check,
+  applications and other packages, files with an execute bit, scripts and
+  file types that launch code or point at other files (`.command`,
+  `.webloc`, `.terminal` and similar). The Linux PAL hands the URL to GIO
+  without this check.
+- `http.fetch` uses an ephemeral `NSURLSession` without cookies, cache or
+  stored credentials, TLS 1.2 or later and no redirect following (the core
+  follows redirects within the scope, as on Linux). App Transport Security
+  may refuse plain `http:` to remote hosts from a bundle without an
+  exception (**UNVERIFIED**); loopback `http:` works.
 
 ## Phase 2 acceptance
 
@@ -203,7 +232,7 @@ those systems (**UNVERIFIED**).
 |---|---|---|---|
 | Every module has tests | 20 of 20 unit test binaries pass, including `test_modules` (scopes, session grants, module settings, deeplink and single instance with the fake PAL); the `desktop` app runs 20 live checks, one or more per module, under Xvfb and a D-Bus session | **VERIFIED** on Linux | `linux.sh` stages `test` and `apps` |
 | The same checks under ASan and UBSan | `hello`, `stream`, `modules` and `desktop` pass with sanitizers | **VERIFIED** on Linux | `linux.sh` stage `apps` |
-| Tests on all desktop platforms | Windows and macOS platform layers return `E_UNSUPPORTED` for the Phase 6 services; the core and module logic builds and runs under Wine | **not implemented** on Windows and macOS | [module catalog](../specs/core/API_DESIGN.md#module-catalog) |
+| Tests on all desktop platforms | macOS: the Cocoa PAL services pass `test_pal_cocoa` and the `modules` tests on a hosted runner, except `updater` and single-instance forwarding ([macOS](#macos)). Windows: the platform layer returns `E_UNSUPPORTED` for the Phase 6 services; the core and module logic builds and runs under Wine | **VERIFIED** on macOS (hosted runner); **not implemented** on Windows | [module catalog](../specs/core/API_DESIGN.md#module-catalog) |
 | Docs and examples | Generated reference for 14 modules and a [module guide](../docs/guides/modules.md) with one example per module | **VERIFIED** | [reference](../docs/reference/README.md) |
 | `todo` and `files` reference apps complete | `todo`: store, save dialog with a session grant, a denied write outside the grant, menu accelerator; `files`: folder pick grants the tree, clipboard, drag and drop, grant revocation | **VERIFIED** on Linux | `linux.sh` stage `apps` |
 
