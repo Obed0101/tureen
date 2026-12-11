@@ -259,8 +259,7 @@ once releases begin.
   `tureen://app`, where the page was "not found". Packaged apps open every
   window of `tureen.json`, not only the first one.
 - `tureen migrate --from tauri`: windows with `visible: false` no longer
-  open at start; the window shim opens them on `show()` and closes them on
-  `hide()`. Windows-only steps of `beforeBuildCommand`, such as `taskkill`,
+  show at start (see Hidden windows above). Windows-only steps of `beforeBuildCommand`, such as `taskkill`,
   are dropped from `frontend.buildCommand`. Command types declared in
   two modules resolve by module path, `chrono` dates are strings, and the
   "command not ported" error links to the commands section of the guide.
