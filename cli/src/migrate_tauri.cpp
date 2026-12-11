@@ -904,11 +904,12 @@ Mapping map_permission(const V &perm, V &permissions, V &scopes) {
     else if (mod == "window" || mod == "webview") {
       if (act == "allow-close" || act == "allow-destroy") grant("window:close");
       else if (act == "allow-create" || act == "allow-create-webview-window") grant("window:create");
-      else if (act == "allow-set-title" || act == "allow-set-size" || act == "allow-set-focus") grant("window:modify");
+      else if (act == "allow-set-title" || act == "allow-set-size" || act == "allow-set-focus" || act == "allow-show" ||
+               act == "allow-hide") grant("window:modify");
       else if (act == "default" || act.rfind("allow-is-", 0) == 0 || act.rfind("allow-inner-", 0) == 0 ||
                act.rfind("allow-outer-", 0) == 0 || act == "allow-title" || act == "allow-scale-factor") {
         grant("window:read");
-        partial("window.getInfo and window.list return label, title and size only.");
+        partial("window.getInfo and window.list return label, title, size and visibility only.");
       } else missing("This window or webview control is not implemented.");
       if (mod == "webview" && m.status == "mapped") partial("One WebView per window; webview controls map to window.");
     } else if (mod == "event") {

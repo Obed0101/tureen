@@ -382,9 +382,7 @@ void tauri(Project &pr, Analysis &a, const Config &c, V &app, V &manifest, Front
   size_t index=0;
   for (auto &w:field(ap,"windows").items()) {
     if (!w.is_object()) throw std::runtime_error("app.windows: expected window objects");
-    // A hidden window other than the first one opens when the page shows it.
-    const V *vis=w.get("visible");
-    bool deferred=index++>0 && vis && vis->is_bool() && !vis->as_bool();
+    bool first=index++==0;
     V win=V::object();
     S label=val(w,"label","main");
     size_t wl=w.get("label")?at(label):0;
@@ -432,22 +430,26 @@ void tauri(Project &pr, Analysis &a, const Config &c, V &app, V &manifest, Front
         }
       } else if (kv.first=="visible" && kv.second.is_bool()) {
         if (kv.second.as_bool()) continue;  // the default
-        if (deferred)
-          project(a,file,wl,"window.visible","partial","Not opened at start: the window shim opens it with window.create "
-                  "when the app calls show(); grant window:create with label "+label+" to the window that shows it. "
-                  "hide() closes it, so its page state is lost.","hidden-windows");
-        else
-          project(a,file,wl,"window.visible","partial","The first window opens visible at start; show() focuses it.",
-                  "hidden-windows");
+        if (first) {
+          // Tauri apps often show their first window from Rust setup code,
+          // which is not ported: keep it visible so that the app appears.
+          project(a,file,wl,"window.visible","partial","The first window opens visible. If the page shows it itself, "
+                  "set \"visible\": false in tureen.json and grant window:modify with label "+label+".","hidden-windows");
+          continue;
+        }
+        win.set("visible",V::boolean(false));
+        project(a,file,wl,"window.visible","mapped","Opens hidden at start; show() and hide() call window.show and "
+                "window.hide, which need window:modify with label "+label+" in the window scope of the caller.",
+                "hidden-windows");
       } else if (kv.first!="label") {
         if (known_window_option(kv.first))
-          project(a,file,wl,"window."+kv.first,"not-implemented","Tureen windows have label, title, width, height and url only.",
-                  "not-implemented");
+          project(a,file,wl,"window."+kv.first,"not-implemented",
+                  "Tureen windows have label, title, width, height, url and visible only.","not-implemented");
         else project(a,file,wl,"window."+kv.first,"manual","Unknown window option; not copied.");
       }
     }
     win.set("url",str(url));
-    (deferred?pr.p.deferred:pr.p.windows).push(std::move(win));
+    pr.p.windows.push(std::move(win));
   }
   S cmd=before;
   S post="node tureen-shim/postbuild.mjs "+dist;
@@ -890,20 +892,12 @@ S diff(const S &name,const S &before,const S &after) {
       " +1,"+count(after)+" @@\n"+lines(before,'-')+lines(after,'+');
 }
 
-S config_ts(const V &windows, const V &deferred) {
+S config_ts(const V &windows) {
   S out="// Written by `tureen migrate` from tauri.conf.json: the windows of the app,\n"
         "// so that shims can tell which window a page is in before window.getInfo answers.\n"
-        "// Hidden windows are not in tureen.json: show() opens them with window.create.\n"
-        "export const windows: { label: string; url?: string; title?: string; width?: number; height?: number;\n"
-        "  hidden?: boolean }[] = [\n";
+        "export const windows: { label: string; url?: string }[] = [\n";
   for (auto &w:windows.items())
     out+="  { label: "+json::write(field(w,"label"))+", url: "+json::write(field(w,"url"))+" },\n";
-  for (auto &w:deferred.items()) {
-    out+="  { label: "+json::write(field(w,"label"))+", url: "+json::write(field(w,"url"));
-    for (const char *k:{"title","width","height"})
-      if (w.get(k)) out+=S(", ")+k+": "+json::write(field(w,k));
-    out+=", hidden: true },\n";
-  }
   return out+"];\n";
 }
 
@@ -958,7 +952,7 @@ int migrate(Project &pr,const S &from,bool write,bool machine,bool stub,const S 
     }
     analyze(pr,a,b,pr.p.aliased);
     shims=migration::shim_files();
-    shims["config.ts"]=config_ts(pr.p.windows,pr.p.deferred);
+    shims["config.ts"]=config_ts(pr.p.windows);
     shims["commands.ts"]=migration::commands_ts(b.rust.commands,stub);
   } else {
     auto pkg=pr.object("package.json");
@@ -996,7 +990,7 @@ int migrate(Project &pr,const S &from,bool write,bool machine,bool stub,const S 
   if (pr.p.windows.items().empty()) {
     pr.p.windows.push(record({{"label",str("main")},{"url",str("/")}}));
     if (tauri_app) { project(a,"",0,"windows","manual","Provisional main window; verify the entry page.","window-routes");
-                     shims["config.ts"]=config_ts(pr.p.windows,pr.p.deferred); }
+                     shims["config.ts"]=config_ts(pr.p.windows); }
     else pr.p.note("",0,"windows","Provisional main window; verify the entry page.");
   }
   manifest.set("app",std::move(app));

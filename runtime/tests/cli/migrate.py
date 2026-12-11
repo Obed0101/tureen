@@ -177,12 +177,16 @@ with tempfile.TemporaryDirectory() as tmp:
         (hidden / name).write_text(text)
     migrated = run("tauri", hidden, "--write")
     m = migrated["manifest"]
-    # The first window opens at start; the other hidden one opens on show().
-    assert [w["label"] for w in m["windows"]] == ["main"], m["windows"]
+    # Both windows are in tureen.json; the first one opens visible (Rust setup
+    # code that showed it is not ported), the other hidden for window.show.
+    assert [(w["label"], w.get("visible")) for w in m["windows"]] == [("main", None), ("settings", False)], m["windows"]
     config = (hidden / "tureen-shim/config.ts").read_text()
-    assert '"settings"' in config and "hidden: true" in config and "/?view=settings" in config, config
+    assert '"settings"' in config and "hidden" not in config and "/?view=settings" in config, config
     rows = [r for r in migrated["findings"] if r["item"].startswith("window.visible")]
     assert len(rows) == 2 and all(r["docs"].endswith("#hidden-windows") for r in rows), rows
+    assert sorted(r["status"] for r in rows) == ["mapped", "partial"], rows
+    shim = (hidden / "tureen-shim/window.ts").read_text()
+    assert "win.show({ label: this.label })" in shim and "win.hide({ label: this.label })" in shim, shim
     assert "taskkill" not in m["frontend"]["buildCommand"], m["frontend"]
     assert m["frontend"]["buildCommand"].startswith("npm run build"), m["frontend"]
     assert any("Windows-only" in r["item"] + r.get("action", "") for r in migrated["findings"]), migrated["findings"]

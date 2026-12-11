@@ -88,10 +88,12 @@ Check each item before you report a port as done.
   `index.html`. Hash routes need nothing.
 - Window decorations, transparency, size limits and positions are not
   implemented. The page cannot hide its title bar.
-- There is no hidden window. A Tauri window with `visible: false` (other
-  than the first) is not opened at start; `show()` creates it and needs
-  `window:create` for its label; `hide()` closes it and loses its page
-  state. See
+- A Tauri window with `visible: false` (other than the first) gets
+  `"visible": false` in `tureen.json`: it opens hidden and keeps its page.
+  `show()` and `hide()` call `window.show` and `window.hide`, which need
+  `window:modify` with the window's label in the caller's window scope.
+  The first window stays visible, because Rust setup code that showed it is
+  not ported. See
   [hidden windows](../../../docs/guides/migrating.md#hidden-windows).
 - Each window runs its own copy of `commands.ts`. State that Rust kept in
   `manage` and shared between windows must go to `localStorage`, the store

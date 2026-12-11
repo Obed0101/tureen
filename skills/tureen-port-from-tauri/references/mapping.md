@@ -232,8 +232,8 @@ Shim: `tureen-shim/webviewWindow.ts`.
 | `WebviewWindow` | partial | `window:read` | A Window: one WebView per window; webview-only controls are logged no-ops. |
 | `getCurrentWebviewWindow` | partial | `window:read` | Same as getCurrentWindow. |
 | `getAllWebviewWindows` | partial | `window:read` | window.list. |
-| `WebviewOptions` | partial |  | Type; only url, title, width and height apply. |
-| `WindowOptions` | partial |  | Type; only url, title, width and height apply. |
+| `WebviewOptions` | partial |  | Type; only url, title, width, height and visible apply. |
+| `WindowOptions` | partial |  | Type; only url, title, width, height and visible apply. |
 
 ### `@tauri-apps/api/window`
 
@@ -243,7 +243,7 @@ Shim: `tureen-shim/window.ts`.
 | --- | --- | --- | --- |
 | `getCurrentWindow` | partial | `window:read` | Label from the page URL, confirmed by window.getInfo; see the Window rows. |
 | `getAllWindows` | partial | `window:read` | window.list. |
-| `Window` | partial | `window:read` | close, destroy, setTitle, setSize, setFocus, show (focus), title, innerSize, scale factor, theme, focus, resize and drag-drop events work; other controls are logged no-ops. |
+| `Window` | partial | `window:read` | close, destroy, setTitle, setSize, setFocus, show, hide, isVisible, title, innerSize, scale factor, theme, focus, resize and drag-drop events work; other controls are logged no-ops. |
 | `currentMonitor` | partial |  | Built from window.screen; one monitor only. |
 | `primaryMonitor` | partial |  | Built from window.screen; one monitor only. |
 | `availableMonitors` | partial |  | Built from window.screen; one monitor only. |
@@ -260,7 +260,7 @@ Shim: `tureen-shim/window.ts`.
 | `CloseRequestedEvent` | partial |  | Type; close requests are not reported to the page. |
 | `Theme` | mapped |  | Type. |
 | `Monitor` | mapped |  | Type. |
-| `WindowOptions` | partial |  | Type; only url, title, width and height apply. |
+| `WindowOptions` | partial |  | Type; only url, title, width, height and visible apply. |
 
 ### `@tauri-apps/plugin-autostart`
 
@@ -545,7 +545,7 @@ Tureen capabilities live in `tureen.json`:
 | `core:default` | `app:read`, `path:read`, `window:read`, `event:emit` (the migrator grants them). Remove what the app does not call. `listen` needs no permission. |
 | `core:event:allow-emit`, `allow-emit-to` | `event:emit`; an optional `scopes.event.allow` restricts the names |
 | `<plugin>:deny-<x>` | `deny: ["<the Tureen permission of allow-<x>>"]`: coarser than the Tauri command, never weaker. A deny without equivalent withholds all grants. |
-| `core:window:allow-close` / `allow-create` / `allow-set-title`, `allow-set-size`, `allow-set-focus` | `window:close` / `window:create` / `window:modify`, with a `window` scope of labels |
+| `core:window:allow-close` / `allow-create` / `allow-set-title`, `allow-set-size`, `allow-set-focus`, `allow-show`, `allow-hide` | `window:close` / `window:create` / `window:modify`, with a `window` scope of labels |
 | `fs:allow-<dir>-read[-recursive]`, `-meta` | `fs:read` + `scopes.fs.allow: ["$DIR/*"]` (`"$DIR/**"` if recursive) |
 | `fs:allow-<dir>-write[-recursive]` | `fs:write` + the same scope |
 | `fs:allow-read-*`, `allow-exists`, `allow-stat` | `fs:read` |
@@ -575,8 +575,9 @@ path or a design change.
 | --- | --- |
 | `identifier`, `productName`, `version` | `app.id`, `app.name`, `app.version` |
 | `app.windows[]` `label`, `title`, `width`, `height` | `windows[]` |
+| `app.windows[].visible: false` | `windows[].visible: false`, except on the first window; `show()` and `hide()` need `window:modify` |
 | `app.windows[].url` | `/` for `index.html`; `/<route>/` for client routes, copied by `postbuild.mjs --route` |
-| Other window options (`decorations`, `transparent`, `resizable`, `minWidth`, `x`, `visible`, ...) | Not implemented |
+| Other window options (`decorations`, `transparent`, `resizable`, `minWidth`, `x`, ...) | Not implemented |
 | `app.security.csp` (string) | `security.csp`; inline scripts are moved to files by `postbuild.mjs` |
 | `app.security.csp` null | Tureen default CSP (`script-src 'self'`) |
 | `app.security.assetProtocol` | Not implemented: `loadFileSrc` in the core shim |
