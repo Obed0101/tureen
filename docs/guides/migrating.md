@@ -128,13 +128,11 @@ references hold the [mapping tables](../../skills/tureen-port-from-tauri/referen
 and [pitfalls](../../skills/tureen-port-from-tauri/references/pitfalls.md).
 
 To install it, copy the `skills/tureen-port-from-tauri` directory into the
-skills directory of your agent. For Claude Code that is
-`.claude/skills/` in the project to port, or `~/.claude/skills/` for all
-projects:
+skills directory that your agent reads (see its documentation), for example:
 
 ```sh
-mkdir -p .claude/skills
-cp -R <tureen-checkout>/skills/tureen-port-from-tauri .claude/skills/
+mkdir -p <agent-skills-dir>
+cp -R <tureen-checkout>/skills/tureen-port-from-tauri <agent-skills-dir>/
 ```
 
 Agents that read the [Agent Skills](https://agentskills.io/specification)
