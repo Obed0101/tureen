@@ -235,8 +235,6 @@ Examples:
   tureen publish release/my-app-1.1.0-windows-x64.zip --key updates.key --out site --json
 ```
 
-See [Ship updates](updates.md) for a complete example.
-
 ## reload
 
 ```text
