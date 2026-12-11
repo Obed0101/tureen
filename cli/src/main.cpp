@@ -12,6 +12,8 @@
 #include "migrate.h"
 #include "session.h"
 #include "permissions.h"
+#include "help.h"
+#include "ui.h"
 #if defined(TUREEN_DIST)
 #include "build.h"
 #include "test_runner.h"
@@ -24,48 +26,69 @@ namespace tureen::cli { int pair_main(const std::string &,const std::vector<std:
 #endif
 namespace {
 
-void usage(std::FILE *f) {
-  std::fprintf(f,
-               "Usage: tureen <command> [options]\n\n"
-               "Project:\n"
-               "  migrate --from <kind> <dir>   Preview migration from tauri or electron (--write to apply)\n"
-               "  create <dir>          Create a project (--template vanilla|vite)\n"
-               "  info                  Project, dev runtime and sessions\n"
-               "  doctor                Check the environment and the project\n"
-               "  permissions list      Permissions, operations and capabilities\n"
-               "  permissions explain   Whether a window may call an operation, and why\n\n"
-               "Dev loop:\n"
-               "  dev                   Run the app with live reload (--detach for background)\n"
-#ifdef TUREEN_PAIRING
-               "  pair                  Show a two-minute pairing QR (--usb for adb reverse)\n"
-               "  devices | unpair      List devices or revoke a project grant\n"
-               "  dev --devices <list>  Preview static assets on paired IP:port endpoints\n"
-#endif
-               "  session list|stop     Running dev sessions (alias: daemon status|stop)\n"
-               "  logs                  Console and runtime logs (--follow, --since <cursor>)\n"
-               "  updates               Applied live updates and their latency\n"
-               "  reload                Reload pages (--level 2) or the manifest (--level 3)\n\n"
-               "Agents:\n"
-               "  test [--list]         Run WebView tests and collect failure evidence\n"
-               "  record | replay       Capture or replay a test session\n"
-               "  evidence get|collect  Inspect or collect a diagnostic bundle\n"
-               "  inspect [panel]       Local inspector URL or read-only panel data\n"
-               "  snapshot              Accessibility tree with element refs\n"
-               "  act <action> [ref]    click, type, select, press, hover, focus, scroll\n"
-               "  screenshot            PNG of a window (--out <file>)\n"
-               "  eval <expression>     Evaluate JavaScript in a window (dev only)\n"
-               "  call <operation>      Call an operation under the window's capabilities\n"
-               "  mcp serve --stdio     Model Context Protocol server\n"
-               "  agent OP [JSON]       Run a dev operation (--session or --project)\n"
-               "  schema ops            Print the dev operation input schemas\n\n"
-               "Build and store:\n"
-               "  worker serve          Serve paired remote builds\n"
-               "  build                 Package the app with a verified prebuilt runtime\n"
-               "  runtime list|fetch    Verified runtimes in the store\n"
-               "  cache status|gc|verify|import|budget   The global store (alias: store)\n"
-               "  clean                 Remove the project's .tureen/ directory\n\n"
-               "  version               Print the version\n\n"
-               "Every command accepts --help, and --json for machine output.\n");
+using namespace tureen::cli;
+
+int dispatch(const std::string &cmd, std::vector<std::string> rest);
+
+// Global flags: --color is handled here and removed; --json switches the
+// output layer to machine mode (no colors, progress lines or live view).
+bool global_flags(std::vector<std::string> &args, bool &json_out, int &code) {
+  ui::ColorMode color = ui::ColorMode::Auto;
+  std::vector<std::string> kept;
+  bool rest = false;
+  for (size_t i = 0; i < args.size(); i++) {
+    const std::string &a = args[i];
+    if (rest) {
+      kept.push_back(a);
+      continue;
+    }
+    if (a == "--") rest = true;
+    if (a == "--color" || a.rfind("--color=", 0) == 0) {
+      std::string v = a == "--color" ? (i + 1 < args.size() ? args[++i] : "") : a.substr(8);
+      if (!ui::parse_color(v, color)) {
+        bool j = std::find(args.begin(), args.end(), "--json") != args.end();
+        code = report({"E_USAGE", "--color expects auto, always or never", "for example --color never", kUsage}, j);
+        return false;
+      }
+      continue;
+    }
+    if (a == "--no-color") {
+      color = ui::ColorMode::Never;
+      continue;
+    }
+    if (a == "--json") json_out = true;
+    kept.push_back(a);
+  }
+  args = std::move(kept);
+  ui::configure(color, json_out);
+  return true;
+}
+
+int unknown_command(const std::string &cmd, bool json_out) {
+  std::string near = ui::suggest(cmd, help::names());
+  return report({"E_USAGE", "unknown command \"" + cmd + "\"",
+                 near.empty() ? "run `tureen --help` for the list of commands" : "did you mean `tureen " + near + "`?",
+                 kUsage},
+                json_out);
+}
+
+int help_main(const std::vector<std::string> &rest, bool json_out) {
+  std::vector<std::string> topics;
+  for (const auto &a : rest)
+    if (a.empty() || a[0] != '-') topics.push_back(a);
+  if (json_out) {
+    print_ok(help::catalog());
+    return 0;
+  }
+  if (topics.empty()) {
+    help::print_usage(stdout);
+    return 0;
+  }
+  if (!help::find(topics[0]) || topics[0] == "help") return unknown_command(topics[0], false);
+  set_command(topics[0]);
+  int rc = dispatch(topics[0], {"--help"});
+  if (rc == 0) help::print_examples(topics[0]);
+  return rc;
 }
 
 }  // namespace
@@ -74,15 +97,33 @@ int main(int argc, char **argv) {
 #if defined(SIGPIPE)
   std::signal(SIGPIPE, SIG_IGN);
 #endif
-  using namespace tureen::cli;
   std::vector<std::string> args(argv + 1, argv + argc);
-  if (args.empty() || args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
-    usage(args.empty() ? stderr : stdout);
-    return args.empty() ? kUsage : 0;
+  bool json_out = false;
+  int code = 0;
+  if (!global_flags(args, json_out, code)) return code;
+  if (args.empty()) {
+    help::print_usage(stderr);
+    return kUsage;
   }
   const std::string cmd = args[0];
-  if (cmd == "test" || cmd == "record" || cmd == "replay") start_lock_client("test");
   std::vector<std::string> rest(args.begin() + 1, args.end());
+  if (cmd == "help" || cmd == "--help" || cmd == "-h") return help_main(rest, json_out);
+  if (cmd != "--version" && !help::find(cmd)) return unknown_command(cmd, json_out);
+  set_command(cmd);
+  bool wants_help = false;
+  for (const auto &a : rest) {
+    if (a == "--") break;
+    wants_help = wants_help || a == "--help" || a == "-h";
+  }
+  int rc = dispatch(cmd, rest);
+  if (wants_help && rc == 0 && !json_out) help::print_examples(cmd);
+  return rc;
+}
+
+namespace {
+
+int dispatch(const std::string &cmd, std::vector<std::string> rest) {
+  if (cmd == "test" || cmd == "record" || cmd == "replay") start_lock_client("test");
   if (cmd == "version" || cmd == "--version") {
     bool json_out = !rest.empty() && rest[0] == "--json";
     if (json_out)
@@ -149,7 +190,7 @@ int main(int argc, char **argv) {
                   json_out);
 #endif
   }
-  std::fprintf(stderr, "tureen: unknown command \"%s\"\n\n", cmd.c_str());
-  usage(stderr);
-  return kUsage;
+  return unknown_command(cmd, std::find(rest.begin(), rest.end(), "--json") != rest.end());
 }
+
+}  // namespace

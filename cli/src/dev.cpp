@@ -28,6 +28,7 @@
 
 #include "manifest.h"
 #include "session.h"
+#include "ui.h"
 
 #if !defined(_WIN32)
 #include "console_location.h"
@@ -276,6 +277,7 @@ class Host {
   int exit_code = 0;
   bool stopping = false;
   std::string stop_reason;
+  ui::DevStatus status;  // live status view (terminal only)
 
   // ---- output ----
   void emit(Value v) {
@@ -293,7 +295,15 @@ class Host {
     std::fflush(stdout);
   }
   void human(const std::string &line) {
-    if (!json_out) std::fprintf(stderr, "%s\n", line.c_str());
+    if (!json_out) status.print(line);
+  }
+  void refresh_status() {
+    if (!status.on()) return;
+    status.windows.assign(windows.begin(), windows.end());
+    status.clients = 0;
+    for (const auto &c : conns)
+      if (!c.second.runtime) status.clients++;
+    status.tick();
   }
 
   void log(const std::string &level, const std::string &source, const std::string &text,
@@ -330,9 +340,12 @@ class Host {
       v.set("message", Value::string(e.text));
       emit(std::move(v));
     }
+    if (level == "error") status.errors++;
+    if (level == "warn" || level == "warning") status.warnings++;
     if (!json_out && (verbose || level == "error" || level == "warn")) {
-      std::fprintf(stderr, "[%s] %s%s%s\n", level.c_str(), e.text.c_str(), e.source.empty() ? "" : "  (",
-                   e.source.empty() ? "" : (e.source + ")").c_str());
+      ui::Style style = level == "error" ? ui::Style::Red : level == "warn" ? ui::Style::Yellow : ui::Style::Dim;
+      status.print(ui::paint(stderr, style, "[" + level + "]") + " " + e.text +
+                   (e.source.empty() ? "" : "  (" + e.source + ")"));
     }
   }
 
@@ -362,6 +375,13 @@ class Host {
     emit(u);
     std::string names;
     for (const auto &f : files_changed) names += (names.empty() ? "" : ", ") + f;
+    if (ok) {
+      status.reloads++;
+      status.last_update = "level " + std::to_string(level) + " " + reason + " in " +
+                           std::to_string(applied_ms - write_ms) + " ms";
+    } else {
+      status.failed++;
+    }
     if (ok)
       human("update level " + std::to_string(level) + " (" + reason + ") in " +
             std::to_string(applied_ms - write_ms) + " ms: " + names);
@@ -775,6 +795,9 @@ class Host {
     ev.set("type", Value::string("ready"));
     ev.set("runtimeVersion", hello.get("version") ? *hello.get("version") : Value());
     emit(ev);
+    status.state = "running";
+    status.url = info.url;
+    status.runtime = str_arg(hello, "version");
     human("tureen dev: session " + info.id + " ready (" + info.mode + ", " + info.url + ")");
     if (ready_fd >= 0) {
       Value r = session_json(info);
@@ -1107,6 +1130,7 @@ class Host {
         next_scan = now_ms() + 50;
       }
       expire();
+      refresh_status();
     }
     return exit_code;
   }
@@ -1168,13 +1192,14 @@ const char *kHelp =
     "  --detach         run in the background; print the session and exit\n"
     "  --no-vite        serve frontend.root from disk even if Vite is installed\n"
     "  --json           NDJSON events on stdout\n"
-    "  --verbose        print every console message\n";
+    "  --verbose        print every console message\n"
+    "  --no-status      no live status view (shown when stdout and stderr are terminals)\n";
 
 }  // namespace
 
 int dev_main(const std::vector<std::string> &argv) {
   std::string perr;
-  auto a = parse_args(argv, {"--json", "--detach", "--no-vite", "--verbose", "--quiet", "--help"}, {"--project"}, perr);
+  auto a = parse_args(argv, {"--json", "--detach", "--no-vite", "--verbose", "--quiet", "--no-status", "--help"}, {"--project"}, perr);
   bool json_out = a ? a->has("--json") : false;
   if (!a) return report({"E_USAGE", perr, "tureen dev --help", kUsage}, json_out);
   if (a->has("--help")) {
@@ -1369,8 +1394,16 @@ int dev_main(const std::vector<std::string> &argv) {
     h.shutdown_children();
     return report(e, h.json_out);
   }
+  if (!h.json_out && !a->has("--no-status") && h.status.enable()) {
+    h.status.app = manifest->app.name + " (" + manifest->app.id + " " + manifest->app.version + ")";
+    h.status.session = h.info.id;
+    h.status.mode = mode;
+    h.status.url = h.info.url;
+    h.status.started_ms = h.info.started_ms;
+  }
   h.watch_tick(true);
   int rc = h.loop();
+  h.status.close();
   if (!h.stop_reason.empty()) h.human("tureen dev: " + h.stop_reason);
   if (h.ready_fd >= 0) {
     std::string tail;

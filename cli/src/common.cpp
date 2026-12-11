@@ -1,5 +1,7 @@
 #include "common.h"
 
+#include "ui.h"
+
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -32,24 +34,38 @@ namespace tureen::cli {
 
 const char *version() { return "0.6.0"; }
 
-int report(const Error &e, bool json_out) {
+namespace {
+std::string g_command;
+}
+
+void set_command(const std::string &name) { g_command = name; }
+
+int report(const Error &e0, bool json_out) {
+  Error e = e0;
+  if (e.fix.empty() && e.code == "E_USAGE" && !g_command.empty())
+    e.fix = "run `tureen " + g_command + " --help`";
+  if (e.fix.empty()) e.fix = ui::default_fix(e.code);
+  std::string docs = ui::docs_url(e.code);
   if (json_out) {
     json::Value err = json::Value::object();
     err.set("code", json::Value::string(e.code));
     err.set("message", json::Value::string(e.message));
-    if (!e.fix.empty()) {
-      json::Value fix = json::Value::array();
-      fix.push(json::Value::string(e.fix));
-      err.set("fix", std::move(fix));
-    }
+    json::Value fix = json::Value::array();
+    if (!e.fix.empty()) fix.push(json::Value::string(e.fix));
+    err.set("fix", std::move(fix));
+    err.set("hint", json::Value::string(e.fix));
+    err.set("docs", json::Value::string(docs));
+    err.set("exit", json::Value::number(e.exit));
     json::Value v = json::Value::object();
     v.set("ok", json::Value::boolean(false));
     v.set("error", std::move(err));
     std::printf("%s\n", json::write(v).c_str());
     std::fflush(stdout);
   } else {
-    std::fprintf(stderr, "error[%s]: %s\n", e.code.c_str(), e.message.c_str());
-    if (!e.fix.empty()) std::fprintf(stderr, "  fix:   %s\n", e.fix.c_str());
+    std::string head = ui::paint(stderr, ui::Style::Red, "error[" + e.code + "]");
+    std::fprintf(stderr, "%s: %s\n", head.c_str(), e.message.c_str());
+    if (!e.fix.empty()) std::fprintf(stderr, "  %s   %s\n", ui::paint(stderr, ui::Style::Bold, "fix:").c_str(), e.fix.c_str());
+    std::fprintf(stderr, "  %s  %s\n", ui::paint(stderr, ui::Style::Dim, "docs:").c_str(), docs.c_str());
   }
   return e.exit;
 }
@@ -136,6 +152,10 @@ std::optional<Args> parse_args(const std::vector<std::string> &argv, const std::
       a.options.emplace_back(name, value);
     } else {
       error = "unknown option " + name;
+      std::vector<std::string> known = flags;
+      known.insert(known.end(), valued.begin(), valued.end());
+      std::string near = ui::suggest(name, known);
+      if (!near.empty()) error += " (did you mean " + near + "?)";
       return std::nullopt;
     }
   }
