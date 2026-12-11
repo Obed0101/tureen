@@ -42,109 +42,160 @@ operation. Say "not implemented" when Tureen has no equivalent.
 Work on a clean checkout of the Tauri project, on a new branch. Do not run
 the project's build scripts or package scripts to inspect it.
 
-### 1. Inventory
-
 ```sh
 tureen migrate --from tauri <dir> --report --json > port-report.json
+tureen migrate --from tauri <dir> --write
+npm install && tureen dev
+# port each entry of tureen-shim/commands.ts
+tureen migrate --from tauri <dir> --check
 ```
 
-The report is read-only. It lists each item with a `status`:
+### 1. Inventory
+
+The report is read-only. Every row has `file`, `line` (`0` means the whole
+file), `item`, `status`, `tureen`, `note` and `docs`, a link to the section
+of [docs/guides/migrating.md](../../docs/guides/migrating.md) that explains
+it. Statuses:
 
 | Status | Meaning |
 | --- | --- |
-| `mapped` | Same behavior in Tureen; the migrator can rewrite it. |
-| `partial` | A Tureen module covers it with a different shape or fewer options. Read `note`. |
-| `manual` | Needs a port decision (commands, native Rust, app permissions). |
-| `not-implemented` | No Tureen equivalent. Listed again in `gaps`. |
+| `mapped` | Same behavior through the shims or the configuration. |
+| `partial` | Works with the limits in `note`. No-ops warn once in the console. |
+| `manual` | Needs a port decision (commands, native Rust, app plugins). |
+| `not-implemented` | No Tureen equivalent. Has an `issue` title; listed again in `gaps`. |
 | `n.a.` | Not needed in Tureen. |
 
-Sections: `commands` (with parameters, injected types and result schemas),
-`invokes` (frontend calls and the operation they map to), `events`,
-`plugins` (from Cargo.toml, Rust and imports), `capabilities` with
-`suggested.permissions` and `suggested.scopes`, `frontend` imports, `native`
-Rust (state, setup hooks, `std::fs`, `Command`, URI schemes), `gaps` and
-`findings`. Read `gaps` first and tell the user which features cannot be
-ported before you change code.
+Sections: `commands` (parameters, injected types, result schemas),
+`invokes`, `events`, `plugins` (Cargo.toml, Rust and imports),
+`capabilities`, `frontend` imports, `native` Rust (state, setup hooks,
+`std::fs`, `Command`, URI schemes) and `project` (configuration, window
+options, inline scripts, client routers, stores). `suggested` lists the
+Tureen permissions and scopes. Read `gaps` first and tell the user which
+features cannot be ported before you change code.
 
-`--module <name>` sets the operation prefix (default: the Cargo package name
-reduced to `[a-z0-9]`, or `backend`). Choose it once; it appears in every
-operation name.
+### 2. Write the configuration and the shims
 
-### 2. Configuration and imports
+`--write` creates `tureen.json`, `tureen-shim/` and the reports, and refuses
+to replace any of them. With a Vite config at the project root it wraps the
+exported config in `withTureenShim`: every `@tauri-apps/*` import, including
+imports in dependencies, resolves to a TypeScript shim that keeps the Tauri
+call shape. Do not rewrite the frontend imports. Without Vite, or if the
+config cannot be patched, the report has a `manual` "bundler aliases" row:
+add the aliases from `tureen-shim/vite.mjs` (`aliases`) to the bundler by
+hand.
 
-```sh
-tureen migrate --from tauri <dir>            # preview: JSON, report, diff
-tureen migrate --from tauri <dir> --write    # apply
-```
+Check what the migrator could not translate:
 
-This writes `tureen.json` (app, windows, CSP, dev URL, safe capabilities),
-`migration-report.json` and `migration-report.md`, and rewrites imports that
-have a safe mapping (event `listen`/`emit`, clipboard text, `openUrl`, app
-directories, app name and version, `exit`, message dialogs, notifications,
-log functions). Other imports stay and are listed in the report.
+- Capabilities. A `deny` without equivalent, a linked capability file or a
+  remote window withholds **all** grants. Write the capabilities from
+  `suggested`; see [mapping.md](references/mapping.md#permissions).
+- `frontend.buildCommand` must end with
+  `node tureen-shim/postbuild.mjs <dist>`. It moves inline scripts to files,
+  because the Tureen CSP has no `'unsafe-inline'`, and copies `index.html` to
+  each window route (`--route /settings/`).
+- Window options that Tureen lacks (`decorations`, `transparent`,
+  `minWidth`, ...) are `not-implemented` rows. Tell the user.
 
-If any capability input cannot be translated, **all** generated grants are
-withheld. Write the capabilities yourself from `suggested` in the report;
-see [mapping.md](references/mapping.md#permissions).
+### 3. Run the unchanged frontend
 
-### 3. Commands
+`npm install && tureen dev`. The page should load. Calls of app commands
+reject with "command not ported" until step 4. Fix console errors from
+`tureen logs`. Explain each denial with
+`tureen permissions explain <op> --args '<json>' --json` and grant the
+narrowest permission and scope that allows it.
 
-Decide the port of each command (see above). If any command will become a
-native operation, or to get typed wrappers, run:
+### 4. Commands
 
-```sh
-tureen migrate --from tauri <dir> --stubs --module <name> --write
-```
-
-It adds `tureen-port/ops/<name>.json`, `tureen-port/native/<name>_ops.cpp`
-and `tureen-port/src/<name>.ts`, and renames literal `invoke("save_note")`
-calls to `invoke("<name>.saveNote")` where the file can be rewritten safely.
-It refuses to run if `tureen-port/` exists. Each C++ handler fails with
-`E_UNSUPPORTED` until you port its body.
-
-For a TypeScript port, implement the function in `src/` with the same name
-and parameters as the wrapper in `tureen-port/src/<name>.ts`, change the
-callers, and delete the wrapper. For C++ follow
+Each `#[tauri::command]` has an entry in `tureen-shim/commands.ts` with an
+`<Name>Args` interface typed from the Rust parameters and `serde` types, and
+a comment with the Rust signature and location. Port each body, in this
+order of preference (see the top of this file): TypeScript over the SDK
+modules, a declared process command, or a native operation from
+`tureen migrate --stubs --module <name> --write`, which writes
+`tureen-port/` and makes `commands.ts` call the operations. For C++ follow
 [rust-to-cpp.md](references/rust-to-cpp.md).
 
-### 4. Events, plugins and native Rust
+Keep the keys the page sends: Tauri converts `snake_case` parameters to
+`camelCase` unless the command uses `rename_all`. The `Args` interface
+already does.
 
-- Rename events whose names contain `/` or spaces. Tureen event names allow
-  letters, digits and `_ . : -`.
-- `listen` needs no permission; `event.emit` needs `event:emit` and an event
-  scope listing the names.
-- Port each plugin with [mapping.md](references/mapping.md#plugins).
-- Port `manage`, `setup`, `std::fs`, `Command::new` and HTTP clients with the
-  rows of the `native` section.
+### 5. Events, plugins and native Rust
 
-### 5. Test loop
+- The event shim replaces `/` with `.` in names. A native emitter must use
+  the renamed name. Events emitted from Rust are `manual`: emit them from
+  the page after the ported command, or from a custom host.
+- Port each plugin with [mapping.md](references/mapping.md#plugins). Plugin
+  calls made from Rust (fs, http, sql, store) are part of the command
+  bodies.
+- `manage`, `setup`, window events and background tasks: keep the state in a
+  TypeScript module, or port them to a custom host.
 
-1. `tureen doctor --json` until the manifest is valid.
-2. `tureen dev` and open the app. Fix console errors from `tureen logs`.
-3. Explain each denial with
-   `tureen permissions explain <op> --args '<json>' --json` and grant the
-   narrowest permission and scope that allows it.
-4. Write tests in `tests/*.test.ts` with `@tureen/test`. Mock app operations
-   that the dev runtime does not have:
-   `app.mock("<name>.saveNote", 1)` returns `1` as the result. Assert calls with
-   `expect(app.ipc).toHaveCalled("<name>.saveNote")` and denials with
-   `expect(app.permissions).toHaveNoDenials()`. See
+### 6. Tests
+
+1. Write tests in `tests/*.test.ts` with `@tureen/test`. Mock operations
+   that the dev runtime does not have: `app.mock("<name>.saveNote", 1)`.
+   Assert calls with `expect(app.ipc).toHaveCalled("<name>.saveNote")` and
+   denials with `expect(app.permissions).toHaveNoDenials()`. See
    [docs/guides/testing.md](../../docs/guides/testing.md).
-5. `tureen test --json`. On failure read
+2. `tureen test --json`. On failure read
    `.tureen/evidence/<id>/summary.json` before changing code.
-6. With an MCP client, the same steps are the `tureen_project_doctor`,
+3. With an MCP client, the same steps are the `tureen_project_doctor`,
    `tureen_dev_start`, `tureen_logs_query`, `tureen_permissions_explain`,
    `tureen_ui_snapshot` and `tureen_test_run` tools.
 
-### 6. Verify and report
+### 7. Check and report
 
-- `tureen migrate --from tauri <dir> --report` again: every `invoke` must
-  map to a Tureen operation or a local function.
-- No `@tauri-apps/*` import remains: `grep -rn "@tauri-apps" src`.
-- Every operation the app calls is allowed for the window that calls it,
-  and nothing more.
-- Tell the user what is ported, what runs only with mocks, and each gap
-  with its `not-implemented` note. Do not claim behavioral equivalence
-  without running the app on each target platform.
+`tureen migrate --from tauri <dir> --check --json` exits 0 when nothing is
+pending. It lists `not-implemented` calls without failing. Then go through
+the final checklist.
+
+## Final checklist
+
+Configuration:
+
+- [ ] `tureen doctor --json` reports a valid manifest.
+- [ ] `app.id`, `name` and `version` are right; the identifier is valid.
+- [ ] Each Tauri window has a Tureen window with the same label; client
+      routes are copied by `postbuild.mjs --route`.
+- [ ] `security.csp` has no `'unsafe-inline'` and the built pages have no
+      inline scripts left.
+- [ ] `frontend` runs the dev server and the build; `tureen build` succeeds.
+- [ ] Deep-link schemes and single instance are under `modules.deeplink`.
+
+Frontend:
+
+- [ ] The Vite config uses `withTureenShim`, or the bundler has the aliases.
+- [ ] `tureen-shim/` matches this CLI's shims (`--check` lists differences).
+- [ ] No `manual` row is left in `frontend`, `invokes` and `events`.
+- [ ] Each `partial` row used by the app was read and accepted.
+- [ ] `window.__TAURI__` is not used (`withGlobalTauri` has no equivalent).
+- [ ] `convertFileSrc` calls use `loadFileSrc` from the core shim.
+
+Commands and native code:
+
+- [ ] No `notPorted(` is left in `tureen-shim/commands.ts`.
+- [ ] Each ported command validates its arguments and keeps its result
+      shape and error strings.
+- [ ] State from `manage` lives in one place; `setup` work runs at start.
+- [ ] Generated C++ handlers no longer return `E_UNSUPPORTED`, or the user
+      knows the app needs a custom host.
+
+Permissions:
+
+- [ ] Every operation the app calls is allowed for the window that calls
+      it, and nothing more. Each `deny` of Tauri is kept.
+- [ ] Fs scopes are no wider than the Tauri scopes; no `$HOME/**`.
+- [ ] HTTP and process scopes name each URL and command.
+- [ ] `tureen test` shows no denials.
+
+Platforms and gaps:
+
+- [ ] Linux-only modules used by the app are listed for the user.
+- [ ] Each `not-implemented` row is removed, worked around or reported
+      with its `issue` title.
+- [ ] The app was run with `tureen dev` on each target platform; do not
+      claim behavioral equivalence otherwise.
+- [ ] The user has the list of what is ported, what runs only with mocks
+      and each gap.
 
 Read [pitfalls.md](references/pitfalls.md) before finishing.
