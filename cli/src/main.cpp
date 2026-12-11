@@ -65,9 +65,9 @@ bool global_flags(std::vector<std::string> &args, bool &json_out, int &code) {
 }
 
 int unknown_command(const std::string &cmd, bool json_out) {
-  std::string near = ui::suggest(cmd, help::names());
+  std::string close_match = ui::suggest(cmd, help::names());
   return report({"E_USAGE", "unknown command \"" + cmd + "\"",
-                 near.empty() ? "run `tureen --help` for the list of commands" : "did you mean `tureen " + near + "`?",
+                 close_match.empty() ? "run `tureen --help` for the list of commands" : "did you mean `tureen " + close_match + "`?",
                  kUsage},
                 json_out);
 }

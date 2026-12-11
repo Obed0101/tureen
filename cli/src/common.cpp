@@ -154,8 +154,8 @@ std::optional<Args> parse_args(const std::vector<std::string> &argv, const std::
       error = "unknown option " + name;
       std::vector<std::string> known = flags;
       known.insert(known.end(), valued.begin(), valued.end());
-      std::string near = ui::suggest(name, known);
-      if (!near.empty()) error += " (did you mean " + near + "?)";
+      std::string close_match = ui::suggest(name, known);
+      if (!close_match.empty()) error += " (did you mean " + close_match + "?)";
       return std::nullopt;
     }
   }

@@ -161,9 +161,12 @@ check("doctor prints an ASCII table", code == 0 and "| STATUS | CHECK" in out an
 check("doctor has no escape sequences when piped", ESC not in out)
 code, out, err = run("doctor", "--project", str(app), "--color", "always", env=denv)
 check("doctor --color always colors the status", ESC + "32mok" in out, out[:200])
-code, out, err = run("doctor", "--project", str(app), env={"TUREEN_DEV_RUNTIME": str(fake), "DISPLAY": "", "WAYLAND_DISPLAY": ""})
-check("doctor errors carry a fix and the exit code", code == 4 and "fix: run in a desktop session" in out and
-      "(exit 4)" in out, out)
+broken = WORK / "broken-runtime"
+broken.write_text("#!/bin/sh\nexit 1\n")
+broken.chmod(0o700)
+code, out, err = run("doctor", "--project", str(app), env={**denv, "TUREEN_DEV_RUNTIME": str(broken)})
+check("doctor errors carry a fix and the exit code", code == 4 and "| ERROR " in out and
+      re.search(r"^\|\s+\|\s+\|\s+fix: ", out, re.M) and "(exit 4)" in out, out)
 
 
 # ---- dev status view under a pseudo-terminal ---------------------------
