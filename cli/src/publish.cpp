@@ -461,6 +461,14 @@ int publish_main(const std::vector<std::string> &argv) {
     if (rc != 0)
       return report({"E_SIGN_FAILED", "minisign failed (exit " + std::to_string(rc) + ")", "", kFailure}, json_out);
     auto sig = read_file(sig_path.string(), 4096);
+    // minisign 2.0 writes <file>.minisig2 in a format the runtime does not verify.
+    const fs::path sig2 = out / (manifest_name + ".minisig2");
+    if (!sig && fs::exists(sig2, ec)) {
+      fs::remove(sig2, ec);
+      return report({"E_SIGN_FAILED", "minisign 2.0 signatures are not supported; Tureen verifies the minisign 0.x format",
+                     "sign with minisign 0.12 (or earlier) and a key pair it created", kFailure},
+                    json_out);
+    }
     minisign::Result v = sig ? minisign::verify(manifest_text, *sig, keys) : minisign::Result{};
     if (!v.ok) {
       fs::remove(sig_path, ec);

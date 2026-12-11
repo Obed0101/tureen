@@ -192,14 +192,18 @@ jobs:
           grep -q '^ok   updater_signed_manifest' updater-modules.log
       - name: Updates end to end (tureen publish, trial, commit, rollback)
         run: |
-          brew install minisign
-          mkdir -p upd-key && minisign -G -W -p upd-key/pub -s upd-key/sec
+          # minisign 2.0 (Homebrew) uses a new format; Tureen verifies 0.x.
+          curl -fsSL --retry 2 -o minisign.zip \
+            https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-macos.zip
+          echo "89000b19535765f9cffc65a65d64a820f433ef6db8020667f7570e06bf6aac63  minisign.zip" | shasum -a 256 -c -
+          mkdir -p minisign && unzip -o -q minisign.zip -d minisign && chmod +x minisign/minisign
+          mkdir -p upd-key && ./minisign/minisign -G -W -p upd-key/pub -s upd-key/sec
           cmake -S runtime -B build-upd -DCMAKE_BUILD_TYPE=Release -DTUREEN_RUNTIME_PROFILE=full \
             -DTUREEN_TRUSTED_KEYS="$(sed -n 2p upd-key/pub)" -DTUREEN_TESTS=OFF
           cmake --build build-upd -j 4 --target tureen tureen-release tureen-runtime
           python3 runtime/ci/update_e2e.py --tureen build-upd/tureen --release build-upd/tureen-release \
             --runtime build-upd/tureen-runtime --profile full --key upd-key --notices runtime/NOTICES.txt \
-            --work "$RUNNER_TEMP/update-e2e"
+            --work "$RUNNER_TEMP/update-e2e" --minisign "$PWD/minisign/minisign"
       - name: App self-tests
         run: |
           for app in hello stream; do

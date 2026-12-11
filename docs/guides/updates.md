@@ -50,6 +50,13 @@ minisign -G -p updates.pub -s updates.key
 
 `updates.pub` has two lines; the second line (`RW...`) is the public key.
 
+Use minisign 0.12 or earlier. minisign 2.0 creates keys and signatures
+(`.minisig2`) in a new format that Tureen does not verify (**not
+implemented**); `tureen publish` stops with `E_SIGN_FAILED` when it sees
+one. Some package managers (Homebrew, for example) already install 2.0;
+the [0.12 release](https://github.com/jedisct1/minisign/releases/tag/0.12)
+has binaries for Linux, macOS and Windows.
+
 ## 2. Configure the app
 
 Add the updater to `tureen.json`, grant its permissions to the window that

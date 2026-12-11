@@ -192,6 +192,7 @@ once releases begin.
   app's keys, a directory for any static host), with `--json`; the
   [Ship updates](docs/guides/updates.md) guide; and an end-to-end update
   test (`runtime/ci/update_e2e.py`) on Linux, Windows and macOS.
+  minisign 2.0 signatures (`.minisig2`) stop with `E_SIGN_FAILED`.
 
 ### Changed
 
