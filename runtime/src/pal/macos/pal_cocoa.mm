@@ -2,6 +2,7 @@
 //  - message channel: WKScriptMessageHandlerWithReply ("tureen")
 //  - byte channel:    WKURLSchemeHandler on tureen://
 // The standard-module services are in pal_cocoa_modules.mm.
+#include <cstdio>
 #include <map>
 #include <set>
 #include <string>
@@ -134,7 +135,9 @@ static void finish_initial_load(tureen_window *w, bool ok) {
   if (!known(w)) return;
   NSURL *url = w->view.URL;
   std::string origin = std::string(url.scheme.UTF8String ?: "") + "://" + (url.host.UTF8String ?: "");
-  callback(ok && w->main_status >= 200 && w->main_status < 300 && origin == g_scheme + "://app");
+  ok = ok && w->main_status >= 200 && w->main_status < 300 && origin == g_scheme + "://app";
+  if (!ok) std::fprintf(stderr, "tureen: first page load: status %d, origin %s\n", w->main_status, origin.c_str());
+  callback(ok);
 }
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
   finish_initial_load(self.w, true);

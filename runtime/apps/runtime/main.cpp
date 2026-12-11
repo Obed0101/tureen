@@ -173,16 +173,20 @@ int main(int argc, char **argv) {
   std::string manifest = assets->pack().manifest;
 #if defined(TUREEN_HAVE_UPDATER)
   if (probe || trial) {
+    auto fail = [](const char *why) {
+      std::fprintf(stderr, "tureen: update check: %s\n", why);
+      return 2;
+    };
     auto m = tureen::parse_manifest(manifest, error);
-    if (!m || !tureen::parse_module_config(m->modules, error)) return 2;
+    if (!m || !tureen::parse_module_config(m->modules, error)) return fail("invalid tureen.json in the asset pack");
     std::ifstream identity(exe.parent_path() / ".tureen-identity");
     std::string id, version;
     if (!std::getline(identity, id) || !std::getline(identity, version) ||
-        m->app.id != id || m->app.version != version) return 2;
+        m->app.id != id || m->app.version != version) return fail("the slot identity does not match the asset pack");
     const std::string url = m->windows.empty() ? "/index.html" : m->windows.front().url;
     std::string entry = url.substr(0, url.find_first_of("?#"));
     if (entry == "/") entry = "/index.html";
-    if (!assets->lookup(entry)) return 2;
+    if (!assets->lookup(entry)) return fail("the first page is not in the asset pack");
     if (probe) return tureen::update::kHealthy;
   }
 #endif
@@ -191,6 +195,7 @@ int main(int argc, char **argv) {
   tureen::WindowOptions opts;
 #if defined(TUREEN_HAVE_UPDATER)
   if (trial) opts.initial_load = [](int ok) {
+    if (!ok) std::fputs("tureen: update trial: the first page did not load\n", stderr);
     if (!ok || !tureen::update::signal_ready(ready)) std::_Exit(2);
   };
 #endif
