@@ -17,8 +17,8 @@ export function notImplemented(api: string, detail = "not implemented in Tureen"
   return Promise.reject(unsupported(api, detail));
 }
 
-export function unsupported(api: string, detail = "not implemented in Tureen"): Error {
-  const message = `${api}: ${detail} (see docs/guides/migrating.md#not-implemented)`;
+export function unsupported(api: string, detail = "not implemented in Tureen", section = "not-implemented"): Error {
+  const message = `${api}: ${detail} (see docs/guides/migrating.md#${section})`;
   try {
     return new TureenError("E_UNSUPPORTED", message);
   } catch {
@@ -38,9 +38,19 @@ export function eventName(name: string): string {
 
 function guessLabel(): string {
   const path = typeof location === "undefined" ? "/" : location.pathname;
+  const query = typeof location === "undefined" ? "" : location.search;
   const strip = (p: string) => p.replace(/\/index\.html$/, "/").replace(/\/+$/, "") || "/";
+  const split = (url: string) => {
+    const q = url.search(/[?#]/);
+    return q < 0 ? [url, ""] : [url.slice(0, q), url[q] === "?" ? url.slice(q).replace(/#.*$/, "") : ""];
+  };
   const here = strip(path);
-  for (const w of windows) if (strip(w.url ?? "/") === here) return w.label;
+  // Windows that differ only by query ("/?view=settings") match on both.
+  for (const w of windows) {
+    const [p, q] = split(w.url ?? "/");
+    if (strip(p) === here && q === query) return w.label;
+  }
+  for (const w of windows) if (strip(split(w.url ?? "/")[0]) === here) return w.label;
   return windows[0]?.label ?? "main";
 }
 

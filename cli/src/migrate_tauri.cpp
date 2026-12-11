@@ -228,6 +228,9 @@ TypeInfo type_of(const std::vector<RTok> &t, size_t a, size_t b, int depth = 0) 
     return info;
   }
   if (oneof(n, {"String", "str", "char", "OsString", "OsStr", "Url", "Uuid"})) info.schema = typed("string");
+  // chrono and time serialize dates as ISO 8601 / RFC 3339 strings.
+  else if (oneof(n, {"DateTime", "NaiveDateTime", "NaiveDate", "NaiveTime", "OffsetDateTime", "PrimitiveDateTime"}))
+    info.schema = typed("string");
   else if (oneof(n, {"PathBuf", "Path"}))
     info.schema = typed("string", "Path: check it against an fs scope with Runtime::check_scope.");
   else if (n == "bool") info.schema = typed("boolean");
@@ -1028,29 +1031,62 @@ Mapping map_permission(const V &perm, V &permissions, V &scopes) {
 }
 
 namespace {
-// "Rust type models::Note<'a>: declare its fields." -> "Note"
-S declared_name(const V &schema) {
+// "Rust type models::Note<'a>: declare its fields." -> {"Note", "models"}:
+// the name and the module just before it, if any.
+std::pair<S, S> declared_name(const V &schema) {
   auto d = schema.get("description");
   if (!d || !d->is_string() || d->text().rfind("Rust type ", 0) != 0) return {};
-  S x = d->text().substr(10);
+  S x = d->text().substr(10), module;
   size_t end = x.find_first_of("<:");
   while (end != S::npos && x.compare(end, 2, "::") == 0) {
+    S seg = x.substr(0, end);
+    if (seg != "crate" && seg != "self" && seg != "super") module = seg;
     x = x.substr(end + 2);
     end = x.find_first_of("<:");
   }
-  return x.substr(0, end);
+  return {x.substr(0, end), module};
 }
-V resolve(const V &schema, const std::map<S, const RustType *> &types, int depth) {
-  S name = declared_name(schema);
+
+// "src-tauri/src/sampling.rs" and "src-tauri/src/sampling/mod.rs" -> "sampling"
+S module_of(const S &file) {
+  auto base = [](const S &p) { size_t k = p.rfind('/'); return k == S::npos ? p : p.substr(k + 1); };
+  S name = base(file);
+  if (name.size() > 3 && name.compare(name.size() - 3, 3, ".rs") == 0) name.resize(name.size() - 3);
+  if (name != "mod") return name;
+  size_t k = file.rfind('/');
+  return k == S::npos ? S() : base(file.substr(0, k));
+}
+
+using Types = std::map<S, std::vector<const RustType *>>;
+
+// A name declared in several modules resolves by its path (crate::sampling::Snapshot)
+// or, without a path, to the declaration in the file that uses it.
+const RustType *pick(const Types &types, const S &name, const S &module, const S &file) {
   auto it = types.find(name);
-  if (!name.empty() && it != types.end() && depth < 4) return resolve(it->second->schema, types, depth + 1);
+  if (name.empty() || it == types.end()) return nullptr;
+  if (it->second.size() == 1) return it->second[0];
+  const RustType *found = nullptr;
+  for (auto *t : it->second) {
+    bool match = module.empty() ? t->file == file : module_of(t->file) == module;
+    if (match) {
+      if (found) return nullptr;
+      found = t;
+    }
+  }
+  return found;
+}
+
+V resolve(const V &schema, const Types &types, const S &file, int depth) {
+  auto [name, module] = declared_name(schema);
+  if (depth < 4)
+    if (auto *t = pick(types, name, module, file)) return resolve(t->schema, types, t->file, depth + 1);
   if (!schema.is_object()) return schema;
   V out = V::object();
   for (auto &f : schema.fields()) {
-    if (f.first == "items") out.set(f.first, resolve(f.second, types, depth + 1));
+    if (f.first == "items") out.set(f.first, resolve(f.second, types, file, depth + 1));
     else if (f.first == "properties") {
       V props = V::object();
-      for (auto &p : f.second.fields()) props.set(p.first, resolve(p.second, types, depth + 1));
+      for (auto &p : f.second.fields()) props.set(p.first, resolve(p.second, types, file, depth + 1));
       out.set(f.first, std::move(props));
     } else out.set(f.first, f.second);
   }
@@ -1059,14 +1095,11 @@ V resolve(const V &schema, const std::map<S, const RustType *> &types, int depth
 }  // namespace
 
 void resolve_types(RustScan &scan) {
-  std::map<S, const RustType *> types;
-  std::set<S> twice;
-  for (auto &t : scan.types)
-    if (!types.emplace(t.name, &t).second) twice.insert(t.name);
-  for (auto &n : twice) types.erase(n);  // ambiguous across modules
+  Types types;
+  for (auto &t : scan.types) types[t.name].push_back(&t);
   for (auto &c : scan.commands) {
-    for (auto &p : c.params) p.schema = resolve(p.schema, types, 0);
-    c.result = resolve(c.result, types, 0);
+    for (auto &p : c.params) p.schema = resolve(p.schema, types, c.file, 0);
+    c.result = resolve(c.result, types, c.file, 0);
   }
 }
 
@@ -1081,7 +1114,7 @@ std::string commands_ts(const std::vector<RustCommand> &commands, bool native) {
          "import { unsupported } from \"./internal.js\";\n\n"
          "// eslint-disable-next-line @typescript-eslint/no-unused-vars\n"
          "const notPorted = (command: string, where: string, _args: unknown): Promise<never> =>\n"
-         "  Promise.reject(unsupported(`invoke(\"${command}\")`, `port the Rust command at ${where} to tureen-shim/commands.ts`));\n";
+         "  Promise.reject(unsupported(`invoke(\"${command}\")`, `port the Rust command at ${where} to tureen-shim/commands.ts`, \"commands\"));\n";
   S entries, ops;
   std::set<S> seen;
   for (const auto &c : commands) {

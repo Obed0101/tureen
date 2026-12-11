@@ -150,3 +150,46 @@ with tempfile.TemporaryDirectory() as tmp:
         assert item in result["markdown"]
     (electron / "package.json").write_text("{")
     run("electron", electron, ok=False)
+
+    # Regressions found by benchmarks/real-apps/migrate-e2e.sh: windows
+    # hidden at start, Windows-only build steps, a type name declared in two
+    # modules, chrono dates and the link of a command that is not ported.
+    hidden = root / "hidden"
+    files = {
+        "package.json": '{"name":"hidden","devDependencies":{"vite":"^5"}}',
+        "src-tauri/Cargo.toml": '[package]\nname = "hidden"\n\n[dependencies]\ntauri = "2"\nchrono = "0.4"\n',
+        "src-tauri/src/lib.rs": "mod preferences;\nmod sampling;\n"
+                                "#[tauri::command]\nfn snap(at: chrono::DateTime<chrono::Utc>) -> "
+                                "Result<crate::sampling::Snapshot, String> { todo!() }\n"
+                                "#[tauri::command]\nfn prefs() -> preferences::Snapshot { todo!() }\n",
+        "src-tauri/src/sampling.rs": "#[derive(serde::Serialize)]\npub struct Snapshot { pub cpu: f64 }\n",
+        "src-tauri/src/preferences/mod.rs": "#[derive(serde::Serialize)]\npub struct Snapshot { pub theme: String }\n",
+        "src-tauri/tauri.conf.json": json.dumps({
+            "identifier": "org.example.hidden", "productName": "Hidden", "version": "1.0.0",
+            "build": {"frontendDist": "../dist",
+                      "beforeBuildCommand": "taskkill /f /im hidden.exe 2>nul & npm run build"},
+            "app": {"windows": [{"label": "main", "title": "Main", "visible": False},
+                                {"label": "settings", "title": "Settings", "url": "/?view=settings",
+                                 "width": 640, "height": 480, "visible": False}]}}),
+    }
+    for name, text in files.items():
+        (hidden / name).parent.mkdir(parents=True, exist_ok=True)
+        (hidden / name).write_text(text)
+    migrated = run("tauri", hidden, "--write")
+    m = migrated["manifest"]
+    # The first window opens at start; the other hidden one opens on show().
+    assert [w["label"] for w in m["windows"]] == ["main"], m["windows"]
+    config = (hidden / "tureen-shim/config.ts").read_text()
+    assert '"settings"' in config and "hidden: true" in config and "/?view=settings" in config, config
+    rows = [r for r in migrated["findings"] if r["item"].startswith("window.visible")]
+    assert len(rows) == 2 and all(r["docs"].endswith("#hidden-windows") for r in rows), rows
+    assert "taskkill" not in m["frontend"]["buildCommand"], m["frontend"]
+    assert m["frontend"]["buildCommand"].startswith("npm run build"), m["frontend"]
+    assert any("Windows-only" in r["item"] + r.get("action", "") for r in migrated["findings"]), migrated["findings"]
+    commands = (hidden / "tureen-shim/commands.ts").read_text()
+    assert "export interface SnapArgs {\n  at: string;\n}" in commands, commands
+    assert 'to tureen-shim/commands.ts`, "commands"));' in commands, commands
+    report = run("tauri", hidden, "--report")
+    results = {c["name"]: c["result"] for c in report["commands"]}
+    assert results["snap"]["properties"] == {"cpu": {"type": "number"}}, results["snap"]
+    assert results["prefs"]["properties"] == {"theme": {"type": "string"}}, results["prefs"]

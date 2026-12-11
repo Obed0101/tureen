@@ -1,7 +1,7 @@
 // @module @tauri-apps/api/window
 // @map getCurrentWindow partial window:read Label from the page URL, confirmed by window.getInfo; see the Window rows.
 // @map getAllWindows partial window:read window.list.
-// @map Window partial window:read close, destroy, setTitle, setSize, setFocus, show (focus), title, innerSize, scale factor, theme, focus, resize and drag-drop events work; other controls are logged no-ops.
+// @map Window partial window:read close, destroy, setTitle, setSize, setFocus, show (focus; opens a hidden window of tauri.conf.json with window.create), hide (closes such a window), title, innerSize, scale factor, theme, focus, resize and drag-drop events work; other controls are logged no-ops.
 // @map currentMonitor partial - Built from window.screen; one monitor only.
 // @map primaryMonitor partial - Built from window.screen; one monitor only.
 // @map availableMonitors partial - Built from window.screen; one monitor only.
@@ -23,6 +23,7 @@ import { dragdrop, window as win } from "@tureen/api";
 import { LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Size, logical } from "./dpi.js";
 import { emit as eventEmit, emitTo as eventEmitTo, listen as eventListen, once as eventOnce } from "./event.js";
 import type { EventCallback, EventName, EventTarget, UnlistenFn } from "./event.js";
+import { windows as configured } from "./config.js";
 import { currentLabel, labelReady, noop, warnOnce } from "./internal.js";
 
 export { LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize };
@@ -75,7 +76,7 @@ const ratio = () => (typeof devicePixelRatio === "number" ? devicePixelRatio : 1
 /** Controls Tureen does not implement: logged no-ops that resolve. */
 const NOOPS = [
   "center", "requestUserAttention", "setResizable", "setMaximizable", "setMinimizable", "setClosable",
-  "maximize", "unmaximize", "toggleMaximize", "minimize", "hide", "setDecorations", "setShadow",
+  "maximize", "unmaximize", "toggleMaximize", "minimize", "setDecorations", "setShadow",
   "setEffects", "clearEffects", "setAlwaysOnTop", "setAlwaysOnBottom", "setContentProtected", "setMinSize",
   "setMaxSize", "setSizeConstraints", "setPosition", "setIcon", "setSkipTaskbar", "setCursorGrab",
   "setCursorVisible", "setCursorIcon", "setCursorPosition", "setIgnoreCursorEvents", "startDragging",
@@ -86,6 +87,15 @@ const NOOPS = [
 type Noop = (...args: unknown[]) => Promise<void>;
 
 export interface Window extends Record<(typeof NOOPS)[number], Noop> {}
+
+/** A window of tauri.conf.json with "visible": false: opened by show(), closed by hide(). */
+function hidden(label: string) {
+  return configured.find((w) => w.label === label && w.hidden);
+}
+
+async function isOpen(label: string): Promise<boolean> {
+  return (await win.list()).some((w) => w.label === label);
+}
 
 export class Window {
   label: string;
@@ -107,7 +117,7 @@ export class Window {
     return getAllWindows();
   }
   static async getByLabel(label: string): Promise<Window | null> {
-    return (await win.list()).some((w) => w.label === label) ? new Window(label) : null;
+    return hidden(label) || (await isOpen(label)) ? new Window(label) : null;
   }
   static async getFocusedWindow(): Promise<Window | null> {
     return typeof document !== "undefined" && document.hasFocus() ? getCurrentWindow() : null;
@@ -164,7 +174,7 @@ export class Window {
     return this.here && typeof document !== "undefined" && document.hasFocus();
   }
   async isVisible(): Promise<boolean> {
-    return true;
+    return hidden(this.label) ? isOpen(this.label) : true;
   }
   async isMinimized(): Promise<boolean> {
     return this.here && typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -205,8 +215,20 @@ export class Window {
     await win.focus({ label: this.label });
   }
   async show(): Promise<void> {
-    warnOnce("Window.show", "Tureen has no show or hide operation; focusing instead");
+    const h = hidden(this.label);
+    if (h && !(await isOpen(this.label))) {
+      await win.create({ label: h.label, url: h.url, title: h.title, width: h.width, height: h.height });
+      return;
+    }
+    if (!h) warnOnce("Window.show", "Tureen has no show or hide operation; focusing instead");
     await win.focus({ label: this.label }).catch(() => undefined);
+  }
+  async hide(): Promise<void> {
+    if (hidden(this.label)) {
+      if (await isOpen(this.label)) await win.close({ label: this.label });
+      return;
+    }
+    warnOnce("Window.hide", "not implemented in Tureen for windows that open at start; ignored");
   }
   async unminimize(): Promise<void> {
     await this.show();

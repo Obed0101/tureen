@@ -26,7 +26,7 @@ export class WebviewWindow extends Window {
     return getAllWebviewWindows();
   }
   static override async getByLabel(label: string): Promise<WebviewWindow | null> {
-    return (await win.list()).some((w) => w.label === label) ? new WebviewWindow(label) : null;
+    return (await Window.getByLabel(label)) ? new WebviewWindow(label) : null;
   }
   get window(): Window {
     return this;
