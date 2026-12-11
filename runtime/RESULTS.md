@@ -231,6 +231,10 @@ Not covered or not available on Windows:
 - State operations, `dev.edit` source mapping, the console location map,
   `tureen test`, remote build workers, the local `devices.install` MCP tool and the `nsis` and
   `msi` formats on a Windows host: **not implemented**.
+- Runtime downloads over HTTPS (`runtime fetch`, online `tureen build`)
+  were not exercised on Windows; the smoke test imports a local origin
+  (**UNVERIFIED**). The CLI uses the Windows certificate store through
+  OpenSSL 3.2 or later.
 - Paths are handled as ANSI strings: projects under paths with characters
   outside the active code page are **not implemented**.
 - The store needs OpenSSL 3 and zlib for the target; the release build
