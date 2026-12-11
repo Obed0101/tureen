@@ -464,8 +464,10 @@ Citing documents:
 - <https://apple.stackexchange.com/questions/418048/how-much-disk-space-do-the-command-line-developer-tools-take-up/418071>
 - <https://aptakube.com/>
 - <https://bun.com/blog/bun-in-rust>
+- <https://github.com/Achilng/floral-notepaper>
 - <https://github.com/CapSoftware/Cap>
 - <https://github.com/CapSoftware/Cap/blob/main/AGENTS.md>
+- <https://github.com/Splode/pomotroid>
 - <https://github.com/StaymanHou/Claudesk/blob/main/runtimes.md>
 - <https://github.com/Stirling-Tools/Stirling-PDF/issues/6878>
 - <https://github.com/Stirling-Tools/Stirling-PDF/releases>
@@ -473,6 +475,7 @@ Citing documents:
 - <https://github.com/c-smile/sciter-js-sdk>
 - <https://github.com/cjpais/Handy>
 - <https://github.com/cjpais/Handy/releases>
+- <https://github.com/farion1231/cc-switch>
 - <https://github.com/farion1231/cc-switch/issues/4350>
 - <https://github.com/gitbutlerapp/gitbutler>
 - <https://github.com/gitbutlerapp/gitbutler/releases>

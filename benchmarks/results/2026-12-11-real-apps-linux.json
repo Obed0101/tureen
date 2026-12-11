@@ -1,0 +1,2470 @@
+{
+ "report": "2026-12-11-real-apps-linux.md",
+ "protocol": "../real-apps/protocol.md",
+ "apps": {
+  "pomotroid": {
+   "upstream": "https://github.com/Splode/pomotroid",
+   "commit": "dda06e6bf412bebe5ef8668a4357c52d974dc874",
+   "license": "MIT",
+   "harnessCommit": "028181d",
+   "complete": true,
+   "port": true,
+   "tauriCli": "2.11.2",
+   "machine": {
+    "date": "2026-12-11T06:03:53Z",
+    "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"": "",
+    "kernel": "6.18.60",
+    "Architecture": "x86_64",
+    "CPU(s)": "4",
+    "Model name": "AMD EPYC",
+    "memory": "7964 MiB",
+    "disk": "16729894912 bytes, 9202364416 free",
+    "filesystem": "ext2/ext3",
+    "gcc": "14.2.0",
+    "gtk": "3.24.49",
+    "webkitgtk": "2.54.3",
+    "node": "v22.24.0",
+    "npm": "10.9.9",
+    "pnpm": "12.15.0",
+    "rustup": "rustup 1.28.2 (e4f3ad6f8 2025-04-28)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "rustc wrapper": "none"
+   },
+   "inventory": {
+    "rust": {
+     "files": 18,
+     "lines": 5281
+    },
+    "frontend": {
+     "src": {
+      "files": 38,
+      "lines": 5765
+     }
+    },
+    "commands": 25,
+    "plugins": [
+     "tauri-plugin-dialog",
+     "tauri-plugin-global-shortcut",
+     "tauri-plugin-log",
+     "tauri-plugin-notification",
+     "tauri-plugin-opener",
+     "tauri-plugin-updater"
+    ]
+   },
+   "migrate": {
+    "findings": 92,
+    "mapped": 2,
+    "manual": 90
+   },
+   "summary": {
+    "Pss-KiB": {
+     "expected": 30,
+     "tureen": {
+      "n": 30,
+      "median": 304246.0,
+      "p95": 305658,
+      "min": 266545,
+      "max": 308856,
+      "missing": 0
+     },
+     "default": {
+      "n": 30,
+      "median": 318276.5,
+      "p95": 319696,
+      "min": 309822,
+      "max": 322449,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 30,
+      "median": 314123.0,
+      "p95": 315080,
+      "min": 310820,
+      "max": 315325,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.9559172606208752,
+       "maxRatio": 1.1,
+       "status": "met",
+       "differenceCi95": [
+        -14381.5,
+        -13639.0
+       ]
+      },
+      "optimized": {
+       "medianRatio": 0.9685569028692582,
+       "maxRatio": 1.1,
+       "status": "met",
+       "differenceCi95": [
+        -10176.5,
+        -9521.5
+       ]
+      }
+     }
+    },
+    "Rss-KiB": {
+     "expected": 30,
+     "tureen": {
+      "n": 30,
+      "median": 468200.0,
+      "p95": 470896,
+      "min": 373556,
+      "max": 474484,
+      "missing": 0
+     },
+     "default": {
+      "n": 30,
+      "median": 481896.0,
+      "p95": 483116,
+      "min": 455796,
+      "max": 486680,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 30,
+      "median": 479294.0,
+      "p95": 480200,
+      "min": 476344,
+      "max": 480452,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.971578929893587,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": [
+        -14456.0,
+        -12850.0
+       ]
+      },
+      "optimized": {
+       "medianRatio": 0.9768534552904897,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": [
+        -11872.0,
+        -10284.0
+       ]
+      }
+     }
+    },
+    "binary-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 1334656,
+      "p95": 1334656,
+      "min": 1334656,
+      "max": 1334656,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 29397176,
+      "p95": 29397176,
+      "min": 29397176,
+      "max": 29397176,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 10552552,
+      "p95": 10552552,
+      "min": 10552552,
+      "max": 10552552,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.04540082353488648,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      },
+      "optimized": {
+       "medianRatio": 0.12647708345810568,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "cargo-lock-unchanged": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1,
+      "p95": 1,
+      "min": 1,
+      "max": 1,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "cold-debug-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 77764.61058299991,
+      "p95": 77764.61058299991,
+      "min": 77764.61058299991,
+      "max": 77764.61058299991,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "cold-release-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 5598.948873000154,
+      "p95": 5598.948873000154,
+      "min": 5598.948873000154,
+      "max": 5598.948873000154,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 170603.73254500018,
+      "p95": 170603.73254500018,
+      "min": 170603.73254500018,
+      "max": 170603.73254500018,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 169982.45711400022,
+      "p95": 169982.45711400022,
+      "min": 169982.45711400022,
+      "max": 169982.45711400022,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.03281844300518641,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      },
+      "optimized": {
+       "medianRatio": 0.032938392396841105,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "deb-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 1274828,
+      "p95": 1274828,
+      "min": 1274828,
+      "max": 1274828,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 9929678,
+      "p95": 9929678,
+      "min": 9929678,
+      "max": 9929678,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 5204436,
+      "p95": 5204436,
+      "min": 5204436,
+      "max": 5204436,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.12838563345155804,
+       "maxRatio": 1.1,
+       "status": "met",
+       "differenceCi95": null
+      },
+      "optimized": {
+       "medianRatio": 0.24495026934714925,
+       "maxRatio": 1.1,
+       "status": "met",
+       "differenceCi95": null
+      }
+     }
+    },
+    "debug-target-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 4666261504,
+      "p95": 4666261504,
+      "min": 4666261504,
+      "max": 4666261504,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "debug-target-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 4642603255,
+      "p95": 4642603255,
+      "min": 4642603255,
+      "max": 4642603255,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "first-build-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 5596.57720299947,
+      "p95": 5596.57720299947,
+      "min": 5596.57720299947,
+      "max": 5596.57720299947,
+      "missing": 0
+     },
+     "default": {
+      "n": 0,
+      "missing": 1
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "first-uncontrolled-fcp-ms": {
+     "expected": 30,
+     "tureen": {
+      "n": 30,
+      "median": 608.7066650390625,
+      "p95": 638.100830078125,
+      "min": 591.53271484375,
+      "max": 794.5341796875,
+      "missing": 0
+     },
+     "default": {
+      "n": 30,
+      "median": 686.99560546875,
+      "p95": 808.656005859375,
+      "min": 664.045654296875,
+      "max": 888.771240234375,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 30,
+      "median": 670.24951171875,
+      "p95": 699.561279296875,
+      "min": 657.780029296875,
+      "max": 701.051025390625,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.886041570271371,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": [
+        -93.6805419921875,
+        -63.55517578125
+       ]
+      },
+      "optimized": {
+       "medianRatio": 0.9081791995314245,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": [
+        -70.78125,
+        -51.2447509765625
+       ]
+      }
+     }
+    },
+    "footprint-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 12967936,
+      "p95": 12967936,
+      "min": 12967936,
+      "max": 12967936,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 6666362880,
+      "p95": 6666362880,
+      "min": 6666362880,
+      "max": 6666362880,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.0019452790424754076,
+       "maxRatio": 0.2,
+       "status": "met",
+       "differenceCi95": null
+      }
+     }
+    },
+    "footprint-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 9932242,
+      "p95": 9932242,
+      "min": 9932242,
+      "max": 9932242,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 6611833182,
+      "p95": 6611833182,
+      "min": 6611833182,
+      "max": 6611833182,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.0015021918621660711,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "incremental-ms": {
+     "expected": 30,
+     "tureen": {
+      "n": 30,
+      "median": 5435.030957500658,
+      "p95": 5710.822439999902,
+      "min": 5330.852062000304,
+      "max": 5729.167258999951,
+      "missing": 0
+     },
+     "default": {
+      "n": 30,
+      "median": 34572.30531950017,
+      "p95": 35710.82418500009,
+      "min": 33122.67726299979,
+      "max": 35729.673385999835,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 30
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.15720765240480164,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": [
+        -29449.79997700011,
+        -28676.929751499756
+       ]
+      }
+     }
+    },
+    "install-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 1735.5628280001838,
+      "p95": 1735.5628280001838,
+      "min": 1735.5628280001838,
+      "max": 1735.5628280001838,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 2416.500627000005,
+      "p95": 2416.500627000005,
+      "min": 2416.500627000005,
+      "max": 2416.500627000005,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.7182132744384263,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "installed-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 2355200,
+      "p95": 2355200,
+      "min": 2355200,
+      "max": 2355200,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 29573120,
+      "p95": 29573120,
+      "min": 29573120,
+      "max": 29573120,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 10727424,
+      "p95": 10727424,
+      "min": 10727424,
+      "max": 10727424,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.0796398891966759,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      },
+      "optimized": {
+       "medianRatio": 0.21954944635357007,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "installed-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 2327564,
+      "p95": 2327564,
+      "min": 2327564,
+      "max": 2327564,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 29481236,
+      "p95": 29481236,
+      "min": 29481236,
+      "max": 29481236,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 10636612,
+      "p95": 10636612,
+      "min": 10636612,
+      "max": 10636612,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.07895069256933461,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      },
+      "optimized": {
+       "medianRatio": 0.21882569374533922,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "node-modules-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 186789888,
+      "p95": 186789888,
+      "min": 186789888,
+      "max": 186789888,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 186789888,
+      "p95": 186789888,
+      "min": 186789888,
+      "max": 186789888,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 1.0,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "node-modules-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 169499201,
+      "p95": 169499201,
+      "min": 169499201,
+      "max": 169499201,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 169499201,
+      "p95": 169499201,
+      "min": 169499201,
+      "max": 169499201,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 1.0,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "project-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 12967936,
+      "p95": 12967936,
+      "min": 12967936,
+      "max": 12967936,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 13266944,
+      "p95": 13266944,
+      "min": 13266944,
+      "max": 13266944,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.977462179685088,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "project-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 9932242,
+      "p95": 9932242,
+      "min": 9932242,
+      "max": 9932242,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 10074111,
+      "p95": 10074111,
+      "min": 10074111,
+      "max": 10074111,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.9859174670598726,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "release-target-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1986834432,
+      "p95": 1986834432,
+      "min": 1986834432,
+      "max": 1986834432,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "release-target-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1959155816,
+      "p95": 1959155816,
+      "min": 1959155816,
+      "max": 1959155816,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-cargo-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1233666048,
+      "p95": 1233666048,
+      "min": 1233666048,
+      "max": 1233666048,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-cargo-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1116159792,
+      "p95": 1116159792,
+      "min": 1116159792,
+      "max": 1116159792,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-cli-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 2535424,
+      "p95": 2535424,
+      "min": 2535424,
+      "max": 2535424,
+      "missing": 0
+     },
+     "default": {
+      "n": 0,
+      "missing": 1
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-cli-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 2533928,
+      "p95": 2533928,
+      "min": 2533928,
+      "max": 2533928,
+      "missing": 0
+     },
+     "default": {
+      "n": 0,
+      "missing": 1
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-node-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 212426752,
+      "p95": 212426752,
+      "min": 212426752,
+      "max": 212426752,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 212426752,
+      "p95": 212426752,
+      "min": 212426752,
+      "max": 212426752,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 1.0,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "tools-node-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 196212586,
+      "p95": 196212586,
+      "min": 196212586,
+      "max": 196212586,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 196212586,
+      "p95": 196212586,
+      "min": 196212586,
+      "max": 196212586,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 1.0,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": null
+      }
+     }
+    },
+    "tools-rustup-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 628731904,
+      "p95": 628731904,
+      "min": 628731904,
+      "max": 628731904,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-rustup-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 628275050,
+      "p95": 628275050,
+      "min": 628275050,
+      "max": 628275050,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-store-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 1400832,
+      "p95": 1400832,
+      "min": 1400832,
+      "max": 1400832,
+      "missing": 0
+     },
+     "default": {
+      "n": 0,
+      "missing": 1
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-store-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 1339630,
+      "p95": 1339630,
+      "min": 1339630,
+      "max": 1339630,
+      "missing": 0
+     },
+     "default": {
+      "n": 0,
+      "missing": 1
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tpak-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 1,
+      "median": 988660,
+      "p95": 988660,
+      "min": 988660,
+      "max": 988660,
+      "missing": 0
+     },
+     "default": {
+      "n": 1,
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": null,
+       "maxRatio": null,
+       "status": "zero denominator",
+       "differenceCi95": null
+      },
+      "optimized": {
+       "medianRatio": null,
+       "maxRatio": null,
+       "status": "zero denominator",
+       "differenceCi95": null
+      }
+     }
+    },
+    "warm-fcp-ms": {
+     "expected": 30,
+     "tureen": {
+      "n": 30,
+      "median": 605.460693359375,
+      "p95": 635.030517578125,
+      "min": 589.412109375,
+      "max": 684.369384765625,
+      "missing": 0
+     },
+     "default": {
+      "n": 30,
+      "median": 680.8056640625,
+      "p95": 728.320068359375,
+      "min": 663.697998046875,
+      "max": 732.046630859375,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 30,
+      "median": 668.236083984375,
+      "p95": 689.208984375,
+      "min": 659.0966796875,
+      "max": 700.13525390625,
+      "missing": 0
+     },
+     "comparisons": {
+      "default": {
+       "medianRatio": 0.8893296946833156,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": [
+        -92.209228515625,
+        -59.0771484375
+       ]
+      },
+      "optimized": {
+       "medianRatio": 0.9060580652114743,
+       "maxRatio": null,
+       "status": "descriptive",
+       "differenceCi95": [
+        -69.265869140625,
+        -50.4517822265625
+       ]
+      }
+     }
+    }
+   }
+  },
+  "floral-notepaper": {
+   "upstream": "https://github.com/Achilng/floral-notepaper",
+   "commit": "8b624e0b1dc38ea66d0fcea83fd4e3117d63d8c3",
+   "license": "MIT",
+   "harnessCommit": "f86e5a6",
+   "complete": true,
+   "port": false,
+   "tauriCli": "2.10.1",
+   "machine": {
+    "date": "2026-12-11T07:31:51Z",
+    "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"": "",
+    "kernel": "6.18.60",
+    "Architecture": "x86_64",
+    "CPU(s)": "4",
+    "Model name": "AMD EPYC",
+    "memory": "7964 MiB",
+    "disk": "16729894912 bytes, 9143431168 free",
+    "filesystem": "ext2/ext3",
+    "gcc": "14.2.0",
+    "gtk": "3.24.49",
+    "webkitgtk": "2.54.3",
+    "node": "v22.24.0",
+    "npm": "10.9.9",
+    "pnpm": "12.15.0",
+    "rustup": "rustup 1.28.2 (e4f3ad6f8 2025-04-28)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "rustc wrapper": "none"
+   },
+   "inventory": {
+    "rust": {
+     "files": 23,
+     "lines": 16821
+    },
+    "frontend": {
+     "src": {
+      "files": 78,
+      "lines": 11964
+     }
+    },
+    "commands": 45,
+    "plugins": [
+     "tauri-plugin-autostart",
+     "tauri-plugin-cli",
+     "tauri-plugin-clipboard-manager",
+     "tauri-plugin-dialog",
+     "tauri-plugin-global-shortcut",
+     "tauri-plugin-opener",
+     "tauri-plugin-single-instance"
+    ]
+   },
+   "migrate": {
+    "findings": 138,
+    "mapped": 14,
+    "manual": 124
+   },
+   "summary": {
+    "Pss-KiB": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 30,
+      "median": 672263.0,
+      "p95": 675051,
+      "min": 630723,
+      "max": 676635,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 30,
+      "median": 668477.5,
+      "p95": 670812,
+      "min": 625830,
+      "max": 671229,
+      "missing": 0
+     },
+     "comparisons": {}
+    },
+    "Rss-KiB": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 30,
+      "median": 1131000.0,
+      "p95": 1134144,
+      "min": 1069252,
+      "max": 1136192,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 30,
+      "median": 1129190.0,
+      "p95": 1131812,
+      "min": 962936,
+      "max": 1133048,
+      "missing": 0
+     },
+     "comparisons": {}
+    },
+    "binary-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 40735488,
+      "p95": 40735488,
+      "min": 40735488,
+      "max": 40735488,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 22711816,
+      "p95": 22711816,
+      "min": 22711816,
+      "max": 22711816,
+      "missing": 0
+     },
+     "comparisons": {}
+    },
+    "cargo-lock-unchanged": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1,
+      "p95": 1,
+      "min": 1,
+      "max": 1,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "cold-debug-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 81378.81039500007,
+      "p95": 81378.81039500007,
+      "min": 81378.81039500007,
+      "max": 81378.81039500007,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "cold-release-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 181296.03455699998,
+      "p95": 181296.03455699998,
+      "min": 181296.03455699998,
+      "max": 181296.03455699998,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 186029.06118600004,
+      "p95": 186029.06118600004,
+      "min": 186029.06118600004,
+      "max": 186029.06118600004,
+      "missing": 0
+     },
+     "comparisons": {}
+    },
+    "deb-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 22753926,
+      "p95": 22753926,
+      "min": 22753926,
+      "max": 22753926,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 18582756,
+      "p95": 18582756,
+      "min": 18582756,
+      "max": 18582756,
+      "missing": 0
+     },
+     "comparisons": {}
+    },
+    "debug-target-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 4881362944,
+      "p95": 4881362944,
+      "min": 4881362944,
+      "max": 4881362944,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "debug-target-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 4858979191,
+      "p95": 4858979191,
+      "min": 4858979191,
+      "max": 4858979191,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "first-uncontrolled-fcp-ms": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 30,
+      "median": 450.2265625,
+      "p95": 484.55029296875,
+      "min": 439.43017578125,
+      "max": 534.29052734375,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 30,
+      "median": 446.4449462890625,
+      "p95": 472.899658203125,
+      "min": 406.339599609375,
+      "max": 522.593505859375,
+      "missing": 0
+     },
+     "comparisons": {}
+    },
+    "footprint-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 7131938816,
+      "p95": 7131938816,
+      "min": 7131938816,
+      "max": 7131938816,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "footprint-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 7082145333,
+      "p95": 7082145333,
+      "min": 7082145333,
+      "max": 7082145333,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "incremental-ms": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 30,
+      "median": 38942.085313500225,
+      "p95": 40714.93211699999,
+      "min": 37273.604148999766,
+      "max": 42783.40478500013,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 30
+     },
+     "comparisons": {}
+    },
+    "install-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 2990.604830999928,
+      "p95": 2990.604830999928,
+      "min": 2990.604830999928,
+      "max": 2990.604830999928,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "installed-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 40824832,
+      "p95": 40824832,
+      "min": 40824832,
+      "max": 40824832,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 22798336,
+      "p95": 22798336,
+      "min": 22798336,
+      "max": 22798336,
+      "missing": 0
+     },
+     "comparisons": {}
+    },
+    "installed-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 40759884,
+      "p95": 40759884,
+      "min": 40759884,
+      "max": 40759884,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 22736212,
+      "p95": 22736212,
+      "min": 22736212,
+      "max": 22736212,
+      "missing": 0
+     },
+     "comparisons": {}
+    },
+    "node-modules-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 235929600,
+      "p95": 235929600,
+      "min": 235929600,
+      "max": 235929600,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "node-modules-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 221034574,
+      "p95": 221034574,
+      "min": 221034574,
+      "max": 221034574,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "project-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 93487104,
+      "p95": 93487104,
+      "min": 93487104,
+      "max": 93487104,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "project-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 92302021,
+      "p95": 92302021,
+      "min": 92302021,
+      "max": 92302021,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "release-target-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 2157088768,
+      "p95": 2157088768,
+      "min": 2157088768,
+      "max": 2157088768,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "release-target-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 2130864121,
+      "p95": 2130864121,
+      "min": 2130864121,
+      "max": 2130864121,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-cargo-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1179639808,
+      "p95": 1179639808,
+      "min": 1179639808,
+      "max": 1179639808,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-cargo-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1073756309,
+      "p95": 1073756309,
+      "min": 1073756309,
+      "max": 1073756309,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-node-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 212426752,
+      "p95": 212426752,
+      "min": 212426752,
+      "max": 212426752,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-node-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 196212586,
+      "p95": 196212586,
+      "min": 196212586,
+      "max": 196212586,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-rustup-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 628727808,
+      "p95": 628727808,
+      "min": 628727808,
+      "max": 628727808,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-rustup-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 628275050,
+      "p95": 628275050,
+      "min": 628275050,
+      "max": 628275050,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tpak-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 1,
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "missing": 0
+     },
+     "comparisons": {}
+    },
+    "warm-fcp-ms": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 30,
+      "median": 450.88134765625,
+      "p95": 466.478515625,
+      "min": 408.9541015625,
+      "max": 475.779052734375,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 30,
+      "median": 444.623291015625,
+      "p95": 469.950927734375,
+      "min": 404.436767578125,
+      "max": 487.73291015625,
+      "missing": 0
+     },
+     "comparisons": {}
+    }
+   }
+  },
+  "cc-switch": {
+   "upstream": "https://github.com/farion1231/cc-switch",
+   "commit": "deb12b5c61ff2117f97dd0325ebcefa824063240",
+   "license": "MIT",
+   "harnessCommit": "f86e5a6",
+   "complete": false,
+   "port": false,
+   "tauriCli": "2.12.4",
+   "machine": {
+    "date": "2026-12-11T07:28:49Z",
+    "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"": "",
+    "kernel": "6.18.60",
+    "Architecture": "x86_64",
+    "CPU(s)": "4",
+    "Model name": "AMD EPYC",
+    "memory": "7964 MiB",
+    "disk": "16729894912 bytes, 9050636288 free",
+    "filesystem": "ext2/ext3",
+    "gcc": "14.2.0",
+    "gtk": "3.24.49",
+    "webkitgtk": "2.54.3",
+    "node": "v22.24.0",
+    "npm": "10.9.9",
+    "pnpm": "10.12.3",
+    "rustup": "rustup 1.28.2 (e4f3ad6f8 2025-04-28)",
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+    "cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
+    "rustc wrapper": "none"
+   },
+   "inventory": {
+    "rust": {
+     "files": 492,
+     "lines": 410267
+    },
+    "frontend": {
+     "src": {
+      "files": 585,
+      "lines": 180052
+     }
+    },
+    "commands": 118,
+    "plugins": [
+     "tauri-plugin-deep-link",
+     "tauri-plugin-dialog",
+     "tauri-plugin-log",
+     "tauri-plugin-opener",
+     "tauri-plugin-process",
+     "tauri-plugin-single-instance",
+     "tauri-plugin-store",
+     "tauri-plugin-updater",
+     "tauri-plugin-window-state"
+    ]
+   },
+   "migrate": {
+    "error": "E_MIGRATE windows[0].title: expected a non-empty string"
+   },
+   "summary": {
+    "Pss-KiB": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 30,
+      "median": 319577.0,
+      "p95": 320508,
+      "min": 316051,
+      "max": 320529,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 30
+     },
+     "comparisons": {}
+    },
+    "Rss-KiB": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 30,
+      "median": 447640.0,
+      "p95": 449036,
+      "min": 435700,
+      "max": 449092,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 30
+     },
+     "comparisons": {}
+    },
+    "binary-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 55265520,
+      "p95": 55265520,
+      "min": 55265520,
+      "max": 55265520,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "cargo-lock-unchanged": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1,
+      "p95": 1,
+      "min": 1,
+      "max": 1,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "cold-debug-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 170229.54661299993,
+      "p95": 170229.54661299993,
+      "min": 170229.54661299993,
+      "max": 170229.54661299993,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "cold-release-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 312427.28702100023,
+      "p95": 312427.28702100023,
+      "min": 312427.28702100023,
+      "max": 312427.28702100023,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "deb-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 23039362,
+      "p95": 23039362,
+      "min": 23039362,
+      "max": 23039362,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "debug-target-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 4809375744,
+      "p95": 4809375744,
+      "min": 4809375744,
+      "max": 4809375744,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "debug-target-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 4790296562,
+      "p95": 4790296562,
+      "min": 4790296562,
+      "max": 4790296562,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "first-uncontrolled-fcp-ms": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 30,
+      "median": 436.9866943359375,
+      "p95": 472.3095703125,
+      "min": 398.548583984375,
+      "max": 484.3466796875,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 30
+     },
+     "comparisons": {}
+    },
+    "footprint-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 7257571328,
+      "p95": 7257571328,
+      "min": 7257571328,
+      "max": 7257571328,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "footprint-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 7209406397,
+      "p95": 7209406397,
+      "min": 7209406397,
+      "max": 7209406397,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "incremental-ms": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 14,
+      "median": 195864.45704250014,
+      "p95": 613172.3762840001,
+      "min": 188835.29722799995,
+      "max": 613172.3762840001,
+      "missing": 16
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 30
+     },
+     "comparisons": {}
+    },
+    "install-ms": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1973.677809000037,
+      "p95": 1973.677809000037,
+      "min": 1973.677809000037,
+      "max": 1973.677809000037,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "installed-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 55390208,
+      "p95": 55390208,
+      "min": 55390208,
+      "max": 55390208,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "installed-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 55328723,
+      "p95": 55328723,
+      "min": 55328723,
+      "max": 55328723,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "node-modules-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 391380992,
+      "p95": 391380992,
+      "min": 391380992,
+      "max": 391380992,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "node-modules-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 311071545,
+      "p95": 311071545,
+      "min": 311071545,
+      "max": 311071545,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "project-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 136511488,
+      "p95": 136511488,
+      "min": 136511488,
+      "max": 136511488,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "project-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 130075683,
+      "p95": 130075683,
+      "min": 130075683,
+      "max": 130075683,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "release-target-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 2311684096,
+      "p95": 2311684096,
+      "min": 2311684096,
+      "max": 2311684096,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "release-target-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 2289034152,
+      "p95": 2289034152,
+      "min": 2289034152,
+      "max": 2289034152,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-cargo-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1450483712,
+      "p95": 1450483712,
+      "min": 1450483712,
+      "max": 1450483712,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-cargo-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 1310823210,
+      "p95": 1310823210,
+      "min": 1310823210,
+      "max": 1310823210,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-node-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 234168320,
+      "p95": 234168320,
+      "min": 234168320,
+      "max": 234168320,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-node-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 213877501,
+      "p95": 213877501,
+      "min": 213877501,
+      "max": 213877501,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-rustup-allocated-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 643600384,
+      "p95": 643600384,
+      "min": 643600384,
+      "max": 643600384,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tools-rustup-apparent-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 643099813,
+      "p95": 643099813,
+      "min": 643099813,
+      "max": 643099813,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "tpak-bytes": {
+     "expected": 1,
+     "tureen": {
+      "n": 0,
+      "missing": 1
+     },
+     "default": {
+      "n": 1,
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 1
+     },
+     "comparisons": {}
+    },
+    "warm-fcp-ms": {
+     "expected": 30,
+     "tureen": {
+      "n": 0,
+      "missing": 30
+     },
+     "default": {
+      "n": 30,
+      "median": 442.62841796875,
+      "p95": 478.22802734375,
+      "min": 396.297607421875,
+      "max": 504.754150390625,
+      "missing": 0
+     },
+     "optimized": {
+      "n": 0,
+      "missing": 30
+     },
+     "comparisons": {}
+    }
+   },
+   "incompleteReason": "builder connection lost during edit sample 14; optimized build and 16 edit samples missing; summary computed from recorded lines after the job"
+  }
+ }
+}
