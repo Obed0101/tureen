@@ -1,0 +1,70 @@
+{
+  "pomotroid": {
+    "repo": "https://github.com/Splode/pomotroid.git",
+    "commit": "dda06e6bf412bebe5ef8668a4357c52d974dc874",
+    "install": [
+      "npm",
+      "ci"
+    ],
+    "html": "src/app.html",
+    "public": "static",
+    "script": "/bench-measure.js",
+    "edit": "src/app.css",
+    "frontend": [
+      "src"
+    ],
+    "port": true,
+    "prefetch": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "title": "Pomotroid",
+    "clicks": [
+      [
+        180,
+        359
+      ],
+      [
+        21,
+        19
+      ]
+    ],
+    "handler": "src-tauri/src/lib.rs"
+  },
+  "floral-notepaper": {
+    "repo": "https://github.com/Achilng/floral-notepaper.git",
+    "commit": "8b624e0b1dc38ea66d0fcea83fd4e3117d63d8c3",
+    "install": [
+      "npm",
+      "ci"
+    ],
+    "html": "index.html",
+    "public": "public",
+    "script": "/bench-measure.js",
+    "edit": "src/App.css",
+    "frontend": [
+      "src"
+    ],
+    "port": false,
+    "handler": "src-tauri/src/lib.rs"
+  },
+  "cc-switch": {
+    "repo": "https://github.com/farion1231/cc-switch.git",
+    "commit": "deb12b5c61ff2117f97dd0325ebcefa824063240",
+    "install": [
+      "pnpm",
+      "install",
+      "--frozen-lockfile"
+    ],
+    "html": "src/index.html",
+    "public": "src/public",
+    "script": "./bench-measure.js",
+    "edit": "src/index.css",
+    "frontend": [
+      "src"
+    ],
+    "port": false,
+    "handler": "src-tauri/src/lib.rs"
+  }
+}

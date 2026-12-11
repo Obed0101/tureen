@@ -1,0 +1,34 @@
+{
+  // Tureen port of Pomotroid for the real-app benchmark. The SvelteKit SPA
+  // has no server fallback, so the build copies index.html to the two
+  // window routes after moving its inline bootstrap script into a file.
+  "app": { "id": "com.splode.pomotroid", "name": "Pomotroid", "version": "1.7.1" },
+  "windows": [{ "label": "main", "title": "Pomotroid", "width": 360, "height": 478 }],
+  "frontend": {
+    "root": ".",
+    "dist": "build",
+    "devServer": "vite",
+    "buildCommand": "npm run build && node src/tureen-shim/externalize-inline.mjs build/index.html && mkdir -p build/settings build/stats && cp build/index.html build/settings/index.html && cp build/index.html build/stats/index.html"
+  },
+  "capabilities": [
+    {
+      "id": "default",
+      "description": "Every Pomotroid window uses the ported backend.",
+      "windows": ["main", "settings", "stats"],
+      "permissions": [
+        "store:read", "store:write", "event:emit", "notification:show", "tray:set", "log:write",
+        "shell:open", "dialog:open", "fs:read", "fs:write", "path:read", "app:read", "app:exit",
+        "window:read", "window:create", "window:close", "window:modify"
+      ],
+      "scopes": {
+        "store": { "allow": ["pomotroid"] },
+        "fs": { "allow": ["$APPDATA/themes", "$APPDATA/themes/**", "$APPDATA/audio", "$APPDATA/audio/**"] },
+        "event": { "allow": ["timer:*", "settings:changed", "themes:changed", "sessions:cleared", "port:*"] },
+        "shell": { "allow": ["https://github.com/Splode/pomotroid/**", "https://support.apple.com/**"] }
+      }
+    }
+  ],
+  "security": {
+    "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:"
+  }
+}

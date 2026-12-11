@@ -146,6 +146,10 @@ once releases begin.
   the hosted Windows runner, and the dev part on the hosted macOS runner.
   Vite, screenshots, state operations and `tureen test` on Windows are not
   covered.
+- Linux benchmark of real Tauri v2 apps: a registered protocol, a
+  harness in `benchmarks/real-apps/`, a partial Tureen port of Pomotroid,
+  and Tauri-only measurements of Floral Notepaper and CC Switch
+  ([report](benchmarks/results/2026-12-11-real-apps-linux.md)).
 
 ### Changed
 
