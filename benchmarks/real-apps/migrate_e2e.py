@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -38,6 +39,33 @@ KEEP_GOING = os.environ.get("E2E_KEEP_GOING") == "1"
 
 class Failed(Exception):
     pass
+
+
+class InlineScripts(HTMLParser):
+    """Counts <script> elements without src that have a body: the Tureen CSP
+    blocks them, so postbuild.mjs must have moved them to files."""
+
+    def __init__(self):
+        super().__init__()
+        self.found, self.open = 0, False
+
+    def handle_starttag(self, tag, attrs):
+        self.open = tag == "script" and not any(name == "src" for name, _ in attrs)
+
+    def handle_endtag(self, tag):
+        self.open = False
+
+    def handle_data(self, data):
+        if self.open and data.strip():
+            self.found += 1
+            self.open = False
+
+    @classmethod
+    def count(cls, text):
+        parser = cls()
+        parser.feed(text)
+        parser.close()
+        return parser.found
 
 
 class App:
@@ -158,7 +186,7 @@ class App:
             self.run(["sh", "-c", command], "build.log")
             dist = self.src / manifest["frontend"].get("dist", "dist")
             inline = [str(p.relative_to(dist)) for p in dist.rglob("*.html")
-                      if re.search(r"<script(?![^>]*\bsrc=)[^>]*>\s*\S", p.read_text(errors="replace"))]
+                      if InlineScripts.count(p.read_text(errors="replace"))]
             self.step("build", ok=(dist / "index.html").is_file() and not inline, command=command,
                       inline_scripts=inline)
         except subprocess.CalledProcessError as e:
