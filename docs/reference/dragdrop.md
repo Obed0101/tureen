@@ -20,7 +20,7 @@ Grant them in a capability of `tureen.json`. `dragdrop:*` grants every permissio
 Start sending dragdrop.drop events to the calling window.
 
 - Permission: `dragdrop:receive`
-- Platforms: linux, macos
+- Platforms: linux, macos, windows
 - Since 0.6.0, experimental
 
 Result:
@@ -34,7 +34,7 @@ null
 Stop sending dragdrop.drop events to the calling window.
 
 - Permission: `dragdrop:receive`
-- Platforms: linux, macos
+- Platforms: linux, macos, windows
 - Since 0.6.0, experimental
 
 Result:

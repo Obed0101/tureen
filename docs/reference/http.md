@@ -21,7 +21,7 @@ Send a request and return the response. The body is text, or base64 with respons
 
 - Permission: `http:fetch`
 - Scope: `http` (url) on parameter `url`, allow rule required
-- Platforms: linux, macos
+- Platforms: linux, macos, windows
 - Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |

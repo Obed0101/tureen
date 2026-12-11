@@ -1,13 +1,16 @@
 // Phase 6 standard and optional modules against the fake PAL: scopes,
 // session grants from dialogs, desktop services, store, process and http.
+#if !defined(_WIN32)
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <random>
 
 #ifdef TUREEN_HAVE_UPDATER
 #include <openssl/evp.h>
@@ -32,6 +35,19 @@ namespace {
 bool contains(const std::string &s, const std::string &part) { return s.find(part) != std::string::npos; }
 
 std::string temp_dir() {
+#if defined(_WIN32)
+  // Forward slashes: the tests join paths with "/".
+  std::random_device rd;
+  for (int i = 0; i < 100; i++) {
+    auto t = fsys::temp_directory_path() / ("tureen-modules-" + std::to_string(rd()));
+    std::error_code ec;
+    if (fsys::create_directory(t, ec)) {
+      auto real = fsys::canonical(t, ec);
+      return (ec ? t : real).generic_u8string();
+    }
+  }
+  return {};
+#else
   std::string t = (fsys::temp_directory_path() / "tureen-modules-XXXXXX").string();
   char *p = mkdtemp(t.data());
   if (!p) return {};
@@ -40,9 +56,25 @@ std::string temp_dir() {
   std::error_code ec;
   auto real = fsys::canonical(p, ec);
   return ec ? std::string(p) : real.string();
+#endif
 }
 
+#if defined(_WIN32)
+const char *const kEcho = "echo";  // process is not implemented on Windows
+#else
+const char *const kEcho = "/bin/echo";
+#endif
+
 std::string quote(const std::string &s) { return json::write(json::Value::string(s)); }
+
+// The form the runtime reports paths in: backslashes on Windows.
+std::string native(const std::string &p) {
+#if defined(_WIN32)
+  return fsys::u8path(p).make_preferred().u8string();
+#else
+  return p;
+#endif
+}
 
 struct Fixture {
   std::string root;  // in the fs scope
@@ -73,7 +105,7 @@ struct Fixture {
       }],
       "modules": {
         "process": {"commands": {
-          "echo": {"program": "/bin/echo", "args": ["hello", {"enum": ["a", "b"]}]},
+          "echo": {"program": ")" + std::string(kEcho) + R"(", "args": ["hello", {"enum": ["a", "b"]}]},
           "greet": {"program": "sh", "args": ["-c", "printf '%s' \"$NAME\""], "env": {"NAME": "tureen"}}
         }},
         "deeplink": {"schemes": ["tureen-test"]}
@@ -137,16 +169,30 @@ void write_file(const std::string &path, const std::string &text) { std::ofstrea
 }  // namespace
 
 // Dialogs, clipboard, shell, notifications, menus, tray, drag and drop and
-// http.fetch are declared for Linux and macOS only (runtime/ops); elsewhere the
-// runtime answers E_UNSUPPORTED before the fake PAL is reached.
+// http.fetch are declared for Linux, macOS and Windows (runtime/ops); elsewhere
+// the runtime answers E_UNSUPPORTED before the fake PAL is reached.
 #define LINUX_MODULES_ONLY()                                                     \
   do {                                                                           \
     if (ops::current_platform() != ops::kLinux &&                                \
-        ops::current_platform() != ops::kMacos) {                                \
-      std::printf("  skipped: uses modules declared for Linux only\n");          \
+        ops::current_platform() != ops::kMacos &&                                \
+        ops::current_platform() != ops::kWindows) {                              \
+      std::printf("  skipped: uses modules declared for desktop platforms\n");   \
       return;                                                                    \
     }                                                                            \
   } while (0)
+
+// Symbolic links need a privilege on Windows; process is POSIX only.
+#if defined(_WIN32)
+#define POSIX_ONLY()                                \
+  do {                                              \
+    std::printf("  skipped: POSIX only\n");         \
+    return;                                         \
+  } while (0)
+#else
+#define POSIX_ONLY() \
+  do {               \
+  } while (0)
+#endif
 
 TEST(module_config) {
   std::string error;
@@ -155,7 +201,11 @@ TEST(module_config) {
     return parse_module_config(json::parse(text).value, error);
   };
   CHECK(parse("null").has_value());
+#if defined(_WIN32)
+  CHECK(parse(R"({"process":{"commands":{"ls":{"program":"C:/bin/ls.exe","args":["-l",{"path":"read"},{"regex":"[a-z]+"}]}}}})"));
+#else
   CHECK(parse(R"({"process":{"commands":{"ls":{"program":"/bin/ls","args":["-l",{"path":"read"},{"regex":"[a-z]+"}]}}}})"));
+#endif
   CHECK(!parse(R"({"process":{"commands":{"x":{"program":"../bin/ls"}}}})"));
   CHECK(!parse(R"({"process":{"commands":{"x":{"program":"/bin/ls","args":[{"path":"exec"}]}}}})"));
   CHECK(!parse(R"({"process":{"commands":{"x":{"program":"/bin/ls","args":[{"regex":"("}]}}}})"));
@@ -205,10 +255,12 @@ TEST(fs_scope) {
   CHECK(contains(f.call("fs.readTextFile", R"({"path":)" + quote(f.root + "/../" +
                                                 fsys::path(f.outside).filename().string() + "/secret.txt") + "}"),
                  "E_PERMISSION_DENIED"));
+#if !defined(_WIN32)
   // A symlink inside the scope that points outside is denied too.
   std::string link = f.root + "/link.txt";
   CHECK(symlink(secret.c_str(), link.c_str()) == 0);
   CHECK(contains(f.call("fs.readTextFile", R"({"path":)" + quote(link) + "}"), "E_PERMISSION_DENIED"));
+#endif
   // Copying out of the scope needs fs:write on the target.
   write_file(f.root + "/in.txt", "x");
   CHECK(contains(f.call("fs.copyFile", R"({"from":)" + quote(f.root + "/in.txt") + R"(,"to":)" +
@@ -226,7 +278,8 @@ TEST(dialog_session_grants) {
   CHECK(contains(f.call("fs.readTextFile", R"({"path":)" + quote(picked) + "}"), "E_PERMISSION_DENIED"));
   fake::next_file_dialog({picked});
   std::string r = f.call("dialog.open", R"({"title":"Pick","filters":[{"name":"Text","extensions":["txt"]}]})");
-  CHECK(contains(r, quote(picked)));
+  CHECK(contains(r, quote(native(picked))));
+  if (!contains(r, quote(native(picked)))) std::printf("  dialog.open: %.300s\n", r.c_str());
   CHECK_EQ(fake::last_dialog_title(), std::string("Pick"));
   CHECK(contains(f.call("fs.readTextFile", R"({"path":)" + quote(picked) + "}"), R"("value":"chosen")"));
   // Read access only: writing the picked file is still denied.
@@ -245,7 +298,7 @@ TEST(dialog_session_grants) {
   // Save grants write access to the chosen path only.
   std::string target = f.outside + "/saved.txt";
   fake::next_file_dialog({target});
-  CHECK(contains(f.call("dialog.save", R"({"defaultName":"saved.txt"})"), quote(target)));
+  CHECK(contains(f.call("dialog.save", R"({"defaultName":"saved.txt"})"), quote(native(target))));
   CHECK(f.ok(f.call("fs.writeTextFile", R"({"path":)" + quote(target) + R"(,"contents":"ok"})")));
   CHECK(contains(f.call("fs.writeTextFile", R"({"path":)" + quote(f.outside + "/other.txt") + R"(,"contents":"x"})"),
                  "E_PERMISSION_DENIED"));
@@ -268,16 +321,19 @@ TEST(dialog_identity_and_navigation) {
   CHECK(f.rt->session_grants(f.rt->window_id_of(f.w)).empty());
   fake::next_file_dialog({picked});
   CHECK(f.ok(f.call("dialog.open")));
+#if !defined(_WIN32)
+  // On POSIX a backslash is part of the name, not a separator.
   std::string distinct = f.outside + "/folder\\file";
   write_file(distinct, "different");
   CHECK(!f.ok(f.call("fs.readTextFile", R"({"path":)" + quote(distinct) + "}")));
+#endif
 }
 
 TEST(watch_ends_with_its_grant) {
   LINUX_MODULES_ONLY();
   Fixture f;
   fake::next_file_dialog({f.outside});
-  CHECK(contains(f.call("dialog.open", R"({"directory":true})"), quote(f.outside)));
+  CHECK(contains(f.call("dialog.open", R"({"directory":true})"), quote(native(f.outside))));
   std::string w = f.call("fs.watch", R"({"path":)" + quote(f.outside) + "}");
   CHECK(f.ok(w));
   write_file(f.outside + "/one.txt", "1");
@@ -358,8 +414,9 @@ TEST(desktop_services) {
   fake::drop(f.w, {inside, out});
   fake::drain_once(1);
   CHECK(f.events_contain("dragdrop.drop"));
-  CHECK(f.events_contain(inside));
-  CHECK(!f.events_contain(out));  // outside fs:read: filtered
+  auto dropped = [&](const std::string &p) { return f.events_contain(quote(p)) || f.events_contain(quote(native(p))); };
+  CHECK(dropped(inside));
+  CHECK(!dropped(out));  // outside fs:read: filtered
 
   CHECK(f.ok(f.call("tray.set", R"({"tooltip":"Tureen"})")));
   CHECK(fake::tray_visible());
@@ -452,6 +509,7 @@ TEST(store_bounded_regular_files) {
   write_file(dir + "/settings.json", "{}");
   fsys::resize_file(dir + "/settings.json", (8u << 20) + 1);
   CHECK(contains(f.call("store.keys", R"({"store":"settings"})"), "E_LIMIT"));
+#if !defined(_WIN32)
   write_file(f.outside + "/kept", "unchanged");
   fsys::create_symlink(f.outside + "/kept", dir + "/default.json.tmp");
 #ifdef __linux__
@@ -462,9 +520,11 @@ TEST(store_bounded_regular_files) {
   CHECK_EQ(fsys::file_size(f.outside + "/kept"), 9u);
   CHECK(mkfifo((f.root + "/pipe").c_str(), 0600) == 0);
   CHECK(!f.ok(f.call("fs.readTextFile", R"({"path":)" + quote(f.root + "/pipe") + "}")));
+#endif
 }
 
 TEST(process_commands) {
+  POSIX_ONLY();
   Fixture f;
   // `args` holds only the variable arguments; literals come from tureen.json.
   std::string r = f.call("process.run", R"({"command":"echo","args":["a"]})");
@@ -485,6 +545,7 @@ TEST(process_commands) {
 }
 
 TEST(process_deadline_after_output_closes) {
+  POSIX_ONLY();
   Fixture f(Profile::Full, [](StdContext &c) {
     c.config.commands.at("greet").args.back().value = "exec 0<&- 1>&- 2>&-; sleep 2";
   });
@@ -493,6 +554,7 @@ TEST(process_deadline_after_output_closes) {
 }
 
 TEST(process_stdin_closed_by_child) {
+  POSIX_ONLY();
   Fixture f(Profile::Full, [](StdContext &c) {
     c.config.commands.at("greet").args.back().value = "exec 0<&-; echo ready; sleep 2";
   });

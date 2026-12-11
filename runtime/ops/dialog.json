@@ -70,7 +70,8 @@
       "permission": "dialog:open",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -129,7 +130,8 @@
       "permission": "dialog:save",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -167,7 +169,8 @@
       "permission": "dialog:message",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -205,7 +208,8 @@
       "permission": "dialog:message",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"

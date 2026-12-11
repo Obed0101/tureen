@@ -99,5 +99,7 @@ that adds them under `runtime/results/windows/` and updates the Windows
 section of [RESULTS](../../runtime/RESULTS.md); a maintainer reviews the
 **VERIFIED** marking.
 
-Out of scope: `tureen dev`, `tureen build` and the desktop services of the
-standard modules return `E_UNSUPPORTED` on Windows (**not implemented**).
+Also useful: the desktop services of the standard modules (dialogs,
+clipboard, menus, tray, file drops, notification balloons) passed automated
+tests on a hosted runner but have not been used by a person on Windows.
+Out of scope: `process` and the updater are **not implemented** on Windows.

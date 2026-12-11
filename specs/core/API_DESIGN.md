@@ -118,13 +118,13 @@ Phase 6 status: `fs`, `dialog`, `clipboard`, `shell`, `notification`,
 [`runtime/ops`](../../runtime/ops/) and the
 [generated reference](../../docs/reference/README.md). On Linux all of them
 work (**VERIFIED**, [results](../../runtime/RESULTS.md#phase-6)). On macOS
-`dialog`, `clipboard`, `shell`, `notification`, `menu`, `dragdrop`, `tray`
-and `http` also work (**VERIFIED** on a hosted runner,
-[results](../../runtime/RESULTS.md#macos)); `updater` does not. On Windows
-and macOS `fs`, `store`, `log`, `deeplink`, `dialog.listGrants` and
-`dialog.revokeGrant` are portable code; `process` is POSIX code that has
-not run on macOS (**UNVERIFIED**); on Windows the other desktop services
-return `E_UNSUPPORTED` (**not implemented**). `shortcut`, `websocket` and `sql`
+and Windows `dialog`, `clipboard`, `shell`, `notification`, `menu`,
+`dragdrop`, `tray` and `http` also work (**VERIFIED** on hosted runners,
+[macOS](../../runtime/RESULTS.md#macos),
+[Windows](../../runtime/RESULTS.md#windows-native-hosted-runner)); `updater`
+does not. `fs`, `store`, `log`, `deeplink`, `dialog.listGrants` and
+`dialog.revokeGrant` are portable code; `process` is POSIX code that runs
+in the macOS unit tests and is **not implemented** on Windows. `shortcut`, `websocket` and `sql`
 are **not implemented**. Not implemented in the first version: `fs`
 streams (whole files only), sidecars and binary stdio in `process` (output
 arrives as UTF-8 text events), streaming in `http`, single-instance

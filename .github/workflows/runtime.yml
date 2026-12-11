@@ -107,6 +107,18 @@ jobs:
             TUREEN_SELFTEST=1 ./build/tureen-$app.exe | tee "selftest-$app.log"
             grep -q '^SELFTEST {"app":"'$app'","ok":true' "selftest-$app.log"
           done
+      - name: Phase 6 desktop self-test (real Windows services, driven by win_session.py)
+        shell: bash
+        run: |
+          TUREEN_SELFTEST=1 timeout 600 python runtime/ci/win_session.py ./build/tureen-desktop.exe \
+            tureen-desktop://open/42 | tee selftest-desktop.log
+          grep '^SELFTEST ' selftest-desktop.log | sed 's/^SELFTEST //' | python -c "
+          import json, sys
+          r = json.load(sys.stdin)
+          for c in r['results']:
+              print(('skip' if c.get('skipped') else 'ok  ' if c['ok'] else 'FAIL'), c['name'], c.get('skipped') or c.get('error') or '')
+          "
+          grep -q '^SELFTEST {"app":"desktop","ok":true' selftest-desktop.log
 
   macos:
     needs: changes

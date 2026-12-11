@@ -15,13 +15,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
 
 #include "WebView2.h"
+#include "pal_win_internal.h"
 #include "tureen/pal.h"
 
 namespace {
@@ -107,17 +110,6 @@ struct tureen_scheme_request {
   bool body_read = false, body_ok = true;
 };
 
-struct tureen_window {
-  HWND hwnd = nullptr;
-  ICoreWebView2Controller *ctrl = nullptr;
-  ICoreWebView2 *wv = nullptr;
-  std::string url, init_js;
-  bool devtools = false;
-  bool closing = false;
-  std::set<tureen_reply *> replies;
-  std::set<tureen_scheme_request *> requests;
-};
-
 namespace {
 
 tureen_pal_callbacks g_cb{};
@@ -133,6 +125,11 @@ UINT_PTR g_next_timer = 1;
 int g_exit_code = 0;
 
 bool known(tureen_window *w) { return w && g_windows.count(w) && !w->closing; }
+
+void run_posted(void *p) {
+  std::unique_ptr<std::function<void()>> fn(static_cast<std::function<void()> *>(p));
+  (*fn)();
+}
 
 void drop_request(tureen_scheme_request *r) {
   if (r->deferral) r->deferral->Complete();
@@ -208,6 +205,12 @@ void add_policy_handlers(tureen_window *w) {
       &tok);
 }
 
+std::string origin_of(std::string url) {
+  size_t slash = url.find('/', url.find("://") == std::string::npos ? 0 : url.find("://") + 3);
+  if (slash != std::string::npos) url.resize(slash);
+  return url;
+}
+
 void add_channel_handlers(tureen_window *w) {
   EventRegistrationToken tok;
   w->wv->add_WebMessageReceived(
@@ -217,13 +220,17 @@ void add_channel_handlers(tureen_window *w) {
             if (w->closing) return S_OK;
             LPWSTR src = nullptr, msg = nullptr;
             a->get_Source(&src);
-            std::string origin = to_app_url(narrow(src));
+            std::string origin = origin_of(to_app_url(narrow(src)));
             CoTaskMemFree(src);
-            size_t slash = origin.find('/', origin.find("://") == std::string::npos ? 0 : origin.find("://") + 3);
-            if (slash != std::string::npos) origin.resize(slash);
             if (FAILED(a->TryGetWebMessageAsString(&msg)) || !msg) return S_OK;
+            bool drop = std::wcscmp(msg, kTureenDropMessage) == 0;
             std::string text = narrow(msg);
             CoTaskMemFree(msg);
+            if (drop) {
+              // Only the app's own pages (or its dev server) deliver drops.
+              if (origin == "tureen://app" || origin == origin_of(to_app_url(w->url))) tureen_win_drop(w, a);
+              return S_OK;
+            }
             size_t colon = text.find(':');
             if (colon == std::string::npos || colon == 0 || colon > 16) return S_OK;
             auto *r = new tureen_reply{w, text.substr(0, colon)};
@@ -334,6 +341,22 @@ void create_controller(tureen_window *w) {
             s->put_IsWebMessageEnabled(TRUE);
             s->Release();
             w->wv->AddScriptToExecuteOnDocumentCreated(kNoStringCode, nullptr);
+            w->wv->AddScriptToExecuteOnDocumentCreated(kTureenDropScript, nullptr);
+            EventRegistrationToken tok;
+            ctrl->add_AcceleratorKeyPressed(
+                make_cb<ICoreWebView2AcceleratorKeyPressedEventHandler, ICoreWebView2Controller *,
+                        ICoreWebView2AcceleratorKeyPressedEventArgs *>(
+                    [w](ICoreWebView2Controller *, ICoreWebView2AcceleratorKeyPressedEventArgs *a) -> HRESULT {
+                      COREWEBVIEW2_KEY_EVENT_KIND kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP;
+                      UINT vk = 0;
+                      a->get_KeyEventKind(&kind);
+                      a->get_VirtualKey(&vk);
+                      bool sys = kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
+                      if ((kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || sys) && known(w) && tureen_win_key(w, vk, sys, true))
+                        a->put_Handled(TRUE);
+                      return S_OK;
+                    }),
+                &tok);
             if (!w->init_js.empty()) w->wv->AddScriptToExecuteOnDocumentCreated(widen(w->init_js).c_str(), nullptr);
             add_policy_handlers(w);
             add_channel_handlers(w);
@@ -433,10 +456,15 @@ LRESULT CALLBACK win_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         w->ctrl->put_Bounds(rc);
       }
       return 0;
+    case WM_COMMAND:
+      if (w && known(w) && HIWORD(wp) == 0 && !lp && tureen_win_menu_command(w, LOWORD(wp))) return 0;
+      break;
     case WM_DESTROY:
       if (w) {
+        tureen_win_window_closing(w);
         w->closing = true;
         g_cb.on_close(g_cb.ctx, w);
+        tureen_win_window_destroyed(w);
         for (auto *r : w->replies) delete r;
         for (auto *r : w->requests) drop_request(r);
         if (w->ctrl) w->ctrl->Close();
@@ -451,6 +479,21 @@ LRESULT CALLBACK win_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
   }
   return DefWindowProcW(h, m, wp, lp);
 }
+
+}  // namespace
+
+std::wstring tureen_win_widen(const char *s, size_t n) { return widen(s, n); }
+std::wstring tureen_win_widen(const std::string &s) { return widen(s); }
+std::string tureen_win_narrow(const wchar_t *w) { return narrow(w); }
+bool tureen_win_known(tureen_window *w) { return known(w); }
+bool tureen_win_post(std::function<void()> fn) {
+  auto *p = new std::function<void()>(std::move(fn));
+  if (tureen_pal_post_main(run_posted, p) == TUREEN_OK) return true;
+  delete p;
+  return false;
+}
+
+namespace {
 
 using CreateEnvFn = HRESULT(STDAPICALLTYPE *)(PCWSTR, PCWSTR, ICoreWebView2EnvironmentOptions *,
                                                ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *);
@@ -479,6 +522,7 @@ tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {
   wc.lpszClassName = L"TureenWindow";
   RegisterClassW(&wc);
   if (!g_msg_hwnd) return TUREEN_ERROR;
+  tureen_win_modules_init(inst);
   g_cb = *cb;
   g_inited = true;
 
@@ -515,6 +559,12 @@ int tureen_pal_run(void) {
   if (!g_inited) return 1;
   MSG msg;
   while (!g_stopped && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    // Menu shortcuts while the host window (not the WebView) has the focus.
+    if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
+      auto *w = reinterpret_cast<tureen_window *>(GetWindowLongPtrW(GetAncestor(msg.hwnd, GA_ROOT), GWLP_USERDATA));
+      if (known(w) && tureen_win_key(w, static_cast<UINT>(msg.wParam), msg.message == WM_SYSKEYDOWN, false))
+        continue;
+    }
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
   }
@@ -596,6 +646,8 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
 
 tureen_status tureen_pal_window_close(tureen_window *w) {
   if (!known(w)) return TUREEN_INVALID_ARGUMENT;
+  // Modal dialogs and menus first, so they end before their owner.
+  tureen_win_window_closing(w);
   DestroyWindow(w->hwnd);
   return TUREEN_OK;
 }

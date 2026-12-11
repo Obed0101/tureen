@@ -1,6 +1,6 @@
 {
   "module": "tray",
-  "summary": "A system tray icon with a tooltip and a menu (StatusNotifierItem on Linux).",
+  "summary": "A system tray icon with a tooltip and a menu (StatusNotifierItem on Linux, Shell_NotifyIcon on Windows).",
   "tier": "opt",
   "permissions": {
     "tray:set": "Show, change and remove the app's tray icon."
@@ -65,7 +65,8 @@
       "permission": "tray:set",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "body": true,
       "since": "0.6.0",
@@ -84,7 +85,8 @@
       "permission": "tray:set",
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
