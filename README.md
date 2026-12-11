@@ -1,10 +1,12 @@
 <p align="center">
-  <img src="assets/brand/tureen-mark.png" alt="Tureen logo" width="160" height="160">
+  <img src="assets/brand/tureen-mark.png" alt="Tureen logo" width="140" height="140">
 </p>
 
 <h1 align="center">Tureen</h1>
 
-<p align="center"><strong>Web apps, natively served.</strong></p>
+<p align="center"><strong>Web apps, natively served.</strong><br>
+Desktop and mobile apps on the system WebView, packaged with a prebuilt
+runtime instead of a per-app native build.</p>
 
 <p align="center">
   <a href="https://github.com/Obed0101/tureen/actions/workflows/runtime.yml"><img alt="runtime CI" src="https://github.com/Obed0101/tureen/actions/workflows/runtime.yml/badge.svg?branch=main"></a>
@@ -13,63 +15,49 @@
   <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-E07A3F">
 </p>
 
-Tureen is an open source framework for building desktop and mobile
-applications with web technologies on the operating system's own WebView.
-The application is data; the runtime is a prebuilt, shared, signed host. Every
-development capability — live reload on paired devices, inspection, testing,
-remote build workers — is exposed through one versioned protocol, usable by
-humans and coding agents through a JSON CLI and a built-in MCP server.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#measured-so-far">Benchmarks</a> ·
+  <a href="#how-tureen-compares">Comparison</a> ·
+  <a href="#platform-status">Platform status</a> ·
+  <a href="#faq">FAQ</a>
+</p>
 
 > [!WARNING]
-> **Pre-release. There is no signed CLI, runtime or SDK release yet.**
-> The code works end to end on Linux. Windows, macOS, Android and iOS are
-> implemented to different degrees but have not been run on real hardware.
-> Every performance or security claim is a hypothesis until a linked
-> benchmark or audit says otherwise.
+> **Pre-release. There is no signed release of the CLI, runtime or SDK yet.**
+> Linux works end to end. On Windows and macOS the runtime passes its
+> self-tests on GitHub-hosted CI runners, not yet on user machines, and
+> several desktop services are not implemented there. Android and iOS
+> have not run on a phone. The [platform status](#platform-status) table
+> has the details.
 
-## What works today
+## Why Tureen
 
-Status per platform, taken from the [runtime results](runtime/RESULTS.md).
-**VERIFIED** means a recorded run on a disposable builder with evidence in
-[`runtime/results/`](runtime/results/); **UNVERIFIED** means the code exists
-but nobody has run it on that platform yet.
+Tauri showed that the system WebView gives small, efficient apps. The
+costs that remain fall mostly on the developer: a native compiler and
+platform SDKs for every app, cold builds measured in minutes, and
+`target/` directories of several gigabytes per project
+([sources](specs/research/TAURI_COMMUNITY_ANALYSIS.md)).
 
-| Platform | Status | What is verified | What is missing |
-|---|---|---|---|
-| Linux x64 (WebKitGTK) | **VERIFIED** | Runtime, unit and fuzz tests, reference apps under Xvfb, `tureen dev` with live reload, inspector, agent commands and MCP server, the 14 standard modules, `tureen build`, signed runtime store, deb, rpm, AppImage and tar.gz packages | Runs in real desktop sessions (not Xvfb) and on distributions other than the Debian 13 builder |
-| Windows x64 (WebView2) | **Partly VERIFIED** | Cross-builds with clang-cl and mingw-w64, PE hardening flags, unit tests and some CLI commands under Wine | **UNVERIFIED**: the apps on a real Windows host. **Not implemented**: `tureen dev`, `tureen build` and the desktop services of the standard modules |
-| macOS (WKWebView) | **UNVERIFIED** | Nothing: the platform layer has not been compiled | A Mac to build and run it |
-| Android | **Partly VERIFIED** | Debug APKs build and pass manifest and signature checks; pairing protocol tested against a JVM receiver on Linux | **UNVERIFIED**: install, QR and USB pairing and live reload on a phone |
-| iOS | **UNVERIFIED** | Worker contract tests against Apple tool stand-ins on Linux | A Mac with a signing identity and an iPhone |
+Tureen tests a different split. **The app is data; the runtime is a
+prebuilt, shared, signed host.** Most apps only need windows, files,
+dialogs, menus and a few more modules, so they should not need to compile
+native code at all. Your frontend is packaged next to a runtime that was
+built once, verified, and stored in a global content-addressed cache.
 
-Not done yet: a signed, published release (signing is rehearsed with a
-throwaway key only) and an independent security audit
-([audit scope](specs/security/AUDIT_SCOPE.md)). Phase by phase status is in
-the [roadmap](ROADMAP.md).
+Every development capability (live reload, inspection, tests, device
+pairing, remote build workers) goes through one versioned protocol. The
+same operation registry generates the TypeScript SDK, the CLI's `--json`
+output, the MCP tools and the reference docs, so a person and a coding
+agent drive the app the same way.
 
-### Measurements
+## Quick start
 
-The only cross-framework comparison so far is one `hello` app on one Linux
-machine, against Tauri v2
-([report](benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md)). On that
-machine the Tureen deb was 219,044 B against 3,108,444 B (Tauri default)
-and 1,434,618 B (Tauri optimized), and idle memory was within the 1.10×
-limit. Tureen's first paint was **slower** than both Tauri profiles. Two of
-the six 1.0 success criteria are met on Linux; none is met on every
-platform. No result on Windows, macOS or a phone follows from this report.
-
-## Install
-
-There is no published release yet. Installation methods and the
-verification state of each one are in the
-[installation guide](docs/guides/installing.md). Until the first signed
-release, build from source on Linux (next section).
-
-## Quickstart (Linux, from source)
-
-On Debian 13 or Ubuntu 24.04 with a desktop session. Use a disposable
-machine or container if you prefer not to install build dependencies on
-your own system.
+There is no published release yet, so today you build the CLI and the
+dev runtime from source on Linux (Debian 13 or Ubuntu 24.04 with a
+desktop session). Use a disposable machine or container if you prefer not
+to install build dependencies on your own system.
 
 ```sh
 sudo apt-get install build-essential cmake ninja-build pkg-config \
@@ -77,89 +65,314 @@ sudo apt-get install build-essential cmake ninja-build pkg-config \
 git clone https://github.com/Obed0101/tureen.git && cd tureen
 cmake -S runtime -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-ctest --test-dir build
-TUREEN_SELFTEST=1 ./build/tureen-hello   # exits 0 when every check passes
-
-build/tureen create my-app --template vanilla
-cd my-app
-../build/tureen doctor
-../build/tureen dev                      # window with live reload; Ctrl+C stops it
+export PATH="$PWD/build:$PATH"
 ```
 
-Next steps: [run your first app](docs/guides/getting-started.md),
-[the CLI reference](docs/guides/cli.md),
-[configuration](docs/guides/configuration.md) and
-[packaging](docs/guides/packaging.md). Build options are in the
-[runtime README](runtime/README.md#build).
+Then create an app and start the dev loop:
 
-## Help wanted
+```sh
+tureen create my-app --template vanilla   # or: --template vite, then npm install
+cd my-app
+tureen dev                                # window with live reload; Ctrl+C stops it
+```
 
-The most useful contribution right now is a test run on hardware this
-project does not have. Each task lists the exact commands, the evidence to
-collect and where to put it:
+Edit `web/style.css` while `tureen dev` runs and the window updates. From
+a second terminal, `tureen snapshot` shows the page as an agent sees it,
+and `tureen mcp serve --stdio` hands the same session to a coding agent.
+`tureen doctor` explains what is missing when something does not start.
+`tureen build` packages the app without compiling anything, but it needs
+a signed runtime origin; until the first release you set one up yourself
+([packaging](docs/guides/packaging.md)).
 
-- [Windows: WebView2 apps, inspector setting and processes](.github/help-wanted/windows-native.md)
-- [macOS: build and run the WKWebView platform layer](.github/help-wanted/macos-native.md)
-- [Android: install, pair and reload on a phone over USB and Wi-Fi](.github/help-wanted/android-phone.md)
-- [iOS: signed build and install on an iPhone](.github/help-wanted/ios-device.md)
-- [Benchmark against Tauri on more machines](.github/help-wanted/benchmark-machines.md)
-- [Independent security audit](.github/help-wanted/external-audit.md)
+After the first signed release, the CLI installs with a checked script,
+`npx tureen`, `.deb`, `.rpm`, AUR or Nix; each method's test status is in
+the [installation guide](docs/guides/installing.md). The release will not
+include the dev runtime at first, so `tureen dev` keeps needing a source
+build for now.
 
-Report results with the **Platform test result** issue form. Reviews of the
-specifications and evidence that refutes a claim are just as welcome.
+Next: [your first app](docs/guides/getting-started.md) ·
+[CLI reference](docs/guides/cli.md) ·
+[configuration](docs/guides/configuration.md) ·
+[modules](docs/guides/modules.md) ·
+[packaging](docs/guides/packaging.md) ·
+[testing](docs/guides/testing.md)
 
-## Why
+## How it works
 
-Frameworks such as Tauri showed that system WebViews give small, efficient
-apps. Their remaining costs are mostly on the developer's side: compiling a
-native binary for every app, multi-gigabyte build directories, per-platform
-toolchains, and device and automation workflows that differ on every
-platform. Tureen's hypothesis is that conventional apps do not need any of
-that. These are design goals; the status table above says where each one is
-measured.
+```mermaid
+flowchart LR
+  subgraph You["Your project"]
+    F["Frontend<br/>(HTML, CSS, TS, Vite)"]
+    C["tureen.json<br/>windows, capabilities"]
+  end
+  subgraph Store["Global store (signed, content-addressed)"]
+    R["Prebuilt runtime<br/>per target and profile"]
+  end
+  subgraph App["Packaged app"]
+    H["Runtime host<br/>bridge, capability checks, modules"]
+    W["System WebView<br/>WebKitGTK · WebView2 · WKWebView · Android WebView"]
+  end
+  F -- "tureen build<br/>(no compiler)" --> App
+  C --> App
+  R -- "verified copy" --> App
+  W <-- "custom scheme + message handlers<br/>no listening socket" --> H
+  CLI["tureen CLI --json<br/>and MCP server"] -. "dev session only" .-> H
+```
 
-- **No native toolchain for conventional apps.** `tureen build` packages
-  your frontend with a prebuilt runtime downloaded once into a global,
-  content-addressed store.
-- **Small attack surface at runtime.** System WebView, no listening sockets
-  in production, capabilities bound to windows and origins, explainable
-  permission denials, signed runtimes and updates
-  ([security model](specs/security/SECURITY_MODEL.md)).
-- **One loop on every device.** Pair a phone once by QR, install a dev build
-  once, then see every change on every device at the cheapest update level.
-- **Built for agents.** The same operation registry generates the TypeScript
-  SDK, the CLI's JSON interface, MCP tools and documentation.
+- **Production.** The packaged app is the prebuilt host plus your assets
+  and manifest. Assets load through a custom scheme and calls go through
+  the engine's message handlers, so the app opens no listening socket.
+  Every call is checked in native code against the capabilities granted
+  to that window and origin.
+- **Development.** `tureen dev` runs a dev build of the same host with a
+  control socket that only the CLI and the MCP server use. Development
+  code is compiled out of release runtimes, and CI checks that it is.
 
-What Tureen keeps from Tauri and where it differs:
-[FEATURE_PARITY](specs/product/FEATURE_PARITY.md).
+More: [architecture overview](ARCHITECTURE.md) ·
+[IPC](specs/core/IPC.md) ·
+[runtime distribution](specs/core/RUNTIME_DISTRIBUTION.md).
 
-## Documentation
+## Highlights
 
-- [Guides](docs/guides/getting-started.md) ·
-  [API reference](docs/reference/README.md) ·
-  [Runtime](runtime/README.md)
-- [Specifications index](specs/README.md)
-- [Product](specs/product/PRODUCT.md) · [Architecture](ARCHITECTURE.md) ·
-  [Roadmap](ROADMAP.md) · [Implementation plan](specs/IMPLEMENTATION_PLAN.md)
-- [Security model](specs/security/SECURITY_MODEL.md) ·
-  [Development security](specs/security/DEVELOPMENT_SECURITY.md)
-- [Benchmark methodology](specs/BENCHMARK_METHODOLOGY.md)
-- [Architecture decisions](specs/decisions/)
+Each item says how far it is verified; **VERIFIED** means a recorded run
+with evidence in [`runtime/results/`](runtime/results/).
+
+- **System WebView, no bundled browser.** WebKitGTK on Linux, WebView2 on
+  Windows, WKWebView on macOS and iOS, Android WebView. The minimal
+  release runtime is 637,144 B stripped on Linux, not counting the system
+  WebView ([sizes](runtime/RESULTS.md#phase-6)).
+- **No Rust, and no C++ compiler to package an app.** `tureen build` runs
+  your frontend build, then packs it with a prebuilt runtime from the
+  store into tar.gz, deb, rpm or AppImage (zip, NSIS and MSI layouts for
+  Windows). **VERIFIED on Linux:** an unprivileged client with no shell or
+  compiler fetched the runtime from a signed origin and packaged an app
+  ([report](benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md#product-10-decisions)).
+  Not yet shown on a Windows or macOS host. Native plugins are optional,
+  through a frozen [C ABI](specs/decisions/0011-plugin-c-abi-v1.md).
+- **A prebuilt, signed runtime.** Runtimes are downloaded once into a
+  per-user store, checked against minisign signatures and BLAKE3 hashes,
+  shared by every project and garbage-collected under a size budget.
+  Tampered blobs, manifests and signatures are rejected (**VERIFIED** on
+  Linux). Builds from the same inputs are byte-identical. The signing
+  pipeline has only been rehearsed with a throwaway key.
+- **An agent-ready dev loop.** `tureen mcp serve --stdio` exposes 27 MCP
+  tools (logs, snapshots with element refs, actions, eval, screenshots,
+  tests, edits) in about 4,400 tokens of schema. A scripted client
+  created an app, found an injected fault, failed a test, repaired it and
+  passed, through the CLI and through MCP; the official Python and Go MCP
+  SDKs both connect (**VERIFIED** on Linux,
+  [Phase 8](runtime/RESULTS.md#phase-8)). That checks the tools, not how
+  well a given model uses them.
+- **Live reload, with devices in the design.** CSS edits show in the
+  window with a p95 of 55.8 ms from static files and 14.1 ms through Vite
+  (**VERIFIED** on Linux under Xvfb). Pairing by QR or USB over pinned
+  mutual TLS 1.3 is implemented; a two-window Linux test reached 122.2 ms
+  p95. **Not yet run on a phone** ([Phase 7](runtime/RESULTS.md#phase-7)).
+- **Security model first.** No listening sockets in production
+  (**VERIFIED** on Linux for the sampled processes), capabilities bound to
+  windows and origins, `tureen permissions explain` that says why a call
+  was denied, 17 fuzz targets, sanitizer runs, SBOMs and an updater that
+  rolls back when the new version fails to load. **No independent audit
+  yet** ([scope](specs/security/AUDIT_SCOPE.md),
+  [security model](specs/security/SECURITY_MODEL.md)).
+- **14 standard modules** (`fs`, `dialog`, `clipboard`, `shell`,
+  `notification`, `menu`, `tray`, `http`, `store`, `updater` and more),
+  with a generated [TypeScript API](docs/reference/README.md). Desktop
+  services are implemented on Linux only.
+- **Migration report.** `tureen migrate` reads a Tauri or Electron project
+  and lists what it converts and what it cannot
+  ([guide](docs/guides/migrating.md)).
+
+## Measured so far
+
+One comparison exists: a matched `hello` app against Tauri v2 on **one
+Linux VM**, under the [registered protocol](specs/BENCHMARK_METHODOLOGY.md).
+Read the [full report](benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md)
+before quoting any number: it lists what was not measured (cold start,
+loaded memory, CPU and energy, Windows, macOS, phones). Tauri "optimized"
+uses a shared Cargo target, `opt-level = "z"`, LTO, stripping,
+`panic = "abort"` and one codegen unit.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/installer-size-dark.svg">
+  <img alt="Installer size (.deb): Tureen 219,044 B, Tauri default 3,108,444 B, Tauri optimized 1,434,618 B" src="assets/readme/installer-size-light.svg" width="760">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/idle-memory-dark.svg">
+  <img alt="Idle memory, process tree PSS median: Tureen 267,012 KiB, Tauri default 275,802.5 KiB, Tauri optimized 273,923 KiB" src="assets/readme/idle-memory-light.svg" width="760">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/first-paint-dark.svg">
+  <img alt="Launch to first contentful paint, median: warm launch Tureen 231 ms, Tauri default 217 ms, Tauri optimized 214 ms; first launch Tureen 248 ms, Tauri default 218 ms, Tauri optimized 220 ms" src="assets/readme/first-paint-light.svg" width="760">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/edit-to-package-dark.svg">
+  <img alt="Frontend edit to a new package, median: Tureen 86.5 ms, Tauri default 16.2 s, Tauri optimized 31.7 s" src="assets/readme/edit-to-package-light.svg" width="760">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dev-storage-dark.svg">
+  <img alt="Disk used by ten projects including tools: Tureen 6.48 MB, Tauri default 13.05 GB, Tauri optimized 2.17 GB" src="assets/readme/dev-storage-light.svg" width="760">
+</picture>
+
+What this shows, and what it does not:
+
+- **Smaller package.** The Tureen deb was 219,044 B against 3,108,444 B
+  (Tauri default) and 1,434,618 B (Tauri optimized). Single builds.
+- **Memory is close to a tie.** Idle PSS was 3% below both Tauri
+  profiles, inside the 1.10× limit. Both apps run in the same WebKitGTK
+  engine.
+- **Startup is slower.** Tureen's median first paint took longer than
+  both Tauri profiles on first and warm launches. For warm launch against
+  Tauri default, the 95% interval of the difference includes zero.
+- **Edits and disk.** A frontend edit to a new package took 86.5 ms against
+  16 to 32 s, and ten projects with their tools used 6.48 MB against
+  13.05 GB and 2.17 GB. The Tauri numbers include the Rust toolchain and
+  Cargo caches; this app has no `node_modules`.
+- **Two of the six [1.0 criteria](specs/product/PRODUCT.md#success-criteria-for-10)
+  are met, on Linux only.** None is met on every platform.
+
+The charts are drawn from the [timing](benchmarks/results/2026-12-10-hello-linux.json)
+and [footprint](benchmarks/results/2026-12-10-hello-footprint-linux.json)
+summaries by [`scripts/charts/readme_charts.py`](scripts/charts/readme_charts.py).
+The [Phase 2 IPC report](benchmarks/results/2026-12-10-ipc-phase2.md)
+measures Tureen's own bridge; it has no comparator. Results from more
+machines are [welcome](.github/help-wanted/benchmark-machines.md).
+
+## How Tureen compares
+
+No benchmark compares Tureen with Electron, Wails, Neutralinojs, Flutter
+or React Native, so this table compares design only, from each project's
+own documentation ([sources](specs/research/RESEARCH_SOURCES.md#readme-comparison)).
+Details and versions are in the
+[competitive analysis](specs/research/COMPETITIVE_ANALYSIS.md).
+
+| | Tureen | Tauri 2 | Electron | Wails 3 | Neutralinojs | Flutter | React Native |
+|---|---|---|---|---|---|---|---|
+| UI rendered by | System WebView | System WebView | Bundled Chromium | System WebView | System WebView (window mode) | Own engine (Impeller) | Native platform views |
+| App logic in | TS/JS; optional native plugins | Rust, plus your frontend | JS/TS on bundled Node.js | Go | JS; extensions in any language | Dart | JS/TS |
+| Native toolchain to build an app | None for conventional apps (Linux verified) | Rust, plus C++ Build Tools on Windows or Xcode on macOS | None; uses prebuilt Electron | Go, plus platform libraries | None; prebuilt binaries | Flutter SDK, plus the Android SDK, Xcode or Visual Studio C++ per target | Android Studio, Xcode; a framework can build for you |
+| Bridge in production | Custom scheme and message handlers, no socket | Custom protocol and message handlers, no socket | Chromium IPC | Intercepted `fetch` to a runtime path, no localhost server | Local HTTP and an authenticated WebSocket by default | Not a WebView bridge | Not a WebView bridge |
+| Mobile | Android and iOS implemented, **not run on a phone** | iOS and Android | No | Experimental in v3 | No | Yes | Yes, its primary target |
+| Desktop | Linux; Windows and macOS on CI runners only | Windows, macOS, Linux | Windows, macOS, Linux | Windows, macOS, Linux | Windows, macOS, Linux | Windows, macOS, Linux | Windows and macOS through Microsoft's out-of-tree projects |
+| Maturity | Pre-release, no users | Stable, large ecosystem | Dominant, very large ecosystem | Stable on desktop | Established | Mature, large ecosystem | Mature, large ecosystem |
+
+Where the others are stronger today:
+
+- **Maturity and ecosystem.** All of them ship real apps; Tureen has no
+  release. Tauri alone has 30 official plugins and many production apps
+  ([feature parity](specs/product/FEATURE_PARITY.md)).
+- **Verified platforms.** Tauri, Electron, Flutter and React Native run on
+  user devices across their platforms. Tureen has run only on Linux and on
+  hosted CI runners.
+- **One engine everywhere.** Electron pins Chromium, and Flutter draws its
+  own pixels, so a page looks and behaves the same on every OS. Tureen
+  inherits each system WebView's differences; on Windows, WebView2 did not
+  block `eval` through CSP in our tests, and Tureen adds a script-level
+  block that is weaker than engine enforcement
+  ([IPC](specs/core/IPC.md)).
+- **Startup.** Tauri reached first paint sooner in the only benchmark
+  above.
+- **Native power.** Tauri, Wails and Flutter make custom native code a
+  first-class path. In Tureen it is an optional plugin through a C ABI.
+
+## Platform status
+
+From the [runtime results](runtime/RESULTS.md). **VERIFIED** means a
+recorded run with evidence; **hosted runner** means a GitHub Actions
+virtual machine, not a desktop or a user device.
+
+| Platform | Status | Verified | Missing |
+|---|---|---|---|
+| Linux x64 (WebKitGTK) | **VERIFIED** on Debian 13 builders under Xvfb | Runtime, unit, sanitizer and fuzz tests, reference apps, `tureen dev` with live reload, inspector, CLI and MCP agent loop, 14 standard modules, `tureen build`, signed store, deb, rpm, AppImage and tar.gz; release stages also pass on Ubuntu 22.04 | Real desktop sessions (not Xvfb) and more distributions |
+| Windows x64 (WebView2) | **VERIFIED on a hosted runner** | Build with MSVC, 19 of 19 unit tests, `hello` and `stream` self-tests (14 and 11 checks); cross-builds with clang-cl and mingw-w64 | A real Windows desktop. **Not implemented:** `tureen dev`, `tureen build` and the desktop services of the standard modules |
+| macOS (WKWebView) | **VERIFIED on a hosted runner** (Apple silicon) | Build, 28 of 28 unit tests, `hello` and `stream` self-tests | A real Mac, a release build and install method. **Not implemented:** the desktop services of the standard modules |
+| Android | **Partly VERIFIED** | Debug APKs build and pass manifest and signature checks; pairing tested against a JVM receiver on Linux | Install, QR and USB pairing and live reload on a phone |
+| iOS | **UNVERIFIED** | Worker contract tests against Apple tool stand-ins on Linux | A Mac with a signing identity and an iPhone |
+
+Still to do: a signed, published release and an independent security
+audit. Phase by phase status is in the [roadmap](ROADMAP.md).
+
+## FAQ
+
+**Can I use it in production?**
+Not yet. There is no signed release and no security audit, and only Linux
+has run end to end. Try it, break it and tell us what you find.
+
+**Why not just use Tauri?**
+If you need mobile apps today, a large plugin ecosystem or custom Rust
+code, use Tauri. Tureen is for apps that do not need custom native code
+and whose authors would rather not install and run a native toolchain or
+keep gigabytes of build output per project. The trade-offs are listed in
+[feature parity](specs/product/FEATURE_PARITY.md).
+
+**Do I need Rust or a C++ compiler?**
+Never Rust. To package an app, no compiler: `tureen build` uses a
+prebuilt runtime (verified on Linux). Today you still compile the CLI
+and the dev runtime once from source, because there is no release yet
+and the first release will not include the dev runtime.
+
+**Why is the runtime written in C++?**
+For small binaries, direct access to each platform's WebView API and a
+stable C ABI for plugins. The code is built with hardening flags, run
+under ASan and UBSan, and fuzzed in CI. The reasoning and the languages
+that were prototyped are in [ADR 0004](specs/decisions/0004-runtime-language.md).
+
+**What happens when the WebViews behave differently?**
+They do, and Tureen does not hide it. Engine differences are handled with
+feature detection, per-platform self-tests and documented findings such
+as the WebView2 issues in the [runtime results](runtime/RESULTS.md#windows-native-hosted-runner).
+If your app needs one pinned engine, Electron is the better choice.
+
+**Is the benchmark fair to Tauri?**
+It follows a [registered protocol](benchmarks/hello/protocol.md),
+measures a default and an optimized Tauri setup, and reports where
+Tureen loses. It is one app on one Linux machine. Reruns on other
+hardware are the best way to challenge it.
+
+**Can I migrate an existing app?**
+`tureen migrate` converts the parts of a Tauri or Electron project it
+understands and lists the rest ([guide](docs/guides/migrating.md)). Rust
+commands and Node.js main-process code need to be rewritten.
 
 ## Contributing
 
-See [CONTRIBUTING](CONTRIBUTING.md), [GOVERNANCE](GOVERNANCE.md) and the
-[Code of Conduct](CODE_OF_CONDUCT.md). Coding agents should also read
-[AGENTS.md](AGENTS.md). Questions and ideas go to GitHub Discussions.
+The most useful help right now is a run on hardware this project does
+not have. Each task lists the commands, the evidence to collect and where
+to put it:
 
-Security issues: please follow [SECURITY.md](SECURITY.md) and do not open
+- [Windows: WebView2 apps on a real Windows host](.github/help-wanted/windows-native.md)
+- [macOS: the WKWebView runtime on a real Mac](.github/help-wanted/macos-native.md)
+- [Android: install, pair and reload on a phone](.github/help-wanted/android-phone.md)
+- [iOS: signed build and install on an iPhone](.github/help-wanted/ios-device.md)
+- [Benchmarks against Tauri on more machines](.github/help-wanted/benchmark-machines.md)
+- [Independent security audit](.github/help-wanted/external-audit.md)
+
+Report results with the **Platform test result** issue form. Reviews of
+the specifications and evidence that refutes a claim are just as welcome.
+Read [CONTRIBUTING](CONTRIBUTING.md), [GOVERNANCE](GOVERNANCE.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md); coding agents also read
+[AGENTS.md](AGENTS.md). Questions and ideas go to GitHub Discussions.
+Report security issues as described in [SECURITY.md](SECURITY.md), not in
 public issues.
+
+Documentation: [guides](docs/guides/getting-started.md) ·
+[API reference](docs/reference/README.md) ·
+[specifications](specs/README.md) ·
+[product](specs/product/PRODUCT.md) ·
+[architecture](ARCHITECTURE.md) ·
+[roadmap](ROADMAP.md) ·
+[benchmark methodology](specs/BENCHMARK_METHODOLOGY.md) ·
+[decisions](specs/decisions/)
 
 ## Acknowledgements
 
 Tureen builds on ideas proven by Tauri, Electron, Capacitor, Expo, Wails,
-Neutralinojs, Electrobun, Vite and the MCP community. Names are used only to
-refer to those projects.
+Neutralinojs, Electrobun, Flutter, React Native, Vite and the MCP
+community. Names are used only to refer to those projects.
 
 ## License
 

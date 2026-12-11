@@ -507,3 +507,28 @@ Citing documents:
 - [CycloneDX 1.6 JSON schema](https://github.com/CycloneDX/specification/blob/1.6/schema/bom-1.6.schema.json)
 - [SPDX 2.3 JSON schema](https://github.com/spdx/spdx-spec/blob/v2.3/schemas/spdx-schema.json)
 - [Build provenance action](https://github.com/actions/attest-build-provenance)
+
+## README comparison
+
+The design comparison table in the [README](../../README.md#how-tureen-compares)
+uses the sources below, read on 2026-12-11, together with the Tauri,
+Electron, Wails and Neutralinojs sources listed above (versions and
+details in [COMPETITIVE_ANALYSIS](COMPETITIVE_ANALYSIS.md)). It compares
+architecture and required tools only; no benchmark covers these projects.
+
+- Tauri prerequisites (Rust, C++ Build Tools, Xcode, Android Studio):
+  <https://v2.tauri.app/start/prerequisites/>
+- Electron embeds Chromium and Node.js and targets desktop:
+  <https://www.electronjs.org/docs/latest/>
+- Flutter renders with its own engine (Impeller) and has Android, iOS,
+  Windows, macOS and Linux embedders:
+  <https://docs.flutter.dev/resources/architectural-overview>
+- Flutter Windows desktop needs Visual Studio with the C++ workload:
+  <https://docs.flutter.dev/platform-integration/windows/setup>
+- React Native creates Android and iOS platform views:
+  <https://reactnative.dev/docs/intro-react-native-components>
+- React Native for Windows and macOS are out-of-tree platforms in
+  Microsoft repositories: <https://reactnative.dev/docs/out-of-tree-platforms>
+- React Native local builds need Android Studio or Xcode unless a
+  framework builds the native app:
+  <https://reactnative.dev/docs/set-up-your-environment>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="204" viewBox="0 0 760 204" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<title id="t">Frontend edit to a new installable package</title>
+<desc id="d">Tureen 86.5 ms; Tauri default 16.2 s; Tauri optimized 31.7 s. Lower is better. Median of 30 edits, timing run. Includes repackaging. Source: benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md</desc>
+<rect width="760" height="204" rx="8" fill="#F6F3EE"/>
+<text x="24" y="40" font-size="17" font-weight="600" fill="#1B1F23">Frontend edit to a new installable package</text>
+<text x="24" y="60" font-size="12.5" fill="#4D545C">Lower is better. Median of 30 edits, timing run. Includes repackaging.</text>
+<text x="164" y="85.5" font-size="13.5" text-anchor="end" fill="#1B1F23" font-weight="600">Tureen</text>
+<path d="M174.0 70.0H175.0Q176.0 70.0 176.0 71.0V91.0Q176.0 92.0 175.0 92.0H174.0Z" fill="#0E8A70"/>
+<text x="184.0" y="85.5" font-size="13" fill="#1B1F23">86.5 ms</text>
+<text x="164" y="115.5" font-size="13.5" text-anchor="end" fill="#1B1F23">Tauri default</text>
+<path d="M174.0 100.0H359.7Q363.7 100.0 363.7 104.0V118.0Q363.7 122.0 359.7 122.0H174.0Z" fill="#C8622A"/>
+<text x="371.7" y="115.5" font-size="13" fill="#1B1F23">16.2 s</text>
+<text x="164" y="145.5" font-size="13.5" text-anchor="end" fill="#1B1F23">Tauri optimized</text>
+<path d="M174.0 130.0H542.0Q546.0 130.0 546.0 134.0V148.0Q546.0 152.0 542.0 152.0H174.0Z" fill="#5B6FB0"/>
+<text x="554.0" y="145.5" font-size="13" fill="#1B1F23">31.7 s</text>
+<line x1="174" y1="66" x2="174" y2="156" stroke="#C9C4BB" stroke-width="1"/>
+<text x="24" y="184" font-size="11.5" fill="#4D545C">Tureen 0.6.0 vs Tauri 2.13.0 on one Debian 13 x86-64 VM (WebKitGTK 2.54.3), 2026-12-10. Linux only.</text>
+</svg>

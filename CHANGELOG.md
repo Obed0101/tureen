@@ -106,6 +106,13 @@ once releases begin.
 
 ### Changed
 
+- README rewritten as a project landing page: quick start, architecture
+  diagram, verified highlights, the Tureen versus Tauri Linux results with
+  their caveats, a design comparison with Tauri, Electron, Wails,
+  Neutralinojs, Flutter and React Native, platform status that matches
+  the [runtime results](runtime/RESULTS.md) and a FAQ. Benchmark charts in
+  `assets/readme/` are drawn from the recorded summaries by
+  `scripts/charts/readme_charts.py` (standard library only).
 - New logo. The mark, favicon, app icons for Windows, macOS and Linux and
   the social preview are built from one master image by
   `scripts/brand/build_icons.py`; the README and the documentation site
