@@ -35,7 +35,9 @@
       },
       "permission": "updater:check",
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -64,7 +66,9 @@
       },
       "permission": "updater:install",
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental"

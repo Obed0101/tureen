@@ -2337,7 +2337,9 @@
       "summary": "Fetch and verify the update manifest. available is false and version is empty when there is none.",
       "permission": "updater:check",
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",
@@ -2373,7 +2375,9 @@
       "summary": "Download the update, verify every file and install it next to the running app, keeping the current version for rollback. The new version runs after a restart.",
       "permission": "updater:install",
       "platforms": [
-        "linux"
+        "linux",
+        "macos",
+        "windows"
       ],
       "since": "0.6.0",
       "stability": "experimental",

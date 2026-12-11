@@ -21,7 +21,7 @@ Grant them in a capability of `tureen.json`. `updater:*` grants every permission
 Fetch and verify the update manifest. available is false and version is empty when there is none.
 
 - Permission: `updater:check`
-- Platforms: linux
+- Platforms: linux, macos, windows
 - Since 0.6.0, experimental
 
 Result:
@@ -39,7 +39,7 @@ Result:
 Download the update, verify every file and install it next to the running app, keeping the current version for rollback. The new version runs after a restart.
 
 - Permission: `updater:install`
-- Platforms: linux
+- Platforms: linux, macos, windows
 - Since 0.6.0, experimental
 
 Result:
