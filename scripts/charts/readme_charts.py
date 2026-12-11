@@ -31,6 +31,7 @@ TIMING = {"default": RUN / "vs-default" / "summary.json",
 ADJUSTED = {"default": RUN / "vs-default" / "no-gpu-env" / "summary.json",
             "optimized": RUN / "vs-optimized" / "no-gpu-env" / "summary.json"}
 FOOTPRINT = RUN / "footprint" / "summary.json"
+PREVIOUS_FOOTPRINT = RESULTS / "2026-12-10-hello-footprint-linux.json"
 OUT = ROOT / "assets" / "readme"
 REPORT = "benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md"
 
@@ -84,27 +85,14 @@ def duration(ms):
     return f"{ms / 1000:.1f} s" if ms >= 1000 else f"{ms:.1f} ms"
 
 
-def storage_at(projects):
-    """Allocated bytes after `projects` projects, read from the raw footprint series.
-
-    The ten-project summary misses Tauri default (the disk filled after five
-    projects), so the chart uses the largest count measured for every profile.
-    """
-    out = {}
-    for profile in ("tureen", "default", "optimized"):
-        values = [json.loads(line)["total"]["allocated"]
-                  for line in (FOOTPRINT.parent / f"{profile}.jsonl").read_text(encoding="utf-8").splitlines()
-                  if line.strip() and json.loads(line).get("metric") == "storage"
-                  and json.loads(line).get("projects") == projects]
-        out[profile] = {"n": len(values), "median": values[0]} if values else {"n": 0}
-    return out
-
-
 def charts():
     timing = {key: load(path) for key, path in TIMING.items()}
     adjusted = {key: load(path) for key, path in ADJUSTED.items()}
     footprint = load(FOOTPRINT)
-    footprint["storage-5-allocated-bytes"] = storage_at(5)
+    # Ten Tauri default projects did not fit on this run's 16 GB disk; use the
+    # ten-project value measured with the same app and toolchain on 2026-12-10.
+    footprint["storage-10-allocated-bytes"]["default"] = \
+        load(PREVIOUS_FOOTPRINT)["storage-10-allocated-bytes"]["default"]
 
     def row(summary, metric, profile, fmt, hatch=False):
         c = cell(summary, metric, profile)
@@ -153,9 +141,9 @@ def charts():
          "groups": per_machine("incremental-ms", lambda c: duration(c["median"]), with_env=False,
                                title=lambda k: machine[k])},
         {"name": "dev-storage",
-         "title": "Disk used by five projects, tools included",
-         "note": "Lower is better. Allocated bytes, footprint run. Five is the most projects Tauri default fit on a 16 GB disk.",
-         "groups": footprint_rows("storage-5-allocated-bytes", lambda c: size(c["median"]))},
+         "title": "Disk used by ten projects, tools included",
+         "note": "Lower is better. Allocated bytes. Tauri default from the 2026-12-10 run: ten did not fit on this run's disk.",
+         "groups": footprint_rows("storage-10-allocated-bytes", lambda c: size(c["median"]))},
     ]
 
 

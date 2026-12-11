@@ -257,7 +257,7 @@ unit. Each Tauri profile was compared on its own machine (A and B).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dev-storage-dark.svg">
-  <img alt="Disk used by five projects including tools: Tureen 5.41 MB, Tauri default 6.98 GB, Tauri optimized 2.06 GB" src="assets/readme/dev-storage-light.svg" width="760">
+  <img alt="Disk used by ten projects including tools: Tureen 7.00 MB, Tauri default 13.05 GB (2026-12-10 run), Tauri optimized 2.16 GB" src="assets/readme/dev-storage-light.svg" width="760">
 </picture>
 
 What this shows, and what it does not:
@@ -281,8 +281,9 @@ What this shows, and what it does not:
   against 16.6 s and 27.4 s. One project with its tools used 4.13 MB
   against 2.13 GB (Tauri default) and 1.97 GB (Tauri optimized); five
   projects used 5.41 MB against 6.98 GB and 2.06 GB. Ten projects used
-  7.00 MB against 2.16 GB for Tauri optimized; ten Tauri default projects
-  did not fit on the 16 GB disk (13.05 GB in the previous run). The Tauri
+  7.00 MB against 2.16 GB for Tauri optimized. Ten Tauri default projects
+  did not fit on this run's 16 GB disk; the chart shows the 13.05 GB
+  measured for them in the previous run with the same app. The Tauri
   numbers include the Rust toolchain and Cargo caches; this app has no
   `node_modules`.
 - **Two of the six [1.0 criteria](specs/product/PRODUCT.md#success-criteria-for-10)
