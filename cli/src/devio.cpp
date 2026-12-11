@@ -322,6 +322,9 @@ struct Entry {
   bool eof = false;
   std::atomic<bool> done{false};  // the worker thread returned
   std::thread th;
+  // The worker's own thread handle, for CancelSynchronousIo (portable:
+  // std::thread::native_handle is not a HANDLE with every toolchain).
+  std::atomic<HANDLE> thread{nullptr};
   // listeners
   std::deque<HANDLE> waiting;
   HANDLE stop = nullptr;
@@ -340,6 +343,10 @@ std::shared_ptr<Entry> find(int h) {
 }
 
 void reader(std::shared_ptr<Entry> e) {
+  HANDLE self_thread = nullptr;
+  if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self_thread,
+                      THREAD_TERMINATE, FALSE, 0))
+    e->thread = self_thread;
   std::string chunk(65536, '\0');
   HANDLE ev = e->overlapped ? CreateEventW(nullptr, TRUE, FALSE, nullptr) : nullptr;
   for (;;) {
@@ -486,15 +493,16 @@ bool stop_worker(Entry &e) {
     if (e.stop) SetEvent(e.stop);
     if (e.h != INVALID_HANDLE_VALUE) {
       if (e.overlapped) CancelIoEx(e.h, nullptr);
-      else CancelSynchronousIo(e.th.native_handle());
+      else if (HANDLE t = e.thread.load()) CancelSynchronousIo(t);
     }
     if (!e.done) Sleep(5);
   }
   if (!e.done) {
     e.th.detach();
-    return false;
+    return false;  // the handle in e.thread stays open with the thread
   }
   e.th.join();
+  if (HANDLE t = e.thread.exchange(nullptr)) CloseHandle(t);
   return true;
 }
 

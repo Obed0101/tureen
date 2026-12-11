@@ -1173,7 +1173,7 @@ int dev_main(const std::vector<std::string> &argv) {
   h.mode = mode;
   h.root_rel = manifest->frontend.root;
   // Reserve a runner's isolated session before publishing its socket.
-  if (const char *mode = std::getenv("TUREEN_TEST_MODE"); mode && *mode) {
+  if (const char *test_mode = std::getenv("TUREEN_TEST_MODE"); test_mode && *test_mode) {
     const char *owner = std::getenv("TUREEN_LOCK_OWNER");
     const char *label = std::getenv("TUREEN_LOCK_LABEL");
     if (owner && *owner) h.lock.claim(owner,label ? label : "test",false);

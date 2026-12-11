@@ -242,7 +242,7 @@ std::optional<std::string> tar_gz(std::vector<ArchiveEntry> entries, uint64_t mt
   gz_header gh{};
   gh.os = 3;  // Unix, fixed whatever the host
   deflateSetHeader(&z, &gh);
-  std::string out(deflateBound(&z, tar.size()) + 64, '\0');
+  std::string out(deflateBound(&z, static_cast<uLong>(tar.size())) + 64, '\0');
   z.next_in = reinterpret_cast<Bytef *>(tar.data());
   z.avail_in = static_cast<uInt>(tar.size());
   z.next_out = reinterpret_cast<Bytef *>(out.data());
@@ -282,7 +282,7 @@ std::optional<std::string> zip(std::vector<ArchiveEntry> entries, std::string &e
         error = "zlib init failed";
         return std::nullopt;
       }
-      std::string d(deflateBound(&z, e.data.size()) + 16, '\0');
+      std::string d(deflateBound(&z, static_cast<uLong>(e.data.size())) + 16, '\0');
       z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(e.data.data()));
       z.avail_in = static_cast<uInt>(e.data.size());
       z.next_out = reinterpret_cast<Bytef *>(d.data());
