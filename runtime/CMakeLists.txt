@@ -123,7 +123,7 @@ target_link_libraries(tureen_std_modules PUBLIC tureen_modules)
 target_compile_definitions(tureen_std_modules PUBLIC TUREEN_STD_MODULES)
 
 function(tureen_embed_dir target dir sym)
-  set(out "${CMAKE_CURRENT_BINARY_DIR}/${target}_assets.cpp")
+  set(out "${CMAKE_CURRENT_BINARY_DIR}/${target}_${sym}.cpp")
   file(GLOB_RECURSE deps CONFIGURE_DEPENDS "${dir}/*")
   add_custom_command(OUTPUT "${out}"
     COMMAND "${CMAKE_COMMAND}" -DOUT=${out} -DSYM=${sym} -DDIR=${dir} -P "${EMBED}"
@@ -301,7 +301,11 @@ if(TUREEN_CLI)
     target_compile_definitions(tureen PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
     target_link_libraries(tureen PRIVATE advapi32 bcrypt ws2_32)
   endif()
-  target_sources(tureen PRIVATE ../cli/src/migrate.cpp ../cli/src/migrate_source.cpp ../cli/src/migrate_tauri.cpp)
+  target_sources(tureen PRIVATE ../cli/src/migrate.cpp ../cli/src/migrate_source.cpp ../cli/src/migrate_tauri.cpp
+    ../cli/src/migrate_shims.cpp)
+  # Tauri compatibility shims and the SDK sources they import (tureen migrate).
+  tureen_embed_dir(tureen "${CMAKE_CURRENT_SOURCE_DIR}/../cli/shims/tauri/src" tureen_tauri_shims)
+  tureen_embed_dir(tureen "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/api/src" tureen_sdk_sources)
   target_sources(tureen PRIVATE ../cli/src/local_device.cpp)
   set(AGENT_REGISTRY "${CMAKE_CURRENT_BINARY_DIR}/agent_registry.cpp")
   set(AGENT_SCHEMAS "${CMAKE_CURRENT_SOURCE_DIR}/../docs/reference/operations.json")
@@ -491,7 +495,10 @@ if(TUREEN_FUZZ)
   target_compile_options(fuzz_replay PRIVATE -fsanitize=fuzzer)
   target_link_options(fuzz_replay PRIVATE -fsanitize=fuzzer)
   target_link_libraries(fuzz_replay PRIVATE tureen_json)
-  add_executable(fuzz_migrate fuzz/fuzz_migrate.cpp ../cli/src/migrate_source.cpp ../cli/src/migrate_tauri.cpp)
+  add_executable(fuzz_migrate fuzz/fuzz_migrate.cpp ../cli/src/migrate_source.cpp ../cli/src/migrate_tauri.cpp
+    ../cli/src/migrate_shims.cpp)
+  tureen_embed_dir(fuzz_migrate "${CMAKE_CURRENT_SOURCE_DIR}/../cli/shims/tauri/src" tureen_tauri_shims)
+  tureen_embed_dir(fuzz_migrate "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/api/src" tureen_sdk_sources)
   target_compile_options(fuzz_migrate PRIVATE -fsanitize=fuzzer)
   target_link_options(fuzz_migrate PRIVATE -fsanitize=fuzzer)
   target_link_libraries(fuzz_migrate PRIVATE tureen_json)

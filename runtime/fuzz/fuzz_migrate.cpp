@@ -2,8 +2,9 @@
 
 #include <stdexcept>
 
-// Source rewriting and the Tauri inventory scanners on arbitrary text. The
-// input is read as JS, Rust and Cargo.toml in turn.
+// Source rewriting, the Tauri inventory scanners, typed command stubs, the
+// component script extractor and the Vite config patcher on arbitrary text.
+// The input is read as JS, Rust and Cargo.toml in turn.
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (size > 4096) return 0;
   namespace m = tureen::cli::migration;
@@ -26,8 +27,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   } catch (const std::runtime_error &) {
     // Token limit; inputs here are far below it.
   }
+  m::resolve_types(rust);
   for (auto &c : rust.commands) c.op = m::op_name("app",c.name);
   m::stubs("app",rust.commands);
+  m::commands_ts(rust.commands,false);
+  m::commands_ts(rust.commands,true);
+  std::vector<m::JsImport> blockImports;
+  std::vector<m::JsCall> blockCalls;
+  m::scan_js(m::script_blocks(src),blockImports,blockCalls);
+  std::string patched, why;
+  m::patch_vite(src,"./tureen-shim/vite.mjs",patched,why);
   std::vector<m::CargoRef> plugins;
   m::module_from_package(m::scan_cargo(src,plugins));
   for (const auto &pl : plugins) m::map_plugin(pl.name);

@@ -8,7 +8,11 @@
 
 namespace tureen::cli::migration {
 void Plan::note(const std::string &file, size_t line, std::string item, std::string action, bool mapped) {
-  finding_bytes += file.size() + item.size() + action.size();
+  flag(file, line, std::move(item), std::move(action), mapped ? "mapped" : "manual", {});
+}
+void Plan::flag(const std::string &file, size_t line, std::string item, std::string action, const std::string &status,
+                const std::string &docs) {
+  finding_bytes += file.size() + item.size() + action.size() + docs.size();
   if (findings.items().size() >= 16000 || finding_bytes > (8u << 20))
     throw std::runtime_error("migration report exceeds size or finding limit");
   V row = V::object();
@@ -16,7 +20,8 @@ void Plan::note(const std::string &file, size_t line, std::string item, std::str
   row.set("line", V::number(line));
   row.set("item", V::string(std::move(item)));
   row.set("action", V::string(std::move(action)));
-  row.set("status", V::string(mapped ? "mapped" : "manual"));
+  row.set("status", V::string(status));
+  if (!docs.empty()) row.set("docs", V::string(docs));
   findings.push(std::move(row));
 }
 namespace {
@@ -370,6 +375,25 @@ void scan_js(const std::string &input, std::vector<JsImport> &imports, std::vect
       if (t[i+2].value().rfind("@tauri-apps/",0) == 0) imports.push_back({t[i+2].value(),{"(dynamic)"},t[i].line});
       continue;
     }
+    if (at(0) == "__TAURI__" || at(0) == "__TAURI_INTERNALS__" || t[i].value() == "__TAURI__" ||
+        t[i].value() == "__TAURI_INTERNALS__") {
+      JsCall c;
+      c.callee = "__TAURI__";
+      c.first = t[i].quoted() ? "" : at(0);
+      if (!t[i].quoted() && at(1) == "." && word(t[i+2].s)) c.first += "." + at(2);
+      if (t[i].quoted()) c.first = t[i].value();
+      c.line = t[i].line;
+      calls.push_back(std::move(c));
+      continue;
+    }
+    // Store files: load("x.json"), getStore("x.json"), Store.load("x.json"), new LazyStore("x.json").
+    bool bare = i == 0 || t[i-1].s != ".";
+    bool storeCall = ((at(0) == "load" || at(0) == "getStore") && (bare || (i >= 2 && t[i-2].s == "Store"))) ||
+                     (at(0) == "LazyStore" && i && t[i-1].s == "new");
+    if (storeCall && at(1) == "(" && t[i+2].quoted() && (t[i+3].s == "," || t[i+3].s == ")")) {
+      calls.push_back({"store", t[i+2].value(), "", t[i].line});
+      continue;
+    }
     // Methods (emitter.emit) and declarations (function listen) are not calls of the Tauri API.
     bool event = events.count(at(0)) > 0 && (i == 0 || (t[i-1].s != "." && t[i-1].s != "function"));
     if (t[i].quoted() || (!event && !invokes.count(at(0))) || (at(1) != "(" && at(1) != "<")) continue;
@@ -392,8 +416,15 @@ namespace tureen::cli::migration {
 // Frontend imports from @tauri-apps/* -> Tureen SDK. "mapped" means the
 // migrator writes a local function for it (see kShims).
 Mapping map_frontend(const std::string &module, const std::string &name) {
-  if (const Shim *s = find_shim(module, name))
-    return {"mapped", std::string("@tureen/api ") + s->ns, std::string("Local function; grant ") + s->permission + "."};
+  // Modules with a shim in tureen-shim/: the shim headers are the mapping.
+  std::string file = shim_file(module);
+  if (!file.empty()) {
+    if (const ShimRow *r = shim_row(module, name))
+      return {r->status, "tureen-shim/" + file, r->note + (r->permission.empty() ? "" : " Grant " + r->permission + ".")};
+    if (name == "*" || name == "default" || name == "(dynamic)")
+      return {"partial", "tureen-shim/" + file, "Namespace or dynamic import of the shim: see its exports in the mapping table."};
+    return {"manual", "", "Not exported by the Tureen shim " + file + ": port this call over @tureen/api."};
+  }
   struct Row { const char *module, *name, *status, *tureen, *note; };
   static const Row rows[] = {
     {"@tauri-apps/api/core", "invoke", "partial", "invoke", "Operation names need a module prefix: module.camelCase (--stubs)."},
@@ -437,5 +468,75 @@ Mapping map_frontend(const std::string &module, const std::string &name) {
     return m;
   }
   return {"manual", "", "No mapping for this import: check the module catalog."};
+}
+}  // namespace tureen::cli::migration
+
+namespace tureen::cli::migration {
+namespace {
+size_t find_ci(const std::string &s, std::string_view what, size_t from) {
+  for (size_t i = from; i + what.size() <= s.size(); i++) {
+    size_t k = 0;
+    while (k < what.size() && std::tolower(static_cast<unsigned char>(s[i+k])) == what[k]) k++;
+    if (k == what.size()) return i;
+  }
+  return std::string::npos;
+}
+}  // namespace
+
+std::string script_blocks(const std::string &input) {
+  std::string out(input.size(), ' ');
+  auto keep = [&](size_t a, size_t b) { for (size_t i = a; i < b; i++) out[i] = input[i]; };
+  for (size_t i = 0; i < input.size(); i++) if (input[i] == '\n') out[i] = '\n';
+  // Astro frontmatter: code between the leading --- fences.
+  if (input.rfind("---\n", 0) == 0 || input.rfind("---\r\n", 0) == 0) {
+    size_t end = input.find("\n---", 3);
+    if (end != std::string::npos) keep(3, end);
+  }
+  for (size_t pos = find_ci(input, "<script", 0); pos != std::string::npos; pos = find_ci(input, "<script", pos + 7)) {
+    size_t open = input.find('>', pos);
+    if (open == std::string::npos) break;
+    std::string attrs = input.substr(pos, open - pos);
+    size_t close = find_ci(input, "</script", open);
+    if (close == std::string::npos) close = input.size();
+    bool data = find_ci(attrs, "json", 0) != std::string::npos || find_ci(attrs, "importmap", 0) != std::string::npos;
+    if (!data) keep(open + 1, close);
+    pos = close;
+  }
+  return out;
+}
+
+bool patch_vite(const std::string &input, const std::string &spec, std::string &out, std::string &why) {
+  if (input.find("withTureenShim") != std::string::npos) { why = "already wraps its config in withTureenShim"; return false; }
+  if (input.find("module.exports") != std::string::npos) { why = "CommonJS config (module.exports)"; return false; }
+  auto t = lex(input);
+  size_t n = t.size() - 12, start = 0, count = 0;
+  int depth = 0;
+  for (size_t i = 0; i < n; i++) {
+    auto s = t[i].s;
+    if (s == "(" || s == "[" || s == "{") depth++;
+    else if (s == ")" || s == "]" || s == "}") depth--;
+    else if (depth == 0 && s == "export" && t[i+1].s == "default") { start = i + 2; count++; }
+  }
+  if (count != 1 || depth != 0) { why = count ? "unbalanced brackets or several default exports" : "no export default"; return false; }
+  if (start >= n || t[start].s == "function" || t[start].s == "class" || t[start].s == "async") {
+    why = "export default declares a function or class";
+    return false;
+  }
+  size_t end = start;
+  depth = 0;
+  for (; end < n; end++) {
+    auto s = t[end].s;
+    if (s == "(" || s == "[" || s == "{") depth++;
+    else if (s == ")" || s == "]" || s == "}") depth--;
+    else if (depth == 0 && s == ";") break;
+  }
+  size_t last = end;  // first token after the expression
+  if (end < n) last = end + 1;
+  if (last < n) { why = "export default is not the last statement"; return false; }
+  if (end == start) { why = "empty export default"; return false; }
+  size_t a = t[start].pos, b = t[end-1].pos + t[end-1].s.size();
+  out = "import { withTureenShim } from \"" + spec + "\";\n" + input.substr(0, a) + "withTureenShim(" +
+        input.substr(a, b - a) + ")" + input.substr(b);
+  return true;
 }
 }  // namespace tureen::cli::migration

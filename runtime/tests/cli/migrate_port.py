@@ -61,13 +61,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert plugins["sql"]["status"] == "not-implemented"
 
     invokes = {i["command"]: i for i in rep["invokes"]}
-    assert invokes["save_note"]["status"] == "mapped" and invokes["save_note"]["tureen"] == "notesport.saveNote"
+    assert invokes["save_note"]["status"] == "mapped" and invokes["save_note"]["tureen"] == "tureen-shim/commands.ts"
+    assert "notesport.saveNote" in invokes["save_note"]["note"]
     assert invokes["not_a_command"]["status"] == "manual"
 
     events = [(e["side"], e["name"], e["status"]) for e in rep["events"]]
     assert ("rust", "notes/listed", "manual") in events and ("rust", "notes-changed", "manual") in events
-    assert ("frontend", "notes/listed", "partial") in events  # `/` is not allowed in Tureen event names
-    assert ("frontend", "ready", "partial") in events and ("rust", "ready", "manual") in events
+    assert ("frontend", "notes/listed", "mapped") in events  # the shim renames it to notes.listed
+    assert ("frontend", "ready", "mapped") in events and ("rust", "ready", "manual") in events
+    assert "notes.listed" in by(rep["events"], "name", "notes/listed")["note"]
 
     caps = {c["permission"]: c for c in rep["capabilities"]}
     assert caps["dialog:allow-open"]["status"] == "mapped"
@@ -83,20 +85,26 @@ with tempfile.TemporaryDirectory() as tmp:
 
     frontend = {(f["module"], f["name"]): f for f in rep["frontend"]}
     assert frontend[("@tauri-apps/api/event", "listen")]["status"] == "mapped"
-    assert frontend[("@tauri-apps/plugin-dialog", "open")]["status"] == "partial"
+    assert frontend[("@tauri-apps/plugin-dialog", "open")]["status"] == "mapped"
+    assert frontend[("@tauri-apps/plugin-dialog", "open")]["tureen"] == "tureen-shim/plugin-dialog.ts"
     native = {n["name"]: n["status"] for n in rep["native"]}
     assert native["register_uri_scheme_protocol"] == "not-implemented" and native["manage"] == "manual"
     assert native["fs::read_to_string"] == "partial"
 
     gaps = {g["item"] for g in rep["gaps"]}
-    assert {"sql", "global-shortcut", "sql:default", "register_uri_scheme_protocol"} <= gaps, gaps
+    assert {"plugin sql", "plugin global-shortcut", "permission sql:default", "register_uri_scheme_protocol"} <= gaps, gaps
+    sections = ("commands", "invokes", "events", "plugins", "capabilities", "frontend", "native", "project")
+    for key in sections:
+        for row in rep[key]:
+            assert row["docs"].startswith("https://") and "file" in row and "line" in row, (key, row)
+            assert row["status"] != "not-implemented" or row["issue"], row
     total = sum(rep["summary"].values())
-    rows = sum(len(rep[k]) for k in ("commands", "invokes", "events", "plugins", "capabilities", "frontend", "native"))
+    rows = sum(len(rep[k]) for k in sections)
     assert total == rows, (total, rows)
 
     human = subprocess.run([tureen, "migrate", "--from", "tauri", str(project), "--report"],
                            capture_output=True, text=True, check=True).stdout
-    assert "## Commands" in human and "notesport.saveNote" in human
+    assert "## Commands" in human and "notesport.saveNote" in human and "migrating.md#commands" in human
 
     # ---- usage errors ---------------------------------------------------------------------
     for bad in (["--report", "--write"], ["--report", "--stubs"], ["--stubs", "--module", "fs"],
@@ -135,6 +143,17 @@ with tempfile.TemporaryDirectory() as tmp:
     ts = (project / "tureen-port/src/notesport.ts").read_text()
     assert "export function saveNote(params: SaveNoteParams" in ts and "pinned?: boolean;" in ts
     assert "export function exportBytes(params: ExportBytesParams = {}" in ts
+
+    commands = (project / "tureen-shim/commands.ts").read_text()
+    assert '"save_note": "notesport.saveNote",' in commands and "export interface SaveNoteArgs" in commands, commands
+
+    # --check: every command is served by a native operation; the dialog
+    # import has no alias without a Vite config.
+    proc = subprocess.run([tureen, "migrate", "--json", "--from", "tauri", str(project), "--check"],
+                          capture_output=True, text=True)
+    checked = json.loads(proc.stdout)
+    assert proc.returncode == 1 and not checked["ok"], checked
+    assert not [p for p in checked["pending"] if p["item"].startswith("command ")], checked
 
     # A second run refuses to overwrite the generated tree.
     assert run(str(project), "--stubs", "--write", ok=False)["error"]["code"] == "E_MIGRATE"
