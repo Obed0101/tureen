@@ -159,6 +159,15 @@ jobs:
             --release build-dist/tureen-release.exe --runtime build-dist/tureen-runtime.exe \
             --key smoke-key --notices runtime/NOTICES.txt \
             --minisign ./minisign/minisign-win64/x86_64/minisign.exe
+      - name: Updates end to end (tureen publish, trial, commit, rollback)
+        run: |
+          cmake -S runtime -B build-dist -DTUREEN_RUNTIME_PROFILE=full
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build build-dist --target tureen-runtime
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python runtime/ci/update_e2e.py --tureen build-dist/tureen.exe --release build-dist/tureen-release.exe `
+            --runtime build-dist/tureen-runtime.exe --profile full --key smoke-key --notices runtime/NOTICES.txt `
+            --work "$env:RUNNER_TEMP/update-e2e" --minisign ./minisign/minisign-win64/x86_64/minisign.exe
 
   macos:
     needs: changes
@@ -181,6 +190,16 @@ jobs:
         run: |
           ./build/test_modules | tee updater-modules.log
           grep -q '^ok   updater_signed_manifest' updater-modules.log
+      - name: Updates end to end (tureen publish, trial, commit, rollback)
+        run: |
+          brew install minisign
+          mkdir -p upd-key && minisign -G -W -p upd-key/pub -s upd-key/sec
+          cmake -S runtime -B build-upd -DCMAKE_BUILD_TYPE=Release -DTUREEN_RUNTIME_PROFILE=full \
+            -DTUREEN_TRUSTED_KEYS="$(sed -n 2p upd-key/pub)" -DTUREEN_TESTS=OFF
+          cmake --build build-upd -j 4 --target tureen tureen-release tureen-runtime
+          python3 runtime/ci/update_e2e.py --tureen build-upd/tureen --release build-upd/tureen-release \
+            --runtime build-upd/tureen-runtime --profile full --key upd-key --notices runtime/NOTICES.txt \
+            --work "$RUNNER_TEMP/update-e2e"
       - name: App self-tests
         run: |
           for app in hello stream; do

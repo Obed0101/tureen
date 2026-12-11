@@ -233,6 +233,8 @@ the app starts the previous version and keeps it. Linux, Windows and
 macOS use the same slots; on macOS they live in `Contents/MacOS`, which
 breaks the bundle's code signature (see
 [runtime results](../../runtime/RESULTS.md#updater-on-windows-and-macos)).
+[Ship updates](updates.md) shows how to publish an update with
+`tureen publish`.
 
 ```ts
 import { updater } from "@tureen/api";
