@@ -47,6 +47,7 @@ Details: [linux/probe.txt](results/linux/probe.txt),
 | IPC benchmark | See the [Phase 2 IPC report](../benchmarks/results/2026-12-10-ipc-phase2.md) | **VERIFIED** on this builder | [bench-runs.json](results/linux/bench-runs.json) |
 | Idle memory without a GPU render node: no accelerated compositing, no X11 DMA-BUF renderer, and heap trimmed after load | `hello` process-tree PSS 267,209.5 → 164,270 KiB, n = 10; all self-tests, including ASan, pass with the change | **VERIFIED** on one GPU-less builder; not a protocol run | [development note](../benchmarks/results/2026-12-11-linux-idle-memory-dev.md) |
 | Same change under the `hello` protocol against Tauri v2 | Tree PSS 162,073 and 161,324 KiB against 276,250 (default) and 273,890.5 KiB (optimized), n = 30 each; Tauri with the no-GPU WebKit variables 168,938 and 166,594 KiB | **VERIFIED** on GPU-less builders under Xvfb; GPU machines **UNVERIFIED** | [rerun report](../benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md) |
+| Start-up, `hello` first-contentful-paint against Tauri 2.13.0 on the same builder | Warm median 128.31 ms (Tureen) and 249.78 ms (Tauri), first launch 171.69 and 260.44 ms, n = 30 | **VERIFIED** on one GPU-less builder; not a protocol run | [development note](../benchmarks/results/2026-12-11-linux-startup-dev.md) |
 
 | Binary | Unstripped | Stripped |
 |---|---|---|

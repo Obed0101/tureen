@@ -160,6 +160,12 @@ once releases begin.
 - README: a "Coming from Tauri?" section (agent skill, `tureen migrate`
   modes, limits of the automatic port) and a short Pomotroid real-app
   summary.
+- Linux start-up development note: on one GPU-less builder, warm first
+  paint of `hello` was 128.31 ms for Tureen and 249.78 ms for Tauri 2.13.0
+  (medians, n = 30), with a time line of the UI process. Starting the
+  navigation before the window is shown was measured and had no effect
+  ([development note](benchmarks/results/2026-12-11-linux-startup-dev.md),
+  not a protocol run).
 
 ### Changed
 
