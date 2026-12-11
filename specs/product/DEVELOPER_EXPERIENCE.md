@@ -112,7 +112,7 @@ small edit distance.
 | | `tureen build` | Package for a target and format | P0 |
 | | `tureen run` | Run a built app locally | P0 |
 | | `tureen doctor` | Diagnose environment and project | P0 |
-| | `tureen migrate --from tauri\|electron` | Migration report, `--write` to apply | P1 |
+| | `tureen migrate --from tauri\|electron` | Migration report, `--write` to apply, `--report` inventory, `--stubs` operation skeletons | P1 |
 | | `tureen add <module\|plugin>` / `tureen remove` | Manage modules and plugins | P1 |
 | | `tureen info` | Project, runtime, store and session summary | P0 |
 | Runtime and store | `tureen runtime list\|fetch\|verify` | Manage runtimes | P0 |
@@ -284,6 +284,47 @@ Phase 5 adds the store and packaging commands
   see [Building additional desktop formats](../core/RUNTIME_DISTRIBUTION.md#building-additional-desktop-formats).
 - The store and `tureen build` are POSIX code. The Windows CLI returns
   `E_UNSUPPORTED` for them (**not implemented**).
+
+### Implementation status (migration)
+
+`tureen migrate --from tauri|electron <dir> [--write] [--json]` previews
+or applies a conversion ([guide](../../docs/guides/migrating.md)). Two
+flags speed up a Tauri port; both read local files only and never run
+project code:
+
+| Flag | Output |
+|---|---|
+| `--report` | Read-only inventory of a Tauri project instead of the preview. Items: `commands` (`#[tauri::command]` functions with their parameters, return type, registration in `generate_handler!` and frontend `invoke` callers), `events` (literal names emitted or listened to in Rust and in the frontend), `plugins` (from `Cargo.toml`, Rust code and `package.json`), `capabilities` (each permission with suggested Tureen permissions and scopes), `frontend` (each `@tauri-apps/*` import with its mapping), `native` (setup hooks, managed state, custom schemes, process and file APIs in Rust). Each item carries `status`: `mapped`, `partial`, `manual`, `not-implemented` or `n.a.`, a `tureen` target and a `note`. `gaps` lists the `not-implemented` and `n.a.` items; `summary` counts items per status. Not combinable with `--write` or `--stubs` |
+| `--stubs [--module <name>]` | Adds generated files to the preview (and writes them with `--write`): `tureen-port/ops/<module>.json` (operation definitions in the [`runtime/ops`](../../runtime/ops/) format, one per command), `tureen-port/native/<module>_ops.cpp` (handlers for `Runtime::register_op` with the Rust signature as a comment and a `TODO` body that fails with `E_UNSUPPORTED`) and `tureen-port/src/<module>.ts` (typed `invoke` wrappers). Literal `invoke("<command>")` calls on a Tauri `invoke` binding are renamed to `<module>.<camelCaseCommand>` when the file is lexically unambiguous (no `/` token, template interpolation, lone CR, LS or PS) |
+
+- `<module>` defaults to the `Cargo.toml` package name reduced to
+  lowercase ASCII letters and digits; a built-in module name or an empty
+  result becomes `backend`. `--module` must match `[a-z][a-z0-9]{0,31}`
+  and must not name a built-in module.
+- Parameter types map from Rust to the definition format: strings and
+  paths to `string`, integers to `integer`, floats to `number`,
+  `Option<T>` to an optional property, sequences to `array`, maps and
+  unknown structs to `object`, `serde_json::Value` to `any`. Parameters
+  injected by Tauri (`State`, `AppHandle`, `Window`, `WebviewWindow`,
+  `Webview`, `Request`) are listed but not declared. Parameter names
+  follow Tauri's default camelCase unless `rename_all = "snake_case"` is
+  set. An `async` command or `#[tauri::command(async)]` becomes a
+  blocking operation (task pool); a synchronous one runs on the main
+  thread, as in Tauri.
+- The preview rewrites more leading static imports (single or several
+  names) into local shims over the SDK, with or without `--stubs`:
+  `listen` and `emit` (event), `writeText` (clipboard), `openUrl`
+  (opener), the nine directory functions of `path`, `getName` and
+  `getVersion` (app), `exit` (process), `message`, `ask` and `confirm`
+  (dialog), `sendNotification` (notification) and the five `log` levels.
+  In `.ts`, `.tsx`, `.mts` and `.cts` files the shims carry types.
+- **Not implemented**: loading the generated C++ in the prebuilt runtime.
+  Native operations need a custom host build (as in
+  [`runtime/apps`](../../runtime/apps/)); the plugin loader is not
+  implemented ([ADR 0011](../decisions/0011-plugin-c-abi-v1.md)).
+  Struct field types, macros that generate commands, Rust modules
+  outside `src-tauri/src`, and TOML capability files are reported for
+  manual review.
 
 ## Distribution of the CLI
 

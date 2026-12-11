@@ -363,6 +363,7 @@ Citing documents:
 
 ## MCP, agents and automation
 
+- <https://agentskills.io/specification>
 - <https://github.com/appium/appium-mac2-driver>
 - <https://github.com/modelcontextprotocol/go-sdk/tree/v1.9.1>
 - <https://github.com/webdriverio/desktop-mobile>

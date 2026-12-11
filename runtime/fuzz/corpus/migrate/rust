@@ -1,0 +1,3 @@
+#[tauri::command(rename_all = "snake_case")]
+async fn save_note<'a>(state: State<'a, S>, x: Option<Vec<(u8, String)>>, r#type: [u8; 4]) -> Result<HashMap<String, f64>, E> { app.emit_to("main", "a/b", ()); }
+/* /* nested */ */ const R: &str = r##"x"#y"##; let c = b'\''; generate_handler![a::b, r#type];

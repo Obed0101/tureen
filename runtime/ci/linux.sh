@@ -76,8 +76,8 @@ if has migrate; then
   fi
   cmake -S "$SRC" -B "$WORK/migrate" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
     -DTUREEN_PAL=none -DTUREEN_APPS=OFF -DTUREEN_FETCH_DEPS=OFF -DTUREEN_FUZZ=ON -DTUREEN_SANITIZE=ON
-  cmake --build "$WORK/migrate" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}" --target tureen fuzz_migrate
-  ctest --test-dir "$WORK/migrate" --output-on-failure -R '^cli_migrate$' | tee "$RES/migrate-tests.txt"
+  cmake --build "$WORK/migrate" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}" --target tureen tureen-opgen fuzz_migrate
+  ctest --test-dir "$WORK/migrate" --output-on-failure -R '^cli_migrate(_port)?$' | tee "$RES/migrate-tests.txt"
   mkdir -p "$WORK/migrate-seeds"
   cp "$SRC/fuzz/corpus/migrate/"* "$WORK/migrate-seeds/"
   "$WORK/migrate/fuzz_migrate" -runs=2048 "$WORK/migrate-seeds" 2>&1 | tee "$RES/migrate-fuzz.txt"

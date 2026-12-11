@@ -129,6 +129,14 @@ once releases begin.
   checks and a JSON `summary`, build steps and download progress on
   stderr, and a live status view for `tureen dev` on a terminal
   (`--no-status` to turn it off).
+- Tauri port support: `tureen migrate --report` (read-only inventory of
+  commands, invoke calls, events, plugins, capabilities, imports and native
+  Rust, each marked mapped, partial, manual or not implemented, with
+  suggested permissions and scopes), `--stubs [--module]` (operation
+  definitions, C++ handler skeletons and typed TS wrappers under
+  `tureen-port/`, with literal `invoke` calls renamed), more import
+  rewrites to `@tureen/api`, and the `tureen-port-from-tauri` agent skill
+  in `skills/`.
 
 ### Changed
 
