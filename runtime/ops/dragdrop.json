@@ -18,7 +18,8 @@
       },
       "permission": "dragdrop:receive",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -35,7 +36,8 @@
       },
       "permission": "dragdrop:receive",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental"

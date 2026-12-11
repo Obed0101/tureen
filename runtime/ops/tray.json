@@ -64,7 +64,8 @@
       },
       "permission": "tray:set",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "body": true,
       "since": "0.6.0",
@@ -82,7 +83,8 @@
       },
       "permission": "tray:set",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental"

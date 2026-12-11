@@ -23,7 +23,8 @@
       },
       "permission": "notification:show",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental"
@@ -52,7 +53,8 @@
       },
       "permission": "notification:show",
       "platforms": [
-        "linux"
+        "linux",
+        "macos"
       ],
       "since": "0.6.0",
       "stability": "experimental"
