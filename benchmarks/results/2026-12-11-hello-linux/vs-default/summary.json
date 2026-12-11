@@ -1,0 +1,533 @@
+{
+  "clean-empty-store-ms": {
+    "expected": 30,
+    "maxRatio": null,
+    "tureen": {
+      "n": 30,
+      "median": 85.88514450002549,
+      "p95": 89.5857210007307,
+      "min": 84.85704799932137,
+      "max": 89.82894099972327,
+      "missing": 0
+    },
+    "default": {
+      "n": 0,
+      "missing": 30
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 30
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "clean-warm-global-ms": {
+    "expected": 30,
+    "maxRatio": null,
+    "tureen": {
+      "n": 30,
+      "median": 84.23127800006114,
+      "p95": 86.02294899992557,
+      "min": 83.26625700010482,
+      "max": 86.5582890000951,
+      "missing": 0
+    },
+    "default": {
+      "n": 0,
+      "missing": 30
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 30
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "incremental-ms": {
+    "expected": 30,
+    "maxRatio": null,
+    "tureen": {
+      "n": 30,
+      "median": 83.99291849991641,
+      "p95": 85.77364899974782,
+      "min": 83.2219570002053,
+      "max": 89.3443009999828,
+      "missing": 0
+    },
+    "default": {
+      "n": 30,
+      "median": 16630.83778149985,
+      "p95": 17829.845291999845,
+      "min": 15880.820466999467,
+      "max": 19423.038873999758,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 30
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.0050504321912964705,
+        "status": "descriptive",
+        "differenceCi95": [
+          -16728.324961999988,
+          -16410.792130500795
+        ]
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "first-uncontrolled-fcp-ms": {
+    "expected": 30,
+    "maxRatio": null,
+    "tureen": {
+      "n": 30,
+      "median": 137.2457275390625,
+      "p95": 171.954833984375,
+      "min": 122.755126953125,
+      "max": 214.06884765625,
+      "missing": 0
+    },
+    "default": {
+      "n": 30,
+      "median": 218.7674560546875,
+      "p95": 237.817138671875,
+      "min": 199.6611328125,
+      "max": 428.6708984375,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 30
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.6273589774923095,
+        "status": "descriptive",
+        "differenceCi95": [
+          -87.5645751953125,
+          -72.3443603515625
+        ]
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "warm-fcp-ms": {
+    "expected": 30,
+    "maxRatio": null,
+    "tureen": {
+      "n": 30,
+      "median": 103.349365234375,
+      "p95": 121.7705078125,
+      "min": 88.316650390625,
+      "max": 182.774658203125,
+      "missing": 0
+    },
+    "default": {
+      "n": 30,
+      "median": 213.02197265625,
+      "p95": 236.218994140625,
+      "min": 180.357177734375,
+      "max": 245.547119140625,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 30
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.48515823952653064,
+        "status": "descriptive",
+        "differenceCi95": [
+          -113.191650390625,
+          -102.283203125
+        ]
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "Pss-KiB": {
+    "expected": 30,
+    "maxRatio": 1.1,
+    "tureen": {
+      "n": 30,
+      "median": 162073.0,
+      "p95": 162249,
+      "min": 156850,
+      "max": 162250,
+      "missing": 0
+    },
+    "default": {
+      "n": 30,
+      "median": 276250.0,
+      "p95": 276755,
+      "min": 242209,
+      "max": 276815,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 30
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.586689592760181,
+        "status": "met",
+        "differenceCi95": [
+          -114289.0,
+          -114089.0
+        ]
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "Rss-KiB": {
+    "expected": 30,
+    "maxRatio": null,
+    "tureen": {
+      "n": 30,
+      "median": 277234.0,
+      "p95": 277520,
+      "min": 261120,
+      "max": 277640,
+      "missing": 0
+    },
+    "default": {
+      "n": 30,
+      "median": 435290.0,
+      "p95": 435828,
+      "min": 350836,
+      "max": 435984,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 30
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.6368949436008179,
+        "status": "descriptive",
+        "differenceCi95": [
+          -158246.0,
+          -157888.0
+        ]
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "first-build-ms": {
+    "expected": 1,
+    "maxRatio": null,
+    "tureen": {
+      "n": 1,
+      "median": 86.95403899946541,
+      "p95": 86.95403899946541,
+      "min": 86.95403899946541,
+      "max": 86.95403899946541,
+      "missing": 0
+    },
+    "default": {
+      "n": 1,
+      "median": 95179.08375200022,
+      "p95": 95179.08375200022,
+      "min": 95179.08375200022,
+      "max": 95179.08375200022,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 1
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.0009135834846449448,
+        "status": "descriptive",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "package-bytes": {
+    "expected": 1,
+    "maxRatio": 1.1,
+    "tureen": {
+      "n": 1,
+      "median": 281359,
+      "p95": 281359,
+      "min": 281359,
+      "max": 281359,
+      "missing": 0
+    },
+    "default": {
+      "n": 1,
+      "median": 3108510,
+      "p95": 3108510,
+      "min": 3108510,
+      "max": 3108510,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 1
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.09051249634069056,
+        "status": "met",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "installed-apparent-bytes": {
+    "expected": 1,
+    "maxRatio": null,
+    "tureen": {
+      "n": 1,
+      "median": 670915,
+      "p95": 670915,
+      "min": 670915,
+      "max": 670915,
+      "missing": 0
+    },
+    "default": {
+      "n": 1,
+      "median": 11676007,
+      "p95": 11676007,
+      "min": 11676007,
+      "max": 11676007,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 1
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.057460996726021146,
+        "status": "descriptive",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "installed-allocated-bytes": {
+    "expected": 1,
+    "maxRatio": null,
+    "tureen": {
+      "n": 1,
+      "median": 688128,
+      "p95": 688128,
+      "min": 688128,
+      "max": 688128,
+      "missing": 0
+    },
+    "default": {
+      "n": 1,
+      "median": 11735040,
+      "p95": 11735040,
+      "min": 11735040,
+      "max": 11735040,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 1
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.05863874345549738,
+        "status": "descriptive",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "binary-bytes": {
+    "expected": 1,
+    "maxRatio": null,
+    "tureen": {
+      "n": 1,
+      "median": 665816,
+      "p95": 665816,
+      "min": 665816,
+      "max": 665816,
+      "missing": 0
+    },
+    "default": {
+      "n": 1,
+      "median": 11481064,
+      "p95": 11481064,
+      "min": 11481064,
+      "max": 11481064,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 1
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.05799253448983474,
+        "status": "descriptive",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "deb-bytes": {
+    "expected": 1,
+    "maxRatio": 1.1,
+    "tureen": {
+      "n": 1,
+      "median": 225168,
+      "p95": 225168,
+      "min": 225168,
+      "max": 225168,
+      "missing": 0
+    },
+    "default": {
+      "n": 1,
+      "median": 3108510,
+      "p95": 3108510,
+      "min": 3108510,
+      "max": 3108510,
+      "missing": 0
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 1
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": 0.07243599023326289,
+        "status": "met",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "storage-10-apparent-bytes": {
+    "expected": 1,
+    "maxRatio": 0.2,
+    "tureen": {
+      "n": 0,
+      "missing": 1
+    },
+    "default": {
+      "n": 0,
+      "missing": 1
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 1
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  },
+  "storage-10-allocated-bytes": {
+    "expected": 1,
+    "maxRatio": 0.2,
+    "tureen": {
+      "n": 0,
+      "missing": 1
+    },
+    "default": {
+      "n": 0,
+      "missing": 1
+    },
+    "optimized": {
+      "n": 0,
+      "missing": 1
+    },
+    "comparisons": {
+      "default": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      },
+      "optimized": {
+        "medianRatio": null,
+        "status": "insufficient data",
+        "differenceCi95": null
+      }
+    }
+  }
+}

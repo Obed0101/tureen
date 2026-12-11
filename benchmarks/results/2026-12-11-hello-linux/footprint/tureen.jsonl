@@ -1,0 +1,21 @@
+{"metric": "first-build-ms", "project": 0, "value": 112.00057000002062}
+{"metric": "size", "package": 281359, "deb": 225168, "installed": {"allocated": 688128, "apparent": 670915}, "binary": 665816}
+{"metric": "storage", "projects": 1, "total": {"allocated": 4128768, "apparent": 4024472}, "parts": [{"allocated": 323584, "apparent": 282581}, {"allocated": 733184, "apparent": 670811}, {"allocated": 3072000, "apparent": 3071080}]}
+{"metric": "first-build-ms", "project": 1, "value": 108.74784700001783}
+{"metric": "storage", "projects": 2, "total": {"allocated": 4448256, "apparent": 4307117}, "parts": [{"allocated": 643072, "apparent": 565166}, {"allocated": 733184, "apparent": 670871}, {"allocated": 3072000, "apparent": 3071080}]}
+{"metric": "first-build-ms", "project": 2, "value": 113.57714100000749}
+{"metric": "storage", "projects": 3, "total": {"allocated": 4767744, "apparent": 4589761}, "parts": [{"allocated": 962560, "apparent": 847750}, {"allocated": 733184, "apparent": 670931}, {"allocated": 3072000, "apparent": 3071080}]}
+{"metric": "first-build-ms", "project": 3, "value": 108.71587700000873}
+{"metric": "storage", "projects": 4, "total": {"allocated": 5087232, "apparent": 4872406}, "parts": [{"allocated": 1282048, "apparent": 1130335}, {"allocated": 733184, "apparent": 670991}, {"allocated": 3072000, "apparent": 3071080}]}
+{"metric": "first-build-ms", "project": 4, "value": 109.34058800000912}
+{"metric": "storage", "projects": 5, "total": {"allocated": 5406720, "apparent": 5155051}, "parts": [{"allocated": 1601536, "apparent": 1412920}, {"allocated": 733184, "apparent": 671051}, {"allocated": 3072000, "apparent": 3071080}]}
+{"metric": "first-build-ms", "project": 5, "value": 109.31124699999373}
+{"metric": "storage", "projects": 6, "total": {"allocated": 5726208, "apparent": 5437696}, "parts": [{"allocated": 1921024, "apparent": 1695505}, {"allocated": 733184, "apparent": 671111}, {"allocated": 3072000, "apparent": 3071080}]}
+{"metric": "first-build-ms", "project": 6, "value": 108.90264700000785}
+{"metric": "storage", "projects": 7, "total": {"allocated": 6045696, "apparent": 5720341}, "parts": [{"allocated": 2240512, "apparent": 1978090}, {"allocated": 733184, "apparent": 671171}, {"allocated": 3072000, "apparent": 3071080}]}
+{"metric": "first-build-ms", "project": 7, "value": 108.70316699998739}
+{"metric": "storage", "projects": 8, "total": {"allocated": 6365184, "apparent": 6002986}, "parts": [{"allocated": 2560000, "apparent": 2260675}, {"allocated": 733184, "apparent": 671231}, {"allocated": 3072000, "apparent": 3071080}]}
+{"metric": "first-build-ms", "project": 8, "value": 111.1378080000236}
+{"metric": "storage", "projects": 9, "total": {"allocated": 6684672, "apparent": 6285631}, "parts": [{"allocated": 2879488, "apparent": 2543260}, {"allocated": 733184, "apparent": 671291}, {"allocated": 3072000, "apparent": 3071080}]}
+{"metric": "first-build-ms", "project": 9, "value": 109.06167699999969}
+{"metric": "storage", "projects": 10, "total": {"allocated": 7004160, "apparent": 6568276}, "parts": [{"allocated": 3198976, "apparent": 2825845}, {"allocated": 733184, "apparent": 671351}, {"allocated": 3072000, "apparent": 3071080}]}

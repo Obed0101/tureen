@@ -1,18 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="204" viewBox="0 0 760 204" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
-<title id="t">Idle memory, whole process tree (PSS)</title>
-<desc id="d">Tureen 267,012 KiB; Tauri default 275,802 KiB; Tauri optimized 273,923 KiB. Lower is better. Median of 30 launches, timing run. The three are within 4% of each other. Source: benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md</desc>
-<rect width="760" height="204" rx="8" fill="#121518"/>
-<text x="24" y="40" font-size="17" font-weight="600" fill="#ECE8E1">Idle memory, whole process tree (PSS)</text>
-<text x="24" y="60" font-size="12.5" fill="#A9AFB6">Lower is better. Median of 30 launches, timing run. The three are within 4% of each other.</text>
-<text x="164" y="85.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
-<path d="M174.0 70.0H530.1Q534.1 70.0 534.1 74.0V88.0Q534.1 92.0 530.1 92.0H174.0Z" fill="#33B396"/>
-<text x="542.1" y="85.5" font-size="13" fill="#ECE8E1">267,012 KiB</text>
-<text x="164" y="115.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default</text>
-<path d="M174.0 100.0H542.0Q546.0 100.0 546.0 104.0V118.0Q546.0 122.0 542.0 122.0H174.0Z" fill="#DD7435"/>
-<text x="554.0" y="115.5" font-size="13" fill="#ECE8E1">275,802 KiB</text>
-<text x="164" y="145.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized</text>
-<path d="M174.0 130.0H539.5Q543.5 130.0 543.5 134.0V148.0Q543.5 152.0 539.5 152.0H174.0Z" fill="#7F93D6"/>
-<text x="551.5" y="145.5" font-size="13" fill="#ECE8E1">273,923 KiB</text>
-<line x1="174" y1="66" x2="174" y2="156" stroke="#3A4046" stroke-width="1"/>
-<text x="24" y="184" font-size="11.5" fill="#A9AFB6">Tureen 0.6.0 vs Tauri 2.13.0 on one Debian 13 x86-64 VM (WebKitGTK 2.54.3), 2026-12-10. Linux only.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="344" viewBox="0 0 760 344" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<title id="t">Idle memory, whole process tree (PSS), no GPU, Xvfb</title>
+<desc id="d">Machine A: Tureen 162,073 KiB; Machine A: Tauri default 276,250 KiB; Machine A: Tauri default, no-GPU env 168,938 KiB; Machine B: Tureen 161,324 KiB; Machine B: Tauri optimized 273,890 KiB; Machine B: Tauri optimized, no-GPU env 166,594 KiB. Lower is better. Median of 30 launches. Hatched: Tauri with the no-GPU variables (not protocol). Source: benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md</desc>
+<defs><pattern id="hatch-dark" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#121518" fill-opacity="0"/><line x1="0" y1="0" x2="0" y2="6" stroke="#121518" stroke-width="2.5"/></pattern></defs>
+<rect width="760" height="344" rx="8" fill="#121518"/>
+<text x="24" y="40" font-size="17" font-weight="600" fill="#ECE8E1">Idle memory, whole process tree (PSS), no GPU, Xvfb</text>
+<text x="24" y="60" font-size="12.5" fill="#A9AFB6">Lower is better. Median of 30 launches. Hatched: Tauri with the no-GPU variables (not protocol).</text>
+<text x="24" y="82" font-size="12.5" font-weight="600" fill="#A9AFB6">Machine A</text>
+<text x="244" y="105.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
+<path d="M254.0 90.0H421.3Q425.3 90.0 425.3 94.0V108.0Q425.3 112.0 421.3 112.0H254.0Z" fill="#33B396"/>
+<text x="433.3" y="105.5" font-size="13" fill="#ECE8E1">162,073 KiB</text>
+<text x="244" y="135.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default</text>
+<path d="M254.0 120.0H542.0Q546.0 120.0 546.0 124.0V138.0Q546.0 142.0 542.0 142.0H254.0Z" fill="#DD7435"/>
+<text x="554.0" y="135.5" font-size="13" fill="#ECE8E1">276,250 KiB</text>
+<text x="244" y="165.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default, no-GPU env</text>
+<path d="M254.0 150.0H428.6Q432.6 150.0 432.6 154.0V168.0Q432.6 172.0 428.6 172.0H254.0Z" fill="#DD7435"/>
+<path d="M254.0 150.0H428.6Q432.6 150.0 432.6 154.0V168.0Q432.6 172.0 428.6 172.0H254.0Z" fill="url(#hatch-dark)"/>
+<text x="440.6" y="165.5" font-size="13" fill="#ECE8E1">168,938 KiB</text>
+<line x1="254" y1="86" x2="254" y2="176" stroke="#3A4046" stroke-width="1"/>
+<text x="24" y="202" font-size="12.5" font-weight="600" fill="#A9AFB6">Machine B</text>
+<text x="244" y="225.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
+<path d="M254.0 210.0H420.5Q424.5 210.0 424.5 214.0V228.0Q424.5 232.0 420.5 232.0H254.0Z" fill="#33B396"/>
+<text x="432.5" y="225.5" font-size="13" fill="#ECE8E1">161,324 KiB</text>
+<text x="244" y="255.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized</text>
+<path d="M254.0 240.0H539.5Q543.5 240.0 543.5 244.0V258.0Q543.5 262.0 539.5 262.0H254.0Z" fill="#7F93D6"/>
+<text x="551.5" y="255.5" font-size="13" fill="#ECE8E1">273,890 KiB</text>
+<text x="244" y="285.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized, no-GPU env</text>
+<path d="M254.0 270.0H426.1Q430.1 270.0 430.1 274.0V288.0Q430.1 292.0 426.1 292.0H254.0Z" fill="#7F93D6"/>
+<path d="M254.0 270.0H426.1Q430.1 270.0 430.1 274.0V288.0Q430.1 292.0 426.1 292.0H254.0Z" fill="url(#hatch-dark)"/>
+<text x="438.1" y="285.5" font-size="13" fill="#ECE8E1">166,594 KiB</text>
+<line x1="254" y1="206" x2="254" y2="296" stroke="#3A4046" stroke-width="1"/>
+<text x="24" y="324" font-size="11.5" fill="#A9AFB6">Tureen 0.6.0 vs Tauri 2.13.0, Debian 13 x86-64 VMs without a GPU (WebKitGTK 2.54.3, Xvfb), 2026-12-11. Linux only.</text>
 </svg>

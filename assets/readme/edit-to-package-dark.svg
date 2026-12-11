@@ -1,18 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="204" viewBox="0 0 760 204" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="284" viewBox="0 0 760 284" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
 <title id="t">Frontend edit to a new installable package</title>
-<desc id="d">Tureen 86.5 ms; Tauri default 16.2 s; Tauri optimized 31.7 s. Lower is better. Median of 30 edits, timing run. Includes repackaging. Source: benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md</desc>
-<rect width="760" height="204" rx="8" fill="#121518"/>
+<desc id="d">Machine A: Tureen 84.0 ms; Machine A: Tauri default 16.6 s; Machine B: Tureen 80.6 ms; Machine B: Tauri optimized 27.4 s. Lower is better. Median of 30 edits. Includes repackaging. Source: benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md</desc>
+<defs><pattern id="hatch-dark" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#121518" fill-opacity="0"/><line x1="0" y1="0" x2="0" y2="6" stroke="#121518" stroke-width="2.5"/></pattern></defs>
+<rect width="760" height="284" rx="8" fill="#121518"/>
 <text x="24" y="40" font-size="17" font-weight="600" fill="#ECE8E1">Frontend edit to a new installable package</text>
-<text x="24" y="60" font-size="12.5" fill="#A9AFB6">Lower is better. Median of 30 edits, timing run. Includes repackaging.</text>
-<text x="164" y="85.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
-<path d="M174.0 70.0H175.0Q176.0 70.0 176.0 71.0V91.0Q176.0 92.0 175.0 92.0H174.0Z" fill="#33B396"/>
-<text x="184.0" y="85.5" font-size="13" fill="#ECE8E1">86.5 ms</text>
-<text x="164" y="115.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default</text>
-<path d="M174.0 100.0H359.7Q363.7 100.0 363.7 104.0V118.0Q363.7 122.0 359.7 122.0H174.0Z" fill="#DD7435"/>
-<text x="371.7" y="115.5" font-size="13" fill="#ECE8E1">16.2 s</text>
-<text x="164" y="145.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized</text>
-<path d="M174.0 130.0H542.0Q546.0 130.0 546.0 134.0V148.0Q546.0 152.0 542.0 152.0H174.0Z" fill="#7F93D6"/>
-<text x="554.0" y="145.5" font-size="13" fill="#ECE8E1">31.7 s</text>
-<line x1="174" y1="66" x2="174" y2="156" stroke="#3A4046" stroke-width="1"/>
-<text x="24" y="184" font-size="11.5" fill="#A9AFB6">Tureen 0.6.0 vs Tauri 2.13.0 on one Debian 13 x86-64 VM (WebKitGTK 2.54.3), 2026-12-10. Linux only.</text>
+<text x="24" y="60" font-size="12.5" fill="#A9AFB6">Lower is better. Median of 30 edits. Includes repackaging.</text>
+<text x="24" y="82" font-size="12.5" font-weight="600" fill="#A9AFB6">Machine A</text>
+<text x="244" y="105.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
+<path d="M254.0 90.0H255.0Q256.0 90.0 256.0 91.0V111.0Q256.0 112.0 255.0 112.0H254.0Z" fill="#33B396"/>
+<text x="264.0" y="105.5" font-size="13" fill="#ECE8E1">84.0 ms</text>
+<text x="244" y="135.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri default</text>
+<path d="M254.0 120.0H427.4Q431.4 120.0 431.4 124.0V138.0Q431.4 142.0 427.4 142.0H254.0Z" fill="#DD7435"/>
+<text x="439.4" y="135.5" font-size="13" fill="#ECE8E1">16.6 s</text>
+<line x1="254" y1="86" x2="254" y2="146" stroke="#3A4046" stroke-width="1"/>
+<text x="24" y="172" font-size="12.5" font-weight="600" fill="#A9AFB6">Machine B</text>
+<text x="244" y="195.5" font-size="13.5" text-anchor="end" fill="#ECE8E1" font-weight="600">Tureen</text>
+<path d="M254.0 180.0H255.0Q256.0 180.0 256.0 181.0V201.0Q256.0 202.0 255.0 202.0H254.0Z" fill="#33B396"/>
+<text x="264.0" y="195.5" font-size="13" fill="#ECE8E1">80.6 ms</text>
+<text x="244" y="225.5" font-size="13.5" text-anchor="end" fill="#ECE8E1">Tauri optimized</text>
+<path d="M254.0 210.0H542.0Q546.0 210.0 546.0 214.0V228.0Q546.0 232.0 542.0 232.0H254.0Z" fill="#7F93D6"/>
+<text x="554.0" y="225.5" font-size="13" fill="#ECE8E1">27.4 s</text>
+<line x1="254" y1="176" x2="254" y2="236" stroke="#3A4046" stroke-width="1"/>
+<text x="24" y="264" font-size="11.5" fill="#A9AFB6">Tureen 0.6.0 vs Tauri 2.13.0, Debian 13 x86-64 VMs without a GPU (WebKitGTK 2.54.3, Xvfb), 2026-12-11. Linux only.</text>
 </svg>

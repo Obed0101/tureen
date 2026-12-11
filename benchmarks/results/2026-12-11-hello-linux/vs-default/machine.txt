@@ -1,0 +1,4 @@
+Architecture:                            x86_64
+CPU(s):                                  4
+Model name:                              AMD EPYC
+filesystem: ext2/ext3

@@ -1,0 +1,12 @@
+date: 2026-12-11T14:54:59Z
+kernel: Linux 6.18
+arch: x86_64
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+cpus: 4
+memory: 7964 MiB
+webkitgtk: 2.54.3
+gtk: 3.24.49
+gcc: 14.2.0
+clang: Debian clang version 19.1.7 (3+b1)
+cmake: cmake version 3.31.6
+openssl: 3.5.10

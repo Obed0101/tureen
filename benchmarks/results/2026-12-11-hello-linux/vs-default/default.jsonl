@@ -1,0 +1,33 @@
+{"metric": "first-build-ms", "project": 0, "value": 95179.08375200022}
+{"metric": "size", "package": 3108510, "deb": 3108510, "installed": {"allocated": 11735040, "apparent": 11676007}, "binary": 11481064}
+{"metric": "incremental-ms", "sample": 1, "value": 16913.858908000293}
+{"metric": "incremental-ms", "sample": 2, "value": 16926.687055000002}
+{"metric": "incremental-ms", "sample": 3, "value": 19423.038873999758}
+{"metric": "incremental-ms", "sample": 4, "value": 16663.575775000027}
+{"metric": "incremental-ms", "sample": 5, "value": 16808.215347999976}
+{"metric": "incremental-ms", "sample": 6, "value": 16591.18393300014}
+{"metric": "incremental-ms", "sample": 7, "value": 16193.674045999614}
+{"metric": "incremental-ms", "sample": 8, "value": 16958.10767400053}
+{"metric": "incremental-ms", "sample": 9, "value": 15880.820466999467}
+{"metric": "incremental-ms", "sample": 10, "value": 16816.354111999317}
+{"metric": "incremental-ms", "sample": 11, "value": 16074.896698000884}
+{"metric": "incremental-ms", "sample": 12, "value": 17471.205527000166}
+{"metric": "incremental-ms", "sample": 13, "value": 16598.099787999672}
+{"metric": "incremental-ms", "sample": 14, "value": 16480.35240000081}
+{"metric": "incremental-ms", "sample": 15, "value": 15936.615548999725}
+{"metric": "incremental-ms", "sample": 16, "value": 16540.35726499933}
+{"metric": "incremental-ms", "sample": 17, "value": 17829.845291999845}
+{"metric": "incremental-ms", "sample": 18, "value": 16585.299829999713}
+{"metric": "incremental-ms", "sample": 19, "value": 16510.28062700061}
+{"metric": "incremental-ms", "sample": 20, "value": 16043.053439999312}
+{"metric": "incremental-ms", "sample": 21, "value": 16973.527051999554}
+{"metric": "incremental-ms", "sample": 22, "value": 16213.361647000056}
+{"metric": "incremental-ms", "sample": 23, "value": 16278.892925000036}
+{"metric": "incremental-ms", "sample": 24, "value": 17243.943037000463}
+{"metric": "incremental-ms", "sample": 25, "value": 16194.461926999793}
+{"metric": "incremental-ms", "sample": 26, "value": 16129.918349000036}
+{"metric": "incremental-ms", "sample": 27, "value": 16676.754682000137}
+{"metric": "incremental-ms", "sample": 28, "value": 16720.068778000496}
+{"metric": "incremental-ms", "sample": 29, "value": 16746.740761999718}
+{"metric": "incremental-ms", "sample": 30, "value": 16963.979646000553}
+{"metric": "storage", "projects": 1, "total": {"allocated": 2130616320, "apparent": 2071577517}, "parts": [{"allocated": 1212215296, "apparent": 1194155077}, {"allocated": 289665024, "apparent": 249147390}, {"allocated": 628736000, "apparent": 628275050}]}
