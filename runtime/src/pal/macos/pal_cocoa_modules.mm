@@ -305,7 +305,7 @@ void http_finish(Http *h, tureen_status st, const char *error) {
   [h->timer invalidate];
   h->timer = nil;
   int status = 0;
-  std::string headers;
+  __block std::string headers;
   if (st == TUREEN_OK) {
     status = static_cast<int>(h->response.statusCode);
     [h->response.allHeaderFields enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *) {
