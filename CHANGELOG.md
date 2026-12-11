@@ -196,6 +196,16 @@ once releases begin.
 - ADR 0012 (proposed, pending security review): security patches for the
   shared runtime and the CLI. `tureen build` now notes when `tureen.lock`
   pins a runtime version other than the CLI's (`lock` in `--json`).
+- Hidden windows: `tureen.json` windows accept `visible` (default `true`),
+  `window.create` accepts `visible`, `window.getInfo` and `window.list`
+  report it, and the new `window.show` and `window.hide` operations
+  (`window:modify`) show and hide a window without closing it, in the
+  GTK, WebView2 and Cocoa PALs. Mobile PALs return `E_UNSUPPORTED`.
+  `tureen migrate --from tauri` copies `visible: false` (except on the
+  first window) and the window shim calls the new operations, so hiding a
+  window keeps its page state; `core:window:allow-show` and `allow-hide`
+  map to `window:modify`
+  ([guide](docs/guides/migrating.md#hidden-windows)).
 
 ### Changed
 
@@ -244,9 +254,12 @@ once releases begin.
 
 ### Fixed
 
+- `window.create` in `tureen dev` with a dev server loads its page from
+  the dev server origin, like the windows of `tureen.json`, instead of
+  `tureen://app`, where the page was "not found". Packaged apps open every
+  window of `tureen.json`, not only the first one.
 - `tureen migrate --from tauri`: windows with `visible: false` no longer
-  open at start; the window shim opens them on `show()` and closes them on
-  `hide()`. Windows-only steps of `beforeBuildCommand`, such as `taskkill`,
+  show at start (see Hidden windows above). Windows-only steps of `beforeBuildCommand`, such as `taskkill`,
   are dropped from `frontend.buildCommand`. Command types declared in
   two modules resolve by module path, `chrono` dates are strings, and the
   "command not ported" error links to the commands section of the guide.

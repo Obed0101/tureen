@@ -70,7 +70,7 @@ also carry a suggested issue title. Line `0` means the file as a whole.
 | `build.beforeBuildCommand` (one line) | `frontend.buildCommand`, followed by `node tureen-shim/postbuild.mjs <dist>`; `cmd.exe` steps such as `taskkill ... 2>nul &` are dropped with a `partial` row |
 | `app.windows[]` `label`, `title`, `width`, `height` | Same keys |
 | `app.windows[].url` | `/` for `index.html` or no URL; `/<route>/` for routes ([window routes](#window-routes)) |
-| `app.windows[].visible: false` | Not opened at start, except the first window ([hidden windows](#hidden-windows)) |
+| `app.windows[].visible: false` | `visible: false`, except on the first window ([hidden windows](#hidden-windows)) |
 | Other window options | `not-implemented` rows: Tureen windows have no such option |
 | `app.security.csp` string | `security.csp` ([inline scripts](#inline-scripts-and-csp)) |
 | `app.security.csp` null | Tureen default CSP |
@@ -93,28 +93,39 @@ every route a user can reload. In `tureen dev`, Vite serves all routes.
 
 ### Hidden windows
 
-Tureen windows have no `visible` option and no show or hide operation
-(**not implemented**). A Tauri app often declares its secondary windows
-with `visible: false` and shows them from a command. `--write` keeps such a
-window out of `tureen.json` and lists it in `tureen-shim/config.ts` with
-`hidden: true`. The window shim then behaves as follows:
+`tureen.json` windows accept `visible` (default `true`), and the `window`
+module has `window.show` and `window.hide` (permission `window:modify`,
+scoped by label like the other window operations). A hidden window is open:
+its page loads and runs, and hiding it keeps its page state. `window.focus`
+also shows a window. `window.getInfo` and `window.list` report `visible`.
 
-- `WebviewWindow.getByLabel(label)` returns the window, open or not;
-- `show()` opens it with `window.create` (label, page, title and size from
-  the Tauri config), or focuses it if it is open;
-- `hide()` closes it, so the page state of that window is lost;
-- `isVisible()` returns whether it is open.
+A Tauri app often declares its secondary windows with `visible: false` and
+shows them from a command. `--write` copies such a window to `tureen.json`
+with `visible: false`, and the window shim maps the Tauri calls:
 
-Grant `window:create` with a window scope that lists the label to the
-capability of the window that calls `show()`. A hidden first window opens
-at start; `show()` focuses it. Commands that showed a window from Rust
-(`app.get_webview_window("settings").show()`) become
-`WebviewWindow.getByLabel("settings").show()` in `commands.ts`.
+- `show()` calls `window.show`, `hide()` calls `window.hide`;
+- `isVisible()` returns `visible` from `window.getInfo`;
+- `WebviewWindow.getByLabel(label)` returns the window, which is open
+  whether it is visible or not;
+- `new WebviewWindow(label, { visible: false })` opens a hidden window with
+  `window.create`.
 
-In `tureen dev` with a dev server, `window.create` loads the page from the
-asset server (`tureen://app`), not from the dev server, so a window opened
-this way shows "not found" (**not implemented**). The main window is not
-affected.
+Grant `window:modify` with a window scope that lists the label to the
+capability of the window that calls `show()` or `hide()`. Commands that
+showed a window from Rust (`app.get_webview_window("settings").show()`)
+become `WebviewWindow.getByLabel("settings").show()` in `commands.ts`.
+
+The first window is an exception: Tauri apps often show it from Rust setup
+code, which is not ported, so `--write` keeps it visible and reports a
+`partial` row. If the page shows the first window itself, set
+`"visible": false` on it in `tureen.json` and grant `window:modify` for its
+label.
+
+In `tureen dev` with a dev server (`frontend.devServer` `vite` or
+`frontend.devUrl`), every window loads its page from the dev server: the
+windows of `tureen.json` and the windows that `window.create` opens. Mobile
+runtimes have one full-screen window: they ignore `visible`, and
+`window.show` and `window.hide` return `E_UNSUPPORTED`.
 
 ### Inline scripts and CSP
 
@@ -399,28 +410,32 @@ and the shims, the smallest set that the first page and the clicks need.
 | App | First page | Interaction | Commands ported | Still `notPorted` |
 | --- | --- | --- | ---: | ---: |
 | Pomotroid | Timer dial, no console error | Play counts down, Pause, Reset back to 25:00 | 5 of 25 | 20 |
-| NeoHtop | Process view shell, no console error; the table is empty | The menu opens; Settings opens the hidden `settings` window | 3 of 18 | 15 |
+| NeoHtop | Process view shell, no console error; the table is empty | The menu opens; Settings shows the hidden `settings` window, loaded from the Vite server, on its General pane | 3 of 18 | 15 |
 | Floral Notepaper | Editor and note list, no console error | New note is written under `$APPDATA` with the fs module and listed | 8 of 45 | 37 |
 
 ![Pomotroid on Tureen after Play](images/migrate-e2e-pomotroid.png)
 ![NeoHtop on Tureen with its menu open](images/migrate-e2e-neohtop.png)
+![The NeoHtop settings window on Tureen in tureen dev](images/migrate-e2e-neohtop-settings.png)
 
 What these runs do not show:
 
 - **not implemented**: NeoHtop samples processes in Rust (`get_processes`);
   the page shows "port the Rust command" in a banner. It needs a native
   operation (`--stubs`) or a declared `ps` command.
-- **not implemented**: in `tureen dev` with Vite, the NeoHtop settings
-  window opens on `tureen://app` and shows "not found"
-  ([hidden windows](#hidden-windows)).
+- The NeoHtop settings window shows an error banner for
+  `read_preferences`, which is not ported. The click checks that the window
+  is visible (`document.visibilityState`) and that its page comes from the
+  Vite server (`location.origin`).
 - Floral Notepaper shows a toast for `take_startup_file` after the new
   note; categories, images, settings and the updater are not ported. Its
   `convertFileSrc` calls are `not-implemented` rows.
 - **UNVERIFIED**: packaged builds (`tureen build`), Windows and macOS, and
   every screen not listed above.
 
-The runs found and fixed these problems in the CLI and the shims: hidden
-windows opened at start, a Windows-only `beforeBuildCommand`
+The runs found and fixed these problems in the runtime, the CLI and the
+shims: hidden windows opened at start (now `visible: false` and
+`window.show`), `window.create` loading pages from `tureen://app` instead
+of the dev server in `tureen dev`, a Windows-only `beforeBuildCommand`
 (`taskkill ... 2>nul &`) that broke the build, a result type with the same
 name in two Rust modules typed as `Record<string, unknown>`, `chrono` dates
 typed as objects, and errors that linked to the wrong section. They also

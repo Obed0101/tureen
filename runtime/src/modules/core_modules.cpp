@@ -24,6 +24,7 @@ json::Value window_json(const WindowInfo &i) {
   o.set("title", json::Value::string(i.title));
   o.set("width", json::Value::number(i.width));
   o.set("height", json::Value::number(i.height));
+  o.set("visible", json::Value::boolean(i.visible));
   return o;
 }
 
@@ -127,10 +128,15 @@ void register_core_modules(Runtime &rt, const AppInfo &app, const AppDirs &dirs)
       return;
     }
     const json::Value *v;
-    if ((v = r.args.get("url"))) o.url = "tureen://app" + v->text();
+    // The "app-url" format guarantees a path ("/..." but not "//..."), so
+    // the page stays on the app origin: tureen://app, or the loopback dev
+    // server of a dev runtime, which is what the manifest windows load.
+    if ((v = r.args.get("url"))) o.url = rt.page_origin() + v->text();
+    else o.url = rt.page_origin() + "/index.html";
     if ((v = r.args.get("title"))) o.title = v->text();
     if ((v = r.args.get("width"))) o.width = static_cast<int>(v->as_int().value_or(o.width));
     if ((v = r.args.get("height"))) o.height = static_cast<int>(v->as_int().value_or(o.height));
+    if ((v = r.args.get("visible"))) o.visible = v->as_bool();
     if (!rt.open_window(o)) {
       r.responder.respond(Result::error(code::kInternal, "the window could not be created"));
       return;
@@ -160,6 +166,17 @@ void register_core_modules(Runtime &rt, const AppInfo &app, const AppDirs &dirs)
     if (!id || !rt.focus_window(*id)) return not_found(r);
     r.responder.respond(Result::ok());
   });
+  for (bool visible : {true, false}) {
+    rt.register_op(visible ? "window.show" : "window.hide", {}, [&rt, visible](Request &r) {
+      auto id = target(rt, r);
+      if (!id || !rt.window_info(*id)) return not_found(r);
+      if (!rt.set_window_visible(*id, visible)) {
+        r.responder.respond(Result::error(code::kInternal, "the window could not be shown or hidden"));
+        return;
+      }
+      r.responder.respond(Result::ok());
+    });
+  }
 
   // ---- event ----
   rt.register_op("event.emit", {}, [&rt](Request &r) {

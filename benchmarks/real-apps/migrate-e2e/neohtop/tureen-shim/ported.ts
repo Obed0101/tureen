@@ -2,9 +2,10 @@
 // docs/guides/migrating.md#commands and skills/tureen-port-from-tauri say.
 // The Rust bodies are in src-tauri/src/desktop.rs and telemetry.rs (NeoHtop,
 // MIT). The settings window is hidden in tauri.conf.json, so `tureen migrate`
-// declares it in tureen-shim/config.ts and show() creates it; tureen.json
-// grants window:create for its label. get_processes, the process sampler, is
-// not ported: it needs native code (`tureen migrate --stubs`).
+// declares it in tureen.json with "visible": false and show() calls
+// window.show; tureen.json grants window:modify for its label. get_processes,
+// the process sampler, is not ported: it needs native code
+// (`tureen migrate --stubs`).
 import { emit } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { Handler } from "./internal.js";

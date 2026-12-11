@@ -19,6 +19,8 @@ struct tureen_window {
   std::string title;
   int width = 0, height = 0;
   int focus_count = 0;
+  bool visible = true;
+  std::string url;
 };
 struct tureen_reply {
   int ticket;
@@ -165,6 +167,8 @@ void close(tureen_window *w) {
 void new_document(tureen_window *w) { g_cb.on_document(g_cb.ctx, w); }
 std::string title(tureen_window *w) { return w ? w->title : std::string(); }
 int focus_count(tureen_window *w) { return w ? w->focus_count : 0; }
+bool visible(tureen_window *w) { return w && w->visible; }
+std::string url(tureen_window *w) { return w ? w->url : std::string(); }
 int quit_code() { return g_quit; }
 void clear_results() {
   for (auto it = g_replies.begin(); it != g_replies.end();) it = it->second ? g_replies.erase(it) : std::next(it);
@@ -210,6 +214,8 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   g_windows.back()->title = d->title ? d->title : "";
   g_windows.back()->width = d->width;
   g_windows.back()->height = d->height;
+  g_windows.back()->visible = !d->hidden;
+  g_windows.back()->url = d->url ? d->url : "";
   *out = g_windows.back().get();
   return TUREEN_OK;
 }
@@ -237,6 +243,12 @@ tureen_status tureen_pal_window_get_size(tureen_window *w, int *width, int *heig
 tureen_status tureen_pal_window_focus(tureen_window *w) {
   if (!w || !w->open) return TUREEN_INVALID_ARGUMENT;
   w->focus_count++;
+  w->visible = true;
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_window_set_visible(tureen_window *w, int visible) {
+  if (!w || !w->open) return TUREEN_INVALID_ARGUMENT;
+  w->visible = visible != 0;
   return TUREEN_OK;
 }
 tureen_status tureen_pal_webview_post(tureen_window *w, const uint8_t *json, size_t len) {

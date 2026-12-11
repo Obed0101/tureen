@@ -196,6 +196,12 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::string &error
             if (!get_int(f.second, w, 100, 16384, s.width, error)) return std::nullopt;
           } else if (f.first == "height") {
             if (!get_int(f.second, w, 100, 16384, s.height, error)) return std::nullopt;
+          } else if (f.first == "visible") {
+            if (!f.second.is_bool()) {
+              error = w + ": expected true or false";
+              return std::nullopt;
+            }
+            s.visible = f.second.as_bool();
           } else {
             error = w + ": unknown key";
             return std::nullopt;

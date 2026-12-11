@@ -95,9 +95,10 @@ Check what the migrator could not translate:
   each window route (`--route /settings/`).
 - Window options that Tureen lacks (`decorations`, `transparent`,
   `minWidth`, ...) are `not-implemented` rows. Tell the user.
-- Windows with `visible: false` are `partial` rows: they open when the page
-  calls `show()`. Grant `window:create` for their labels to the window that
-  shows them.
+- Windows with `visible: false` get `"visible": false` in `tureen.json`
+  and open hidden; `show()` and `hide()` call `window.show` and
+  `window.hide`. Grant `window:modify` for their labels to the window that
+  shows them. A hidden first window stays visible (`partial` row).
 
 ### 3. Run the unchanged frontend
 

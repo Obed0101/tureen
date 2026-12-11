@@ -570,8 +570,24 @@ TEST(window_labels) {
   CHECK(f.rt->set_window_size(*id, 300, 200));
   CHECK(f.rt->focus_window(*id));
   info = f.rt->window_info(*id);
-  CHECK(info && info->title == "T" && info->width == 300 && info->height == 200);
+  CHECK(info && info->title == "T" && info->width == 300 && info->height == 200 && info->visible);
   CHECK(!f.rt->set_window_title(9999, "x"));
+  // Visibility: opened hidden, shown, hidden again, shown by focus.
+  WindowOptions h;
+  h.label = "hidden-1";
+  h.visible = false;
+  auto hid = f.rt->open_window(h);
+  CHECK(hid.has_value());
+  tureen_window *hw = fake::window(3);  // main, editor-1, the automatic label, hidden-1
+  CHECK(hw && !fake::visible(hw));
+  CHECK(!f.rt->window_info(*hid)->visible);
+  CHECK(f.rt->set_window_visible(*hid, true));
+  CHECK(fake::visible(hw) && f.rt->window_info(*hid)->visible);
+  CHECK(f.rt->set_window_visible(*hid, false));
+  CHECK(!fake::visible(hw) && !f.rt->window_info(*hid)->visible);
+  CHECK(f.rt->focus_window(*hid));
+  CHECK(fake::visible(hw) && f.rt->window_info(*hid)->visible);
+  CHECK(!f.rt->set_window_visible(9999, true));
 }
 
 namespace {

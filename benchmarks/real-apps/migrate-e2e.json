@@ -10,11 +10,12 @@
   "neohtop": {
     "expect": "NeoHtop",
     "ported": ["open_settings", "settings_pane", "analytics_configured"],
-    "grant": {"permissions": ["window:create"], "scopes": {"window": ["settings"]}},
+    "grant": {"permissions": ["window:modify"], "scopes": {"window": ["settings"]}},
     "clicks": [
       {"role": "button", "name": "NeoHtop menu", "key": "Enter", "expect": "menuitem \"Settings"},
-      {"role": "menuitem", "name": "Settings", "key": "Enter", "window": "settings", "expect": "",
-       "note": "the settings window opens; in tureen dev it loads tureen://app, not the Vite server"}
+      {"role": "menuitem", "name": "Settings", "key": "Enter", "window": "settings", "expect": "heading \"General\"",
+       "eval": {"js": "location.origin + ' ' + document.visibilityState", "contains": ["http://", "visible"]},
+       "note": "the hidden settings window is shown, with its page from the Vite server"}
     ]
   },
   "floral-notepaper": {

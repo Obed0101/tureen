@@ -313,7 +313,12 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   g_signal_connect(w->view, "drag-data-received", G_CALLBACK(tureen_gtk_drag_data_received), w);
   g_signal_connect(w->win, "destroy", G_CALLBACK(on_destroy), w);
   g_windows.insert(w);
-  gtk_widget_show_all(w->win);
+  // A hidden window realizes its children so that the page loads; showing
+  // it later maps only the toplevel.
+  if (d->hidden)
+    gtk_widget_show_all(w->box);
+  else
+    gtk_widget_show_all(w->win);
   // Load from the main loop so the core registers the window first.
   struct Load {
     tureen_window *w;
@@ -372,6 +377,15 @@ tureen_status tureen_pal_window_get_size(tureen_window *w, int *width, int *heig
 tureen_status tureen_pal_window_focus(tureen_window *w) {
   if (!known(w)) return TUREEN_INVALID_ARGUMENT;
   gtk_window_present(GTK_WINDOW(w->win));
+  return TUREEN_OK;
+}
+
+tureen_status tureen_pal_window_set_visible(tureen_window *w, int visible) {
+  if (!known(w)) return TUREEN_INVALID_ARGUMENT;
+  if (visible)
+    gtk_widget_show(w->win);
+  else
+    gtk_widget_hide(w->win);
   return TUREEN_OK;
 }
 

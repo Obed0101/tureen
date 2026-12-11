@@ -16,7 +16,9 @@ commit come from migrate-corpus.json) the script:
 5. starts `tureen dev --detach`, waits until the accessibility tree has the
    expected text, takes a screenshot, clicks the listed elements and checks
    the text each click must show (in the window `window` when given; with
-   `key`, the element gets that key press instead of a click);
+   `key`, the element gets that key press instead of a click; with `eval`,
+   the JavaScript expression `js` evaluated in that window must contain every
+   string of `contains`);
 6. fails on any console error, then runs `tureen migrate --check`.
 
 Each step is written to <outdir>/<app>/steps.jsonl. The exit status is
@@ -255,8 +257,13 @@ class App:
             if window:  # what the window that was clicked shows now
                 self.snapshot_until("\0", 0.1, None, seen)
             new = sorted(seen - before)[:20]
-            self.step(f"click {i}", ok=code == 0 and found and not errors, target=click, errors=errors[:10],
-                      act=doc if code else None, new_lines=new, snapshot_error=after.get("error"))
+            evaluated, eval_ok = None, True
+            if click.get("eval"):
+                _, edoc, _ = self.tureen_json("eval", click["eval"]["js"], *(["--window", window] if window else []))
+                evaluated = edoc.get("result", edoc)
+                eval_ok = all(s in str(evaluated) for s in click["eval"]["contains"])
+            self.step(f"click {i}", ok=code == 0 and found and not errors and eval_ok, target=click, errors=errors[:10],
+                      act=doc if code else None, new_lines=new, snapshot_error=after.get("error"), evaluated=evaluated)
 
     def errors(self, entries):
         allowed = [re.compile(p) for p in self.conf.get("allowErrors", [])]

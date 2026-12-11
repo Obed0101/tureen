@@ -9,10 +9,10 @@ Tier: **core**. Import: `import { window } from "@tureen/api"`.
 
 | Permission | Grants |
 |---|---|
-| `window:read` | List windows and read their title and size. |
+| `window:read` | List windows and read their title, size and visibility. |
 | `window:create` | Open new windows on pages of the app. |
 | `window:close` | Close windows. |
-| `window:modify` | Change the title, size and focus of windows. |
+| `window:modify` | Change the title, size, focus and visibility of windows. |
 
 Grant them in a capability of `tureen.json`. `window:*` grants every permission of the module.
 
@@ -20,7 +20,7 @@ Grant them in a capability of `tureen.json`. `window:*` grants every permission 
 
 ### `window.list`
 
-List open windows.
+List open windows, hidden ones included.
 
 - Permission: `window:read`
 - Platforms: linux, windows, macos
@@ -34,12 +34,13 @@ Result:
   title: string;
   width: number;
   height: number;
+  visible: boolean;
 }[]
 ```
 
 ### `window.getInfo`
 
-Return the label, title and size of a window.
+Return the label, title, size and visibility of a window.
 
 - Permission: `window:read`
 - Scope: `window` (value) on parameter `label`, optional
@@ -58,6 +59,8 @@ Result:
   title: string;
   width: number;
   height: number;
+  /** False after window.hide or when the window was opened hidden, until it is shown. */
+  visible: boolean;
 }
 ```
 
@@ -77,6 +80,7 @@ Open a new window on a page of the app.
 | `title` | `string (≤ 1024 bytes)` | no |  |
 | `width` | `number (100–16384)` | no |  |
 | `height` | `number (100–16384)` | no |  |
+| `visible` | `boolean` | no | False opens the window hidden; window.show shows it. Default true. |
 
 Result:
 
@@ -152,6 +156,44 @@ Show a window and bring it to the front.
 - Scope: `window` (value) on parameter `label`, optional
 - Platforms: linux, windows, macos
 - Since 0.3.0, experimental
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `label` | `string (window-label)` | no | Target window. Default: the calling window. |
+
+Result:
+
+```ts
+null
+```
+
+### `window.show`
+
+Show a hidden window. window.focus also brings it to the front. Showing a visible window does nothing.
+
+- Permission: `window:modify`
+- Scope: `window` (value) on parameter `label`, optional
+- Platforms: linux, windows, macos
+- Since 0.6.0, experimental
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `label` | `string (window-label)` | no | Target window. Default: the calling window. |
+
+Result:
+
+```ts
+null
+```
+
+### `window.hide`
+
+Hide a window. The window and its page stay open; window.show or window.focus shows it again.
+
+- Permission: `window:modify`
+- Scope: `window` (value) on parameter `label`, optional
+- Platforms: linux, windows, macos
+- Since 0.6.0, experimental
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

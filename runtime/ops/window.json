@@ -3,15 +3,15 @@
   "summary": "Open, inspect and change app windows. Windows are addressed by label; operations without a label act on the calling window.",
   "tier": "core",
   "permissions": {
-    "window:read": "List windows and read their title and size.",
+    "window:read": "List windows and read their title, size and visibility.",
     "window:create": "Open new windows on pages of the app.",
     "window:close": "Close windows.",
-    "window:modify": "Change the title, size and focus of windows."
+    "window:modify": "Change the title, size, focus and visibility of windows."
   },
   "ops": [
     {
       "op": "window.list",
-      "summary": "List open windows.",
+      "summary": "List open windows, hidden ones included.",
       "params": { "type": "object", "properties": {} },
       "result": {
         "type": "array",
@@ -21,9 +21,10 @@
             "label": { "type": "string" },
             "title": { "type": "string" },
             "width": { "type": "integer" },
-            "height": { "type": "integer" }
+            "height": { "type": "integer" },
+            "visible": { "type": "boolean" }
           },
-          "required": ["label", "title", "width", "height"]
+          "required": ["label", "title", "width", "height", "visible"]
         }
       },
       "permission": "window:read",
@@ -33,7 +34,7 @@
     },
     {
       "op": "window.getInfo",
-      "summary": "Return the label, title and size of a window.",
+      "summary": "Return the label, title, size and visibility of a window.",
       "params": {
         "type": "object",
         "properties": {
@@ -46,9 +47,10 @@
           "label": { "type": "string" },
           "title": { "type": "string" },
           "width": { "type": "integer" },
-          "height": { "type": "integer" }
+          "height": { "type": "integer" },
+          "visible": { "type": "boolean", "description": "False after window.hide or when the window was opened hidden, until it is shown." }
         },
-        "required": ["label", "title", "width", "height"]
+        "required": ["label", "title", "width", "height", "visible"]
       },
       "permission": "window:read",
       "scope": { "name": "window", "kind": "value", "param": "label" },
@@ -66,7 +68,8 @@
           "url": { "type": "string", "format": "app-url", "description": "Path inside the app, for example \"/settings.html\". Default \"/index.html\"." },
           "title": { "type": "string", "maxLength": 1024 },
           "width": { "type": "integer", "minimum": 100, "maximum": 16384 },
-          "height": { "type": "integer", "minimum": 100, "maximum": 16384 }
+          "height": { "type": "integer", "minimum": 100, "maximum": 16384 },
+          "visible": { "type": "boolean", "description": "False opens the window hidden; window.show shows it. Default true." }
         },
         "required": ["label"]
       },
@@ -144,6 +147,38 @@
       "scope": { "name": "window", "kind": "value", "param": "label" },
       "platforms": ["linux", "windows", "macos"],
       "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "window.show",
+      "summary": "Show a hidden window. window.focus also brings it to the front. Showing a visible window does nothing.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "format": "window-label", "description": "Target window. Default: the calling window." }
+        }
+      },
+      "result": { "type": "null" },
+      "permission": "window:modify",
+      "scope": { "name": "window", "kind": "value", "param": "label" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "window.hide",
+      "summary": "Hide a window. The window and its page stay open; window.show or window.focus shows it again.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "format": "window-label", "description": "Target window. Default: the calling window." }
+        }
+      },
+      "result": { "type": "null" },
+      "permission": "window:modify",
+      "scope": { "name": "window", "kind": "value", "param": "label" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.6.0",
       "stability": "experimental"
     }
   ]

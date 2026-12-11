@@ -23,4 +23,4 @@ Generated from the operation definitions in [`runtime/ops/`](../../runtime/ops/)
 | [`store`](store.md) | opt | 5 | A persistent key-value store per app, saved as JSON in the app data directory. |
 | [`tray`](tray.md) | opt | 2 | A system tray icon with a tooltip and a menu (StatusNotifierItem on Linux, Shell_NotifyIcon on Windows). |
 | [`updater`](updater.md) | opt | 2 | Check for, download and install signed updates of a packaged app (modules.updater in tureen.json). Manifests are minisign-signed; files are checked by size and BLAKE3; the previous version is kept for rollback. |
-| [`window`](window.md) | core | 7 | Open, inspect and change app windows. Windows are addressed by label; operations without a label act on the calling window. |
+| [`window`](window.md) | core | 9 | Open, inspect and change app windows. Windows are addressed by label; operations without a label act on the calling window. |
