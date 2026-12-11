@@ -68,7 +68,7 @@ typedef struct tureen_window_desc {
   const char *init_js;    /* script injected at document start in every frame */
   size_t init_js_len;
   int devtools;           /* nonzero: allow the inspector (dev runtimes only) */
-  void (*initial_load)(int ok); /* Linux update trial: first main-resource load completed */
+  void (*initial_load)(int ok); /* update trial: first app-origin load done (ok = 2xx) */
 } tureen_window_desc;
 
 /* ---- lifecycle ---------------------------------------------------------- */

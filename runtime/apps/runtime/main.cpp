@@ -10,6 +10,7 @@
 
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -20,7 +21,7 @@
 
 #include "app.h"
 #include "pack.h"
-#if defined(__linux__) && defined(TUREEN_HAVE_UPDATER)
+#if defined(TUREEN_HAVE_UPDATER)
 #include "update_slots.h"
 #endif
 
@@ -131,22 +132,15 @@ int main(int argc, char **argv) {
     for (const auto &name : rt.registered_modules()) std::puts(name.c_str());
     return 0;
   }
-#if defined(__linux__) && defined(TUREEN_HAVE_UPDATER)
+#if defined(TUREEN_HAVE_UPDATER)
   const fs::path exe = self_path();
   const bool probe = argc == 2 && std::strcmp(argv[1], "--tureen-update-check") == 0;
-  const bool trial = argc > 2 && tureen::update::slot(exe.parent_path().filename()) &&
-                     std::strcmp(argv[1], tureen::update::kTrialFlag) == 0;
-  static int ready_fd = -1;
-  if (trial) {
-    auto end = argv[2] + std::strlen(argv[2]);
-    auto fd = std::from_chars(argv[2], end, ready_fd);
-    struct stat st{};
-    if (fd.ec != std::errc{} || fd.ptr != end || ready_fd <= STDERR_FILENO || fstat(ready_fd, &st) != 0 ||
-        !S_ISFIFO(st.st_mode) || (fcntl(ready_fd, F_GETFL) & O_ACCMODE) != O_WRONLY ||
-        fcntl(ready_fd, F_SETFD, FD_CLOEXEC) < 0) return 2;
-    for (int i = 1; i < argc - 1; ++i) argv[i] = argv[i + 2];
-    app::g_argc = argc -= 2;
-  } else if (!probe) {
+  static tureen::update::Ready ready;
+  const int trial_args = tureen::update::take_trial_args(exe, argc, argv, ready);
+  if (trial_args < 0) return 2;
+  const bool trial = trial_args == 1;
+  app::g_argc = argc;
+  if (!trial && !probe) {
     try {
       const bool version = argc == 2 && std::strcmp(argv[1], "--version") == 0;
       int status = tureen::update::launch(exe, argv, !version);
@@ -177,7 +171,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   std::string manifest = assets->pack().manifest;
-#if defined(__linux__) && defined(TUREEN_HAVE_UPDATER)
+#if defined(TUREEN_HAVE_UPDATER)
   if (probe || trial) {
     auto m = tureen::parse_manifest(manifest, error);
     if (!m || !tureen::parse_module_config(m->modules, error)) return 2;
@@ -195,10 +189,9 @@ int main(int argc, char **argv) {
   tureen::Runtime rt;
   rt.set_assets([assets](std::string_view path) { return assets->lookup(path); });
   tureen::WindowOptions opts;
-#if defined(__linux__) && defined(TUREEN_HAVE_UPDATER)
+#if defined(TUREEN_HAVE_UPDATER)
   if (trial) opts.initial_load = [](int ok) {
-    if (!ok || write(ready_fd, "R", 1) != 1) _exit(2);
-    close(ready_fd);
+    if (!ok || !tureen::update::signal_ready(ready)) std::_Exit(2);
   };
 #endif
   return app::run_manifest(rt, opts, manifest);

@@ -115,6 +115,38 @@ static tureen_window *window_for_view(WKWebView *view) {
 - (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
   if (known(self.w)) g_cb.on_document(g_cb.ctx, self.w);
 }
+// Update trial: the first main-document load must succeed with a 2xx
+// response from the app origin.
+- (void)webView:(WKWebView *)webView
+    decidePolicyForNavigationResponse:(WKNavigationResponse *)response
+                      decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
+  tureen_window *w = self.w;
+  if (known(w) && response.forMainFrame)
+    w->main_status = [response.response isKindOfClass:NSHTTPURLResponse.class]
+                         ? static_cast<int>(static_cast<NSHTTPURLResponse *>(response.response).statusCode)
+                         : 0;
+  decisionHandler(WKNavigationResponsePolicyAllow);
+}
+static void finish_initial_load(tureen_window *w, bool ok) {
+  if (!w || !w->initial_load) return;
+  auto callback = w->initial_load;
+  w->initial_load = nullptr;
+  if (!known(w)) return;
+  NSURL *url = w->view.URL;
+  std::string origin = std::string(url.scheme.UTF8String ?: "") + "://" + (url.host.UTF8String ?: "");
+  callback(ok && w->main_status >= 200 && w->main_status < 300 && origin == g_scheme + "://app");
+}
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+  finish_initial_load(self.w, true);
+}
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+  finish_initial_load(self.w, false);
+}
+- (void)webView:(WKWebView *)webView
+    didFailProvisionalNavigation:(WKNavigation *)navigation
+                       withError:(NSError *)error {
+  finish_initial_load(self.w, false);
+}
 - (WKWebView *)webView:(WKWebView *)webView
     createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
                forNavigationAction:(WKNavigationAction *)action
@@ -243,6 +275,7 @@ tureen_status tureen_pal_scheme_register(const char *scheme) {
 tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_window **out) {
   if (!g_inited || !d || !out || !d->url || g_scheme.empty()) return TUREEN_INVALID_ARGUMENT;
   auto *w = new tureen_window{};
+  w->initial_load = d->initial_load;
   TureenDelegate *del = [TureenDelegate new];
   del.w = w;
   w->delegate = del;

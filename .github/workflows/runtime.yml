@@ -142,10 +142,15 @@ jobs:
         run: |
           $pub = (Get-Content smoke-key/pub)[1]
           cmake -S runtime -B build-dist -G Ninja -DCMAKE_BUILD_TYPE=Release -DTUREEN_PAL=win `
-            -DTUREEN_WEBVIEW2_DIR="$env:GITHUB_WORKSPACE/wv2" -DTUREEN_WV2_STATIC=ON -DTUREEN_TESTS=OFF `
+            -DTUREEN_WEBVIEW2_DIR="$env:GITHUB_WORKSPACE/wv2" -DTUREEN_WV2_STATIC=ON -DTUREEN_TESTS=ON `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DTUREEN_WIN_STORE=ON -DTUREEN_TRUSTED_KEYS="$pub"
-          cmake --build build-dist --target tureen tureen-release tureen-runtime tureen-dev-runtime
+          cmake --build build-dist --target tureen tureen-release tureen-runtime tureen-dev-runtime test_modules
+      - name: Updater module tests (OpenSSL from vcpkg)
+        shell: bash
+        run: |
+          ./build-dist/test_modules.exe | tee updater-modules.log
+          grep -q '^ok   updater_signed_manifest' updater-modules.log
       - name: Desktop smoke (dev session, snapshot, store, build)
         shell: bash
         run: |
@@ -172,6 +177,13 @@ jobs:
         run: |
           ./build/test_pal_cocoa
           ./build/test_modules
+      - name: Updater module tests (OpenSSL from Homebrew)
+        run: |
+          cmake -S runtime -B build-upd -DCMAKE_BUILD_TYPE=Release -DTUREEN_CLI=OFF \
+            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+          cmake --build build-upd -j 4 --target test_modules
+          ./build-upd/test_modules | tee updater-modules.log
+          grep -q '^ok   updater_signed_manifest' updater-modules.log
       - name: App self-tests
         run: |
           for app in hello stream; do

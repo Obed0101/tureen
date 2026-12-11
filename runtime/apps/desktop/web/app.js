@@ -249,7 +249,7 @@ const checks = {
     eq(JSON.parse(p.body), { method: "POST", body: "ping", test: "1" }, "echo");
   },
   async updaterRefusesUnsigned() {
-    skipOnWindows("the updater is Linux only");
+    skipOnWindows("the Windows desktop build has no OpenSSL, so no updater; see test_modules in build-dist");
     await fails(T.invoke("updater.check"), "E_SIGNATURE");
     await fails(T.invoke("updater.install"), "E_SIGNATURE");
   },

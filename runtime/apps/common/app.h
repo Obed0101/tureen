@@ -82,9 +82,17 @@ inline std::optional<tureen::Manifest> configure(tureen::Runtime &rt, std::strin
   ctx.dirs = dirs;
   ctx.config = std::move(*config);
   ctx.deeplinks = tureen::deeplinks_from_args(g_argc, g_argv, ctx.config);
-#if defined(__linux__)
-  if (g_packaged) ctx.app_dir = dirs.resource;
+  // The updater works on the executable's directory. In a macOS bundle the
+  // resource directory is Contents/Resources and the executable sits in
+  // Contents/MacOS.
+  if (g_packaged) {
+    ctx.app_dir = dirs.resource;
+#if defined(__APPLE__)
+    const std::string res = "/Contents/Resources";
+    if (ctx.app_dir.size() > res.size() && ctx.app_dir.compare(ctx.app_dir.size() - res.size(), res.size(), res) == 0)
+      ctx.app_dir = ctx.app_dir.substr(0, ctx.app_dir.size() - res.size()) + "/Contents/MacOS";
 #endif
+  }
   tureen::register_std_modules(rt, ctx, tureen::parse_profile(TUREEN_RUNTIME_PROFILE));
   if (tureen::claim_single_instance(rt, ctx)) {
     g_forwarded = true;

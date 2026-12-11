@@ -71,8 +71,11 @@ paths and release artifacts.
   and `http.fetch` with AppKit and Foundation (**VERIFIED** on a hosted
   runner, [results](../../runtime/RESULTS.md#macos)); notifications need
   an `.app` bundle, and use by a person (keyboard, Finder drops, panel
-  choices, notification clicks) is **UNVERIFIED**; `updater` and
-  single-instance forwarding are **not implemented**. On Windows the
+  choices, notification clicks) is **UNVERIFIED**; single-instance
+  forwarding is **not implemented**. The updater passes its slot and
+  module tests on a hosted runner (**VERIFIED** on a hosted runner, not on
+  a Mac of ours); it breaks the bundle's code signature (**UNVERIFIED**
+  with Gatekeeper). On Windows the
   WebView2 platform layer implements dialogs, clipboard, `shell.open`,
   notifications (notification-area balloons), menus with accelerators,
   drag and drop, tray and `http.fetch` (WinHTTP); the `modules` unit tests
@@ -80,8 +83,10 @@ paths and release artifacts.
   runner (**VERIFIED** on a hosted runner,
   [results](../../runtime/RESULTS.md#windows-native-hosted-runner)). A real
   file drop, opening a URL in a browser and how the balloon looks on
-  screen have not been exercised (**UNVERIFIED**). `process`, the updater
-  and single instance are **not implemented** on Windows. `fs`, `store`,
+  screen have not been exercised (**UNVERIFIED**). The updater passes its
+  slot and module tests on the hosted runner when the runtime is built
+  with OpenSSL (**VERIFIED** on a hosted runner, not on real hardware).
+  `process` and single instance are **not implemented** on Windows. `fs`, `store`,
   `log` and `deeplink` are portable code and pass the `modules` unit tests
   on both hosted runners.
 

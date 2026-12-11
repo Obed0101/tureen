@@ -127,8 +127,9 @@ The `desktop` self-test exercises the Windows PAL services
 | Drag and drop | WebView2 `postMessageWithAdditionalObjects` with `File` objects | `dragdrop.enable` and `disable` only | A real drop is **UNVERIFIED** |
 
 Skipped checks: `shellOpen` (see above), `processRun` (`process` is not
-implemented on Windows), `updaterRefusesUnsigned` (the updater is Linux
-only) and the second-launch half of `deeplink` (single instance is not
+implemented on Windows), `updaterRefusesUnsigned` (the desktop build has
+no OpenSSL; the updater tests run in `build-dist`, see
+[Updater on Windows and macOS](#updater-on-windows-and-macos)) and the second-launch half of `deeplink` (single instance is not
 implemented on Windows; `deeplink.getCurrent` passes). Notifications are
 balloons of a notification-area icon rather than toasts: toasts need an
 AppUserModelID and a Start menu shortcut, which an unpackaged app does not
@@ -160,7 +161,8 @@ These runs use a hosted runner, not a Windows desktop or a user device.
 | Phase 6 services in the Cocoa PAL (`src/pal/macos/pal_cocoa_modules.mm`) | `test_pal_cocoa` drives the real AppKit objects: 11 of 11 cases pass (clipboard text, HTML and PNG; `shell.open` refusals; notifications without a bundle; menu bar and key equivalents; popup menus; message sheets; file panel set-up, cancel and confirm; dialogs that fail when their window closes; file drops; status item tray; `http.fetch` status, headers, no redirect following, `maxBytes`, timeout, POST body, no cookies, cancel) | **VERIFIED** (hosted runner) | [pal-cocoa.txt](results/macos/pal-cocoa.txt) |
 | Phase 6 module tests with the fake PAL | `test_modules`: 20 of 20 cases pass, including the dialog, clipboard, shell, notification, menu, tray, drag and drop and `http.fetch` cases | **VERIFIED** (hosted runner) | [modules.txt](results/macos/modules.txt) |
 | Phase 6 services with a user | Keys typed into a WKWebView window, choosing a file in the panel (the panel runs out of process and the test ends its sheet), drops from Finder, notifications from an `.app` bundle and their clicks, a user click on the status item, `http.fetch` to remote hosts: not run | **UNVERIFIED** | — |
-| `updater` and single-instance forwarding | Not available on macOS | **not implemented** | [Phase 6](#phase-6) |
+| `updater` | Slots, trial start and rollback, and the module with OpenSSL from Homebrew | **VERIFIED** (hosted runner) | [Updater on Windows and macOS](#updater-on-windows-and-macos) |
+| Single-instance forwarding | Not available on macOS | **not implemented** | [Phase 6](#phase-6) |
 | `tureen create`, `tureen dev --detach` with WKWebView, `tureen snapshot`, `tureen session stop` | 6 of 6 smoke checks pass (`ci/desktop_smoke.py`) | **VERIFIED** (hosted runner) | [workflow run](https://github.com/Obed0101/tureen/actions/runs/48709393907) |
 
 | Binary | Unstripped | Stripped |
@@ -201,6 +203,32 @@ Behavior of the macOS services, where it differs from Linux:
   follows redirects within the scope, as on Linux). App Transport Security
   may refuse plain `http:` to remote hosts from a bundle without an
   exception (**UNVERIFIED**); loopback `http:` works.
+
+## Updater on Windows and macOS
+
+The updater uses the same slots, trial start and rollback as on Linux
+([update_slots.h](src/modules/update_slots.h)). What differs:
+
+- Windows: the `.tureen-current` and `.tureen-trial` pointers are small
+  files replaced with `MoveFileExW`, the lock is `LockFileEx`, and the
+  launcher starts the selected slot with `CreateProcessW` in a job object
+  and waits for it (Windows has no `exec`). The trial reports its first
+  page through an inherited pipe handle.
+- macOS: symbolic links and a pipe, as on Linux. A parent-death signal
+  does not exist, so the trial watches the launcher with `kqueue` until
+  it reports. The slots live in `Contents/MacOS` and hold the executable,
+  the asset pack, the `Resources` files and `Info.plist`.
+- The trial reports success when its first page from `tureen://app`
+  loads with a 2xx status: `NavigationCompleted` in WebView2,
+  `didFinishNavigation` with the response status in WKWebView.
+
+| Check | Result | Status | Evidence |
+|---|---|---|---|
+| Slots and launcher (`test_update_slots` with a stand-in runtime) | First start, trial commit, argument forwarding, rollback after a failed or unstartable trial, refusal of a second install before restart, broken pointers, exclusive lock; the `.app` layout on macOS | **VERIFIED** on Windows Server 2022 and macOS 15 hosted runners and on Linux | `update_slots` in `ctest` ([workflow](../.github/workflows/runtime.yml)) |
+| Updater module with OpenSSL | `updater_signed_manifest` in `test_modules`: signature and hash checks, downgrade refusal, staging and `{target}` in the endpoint | **VERIFIED** on the hosted runners (OpenSSL from vcpkg on Windows, Homebrew on macOS) | `Updater module tests` steps in the workflow |
+| Packaged runtime on real hardware | A user's machine, antivirus, SmartScreen, Gatekeeper | **UNVERIFIED** | — |
+| macOS code signature | Files written to `Contents/MacOS` break `codesign --verify` of a signed bundle; a notarized app that updates itself this way is **UNVERIFIED** with Gatekeeper | **UNVERIFIED** | — |
+| Updater in released runtimes | The release pipeline ships a Windows runtime without OpenSSL and no macOS runtime, so a released Windows or macOS runtime has no updater | **not implemented** | [releasing](../docs/guides/releasing.md) |
 
 ## Windows dev loop
 
@@ -319,7 +347,7 @@ have not run on macOS (**UNVERIFIED**).
 |---|---|---|---|
 | Every module has tests | 20 of 20 unit test binaries pass, including `test_modules` (scopes, session grants, module settings, deeplink and single instance with the fake PAL); the `desktop` app runs 20 live checks, one or more per module, under Xvfb and a D-Bus session | **VERIFIED** on Linux | `linux.sh` stages `test` and `apps` |
 | The same checks under ASan and UBSan | `hello`, `stream`, `modules` and `desktop` pass with sanitizers | **VERIFIED** on Linux | `linux.sh` stage `apps` |
-| Tests on all desktop platforms | macOS: the Cocoa PAL services pass `test_pal_cocoa` and the `modules` tests on a hosted runner, except `updater` and single-instance forwarding ([macOS](#macos)). Windows: `test_modules` and the `desktop` self-test with the real services pass on a hosted runner, except `process`, the updater and single instance ([Windows (native)](#windows-native-hosted-runner)) | **VERIFIED** on macOS and Windows (hosted runners) | [module catalog](../specs/core/API_DESIGN.md#module-catalog) |
+| Tests on all desktop platforms | macOS: the Cocoa PAL services pass `test_pal_cocoa` and the `modules` tests on a hosted runner, except single-instance forwarding ([macOS](#macos)). Windows: `test_modules` and the `desktop` self-test with the real services pass on a hosted runner, except `process` and single instance; the updater passes in the OpenSSL build ([Updater on Windows and macOS](#updater-on-windows-and-macos)) ([Windows (native)](#windows-native-hosted-runner)) | **VERIFIED** on macOS and Windows (hosted runners) | [module catalog](../specs/core/API_DESIGN.md#module-catalog) |
 | Docs and examples | Generated reference for 14 modules and a [module guide](../docs/guides/modules.md) with one example per module | **VERIFIED** | [reference](../docs/reference/README.md) |
 | `todo` and `files` reference apps complete | `todo`: store, save dialog with a session grant, a denied write outside the grant, menu accelerator; `files`: folder pick grants the tree, clipboard, drag and drop, grant revocation | **VERIFIED** on Linux | `linux.sh` stage `apps` |
 
@@ -396,7 +424,7 @@ signature is a maintainer step ([releasing](../docs/guides/releasing.md)).
 |---|---|---|---|
 | Release verification checks | Dist checks with tampering, dev-only store refusal, dev-call denials and listener sampling on packaged apps | **VERIFIED** on Linux | [supply.txt](results/linux/supply.txt), [procedure](../specs/security/RELEASE_CHECKS.md) |
 | SBOM and provenance | SPDX and CycloneDX for every shipped subject, compared to independent digests; provenance is produced by the release workflow | SBOMs **VERIFIED** on Linux and the Windows cross-build; hosted provenance **not verified** | [supply.txt](results/linux/supply.txt), [Windows SBOMs](results/windows/) |
-| Updater with rollback | A trial update must load its first page; a failed load starts the previous slot | **VERIFIED** on Linux | `dist` stage |
+| Updater with rollback | A trial update must load its first page; a failed load starts the previous slot | **VERIFIED** on Linux; slot tests **VERIFIED** on Windows and macOS hosted runners | `dist` stage, [Updater on Windows and macOS](#updater-on-windows-and-macos) |
 | Fuzzing campaign | 17 targets with seeds, a coverage note and a sharded nightly workflow | Smoke runs **VERIFIED**; hosted nightly **not verified** | [COVERAGE.md](fuzz/COVERAGE.md), [fuzz.txt](results/linux/fuzz.txt) |
 | Plugin C ABI v1 frozen | A frozen-header plugin loads and passes table, version and callback checks | **VERIFIED** on Linux | `test` stage |
 | External audit published, high findings fixed | Scope, audit package checklist, code map and finding record written; no audit done | **not done**: needs an independent auditor | [audit scope](../specs/security/AUDIT_SCOPE.md) |
