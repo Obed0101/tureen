@@ -1,4 +1,5 @@
 #include "store.h"
+#include "ui.h"
 
 #include <fcntl.h>
 #include <sys/file.h>
@@ -809,10 +810,21 @@ std::optional<Artifact> fetch_verified(const Store &s, const ArtifactId &id, con
            "the origin served a different artifact", kVerification};
     return std::nullopt;
   }
-  uint64_t downloaded = 0;
-  int64_t fetched = 0;
+  uint64_t downloaded = 0, need = 0;
+  int64_t fetched = 0, missing = 0;
   for (const FileRef &f : a->files) {
     if (s.has_blob(f.blake3)) continue;
+    need += f.zstd ? f.zstd : f.size;
+    missing++;
+  }
+  ui::Progress progress("downloading " + id.label());
+  auto counts = [&] {
+    return std::to_string(fetched) + "/" + std::to_string(missing) + " files, " + ui::bytes(downloaded) + " of " +
+           ui::bytes(need);
+  };
+  for (const FileRef &f : a->files) {
+    if (s.has_blob(f.blake3)) continue;
+    progress.update(counts());
     std::string rel = "v" + id.version + "/" + f.blake3 + (f.zstd ? ".zst" : "");
     auto body = origin_get(origin, rel, static_cast<size_t>(f.zstd ? f.zstd : f.size), err);
     if (!body) return std::nullopt;
@@ -837,6 +849,7 @@ std::optional<Artifact> fetch_verified(const Store &s, const ArtifactId &id, con
     if (!s.put_blob(f, data, err)) return std::nullopt;
     fetched++;
   }
+  if (missing) progress.finish(counts() + ", verified");
   if (!s.save(*a, *sig, err)) return std::nullopt;
   if (report) {
     report->set("downloaded", Value::boolean(true));

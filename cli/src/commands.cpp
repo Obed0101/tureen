@@ -16,8 +16,14 @@
 #include "policy.h"
 #include "session.h"
 #include "session_decode.h"
+#include "ui.h"
 #if defined(TUREEN_DIST)
 #include "store.h"
+#endif
+#if defined(TUREEN_PAIRING)
+namespace tureen::pairing {
+std::vector<std::string> peers(const std::string &role, const std::string &project);
+}
 #endif
 
 #if defined(_WIN32)
@@ -541,7 +547,12 @@ int doctor_main(const std::vector<std::string> &argv) {
   for (const auto &x : argv) json_out = json_out || x == "--json";
   if (!a) return report({"E_USAGE", perr, "", kUsage}, json_out);
   if (a->has("--help")) {
-    std::printf("Usage: tureen doctor [--project <dir>] [--json]\n\nChecks the environment and the project.\n");
+    std::printf(
+        "Usage: tureen doctor [--project <dir>] [--json]\n\n"
+        "Checks the project, frontend toolchain, dev runtime and WebView, display, sessions,\n"
+        "store and paired devices. Prints a table with a fix for each problem.\n"
+        "Exit 0 when there are no errors (warnings allowed); otherwise the exit code of the\n"
+        "first error (3 configuration, 4 environment). --json adds a summary and the checks.\n");
     return 0;
   }
   Value checks = Value::array();
@@ -647,15 +658,32 @@ int doctor_main(const std::vector<std::string> &argv) {
         add("frontend", 0, "static files in " + m->frontend.root + " (no dev server)");
     }
   }
-  // Dev runtime
+  // Dev runtime and WebView. Loading the runtime at all shows that the
+  // system WebView libraries resolve; --probe reports their version.
+  // Without the project: looking up the locked version would write tureen.lock.
   auto bin = find_dev_runtime();
   if (!bin) {
-    add("runtime", 2, "tureen-dev-runtime not found next to tureen or on PATH", "set TUREEN_DEV_RUNTIME");
+    add("runtime", 2, "tureen-dev-runtime not found next to tureen, in the store or on PATH",
+        "run `tureen runtime fetch --flavor dev`, or set TUREEN_DEV_RUNTIME");
   } else if (auto p = probe_runtime(*bin)) {
-    add("runtime", 0, "tureen-dev-runtime " + text_of(p->get("runtime")) + " (" + text_of(p->get("webview")) + ")");
+    add("runtime", 0, "tureen-dev-runtime " + text_of(p->get("runtime")) + " (" + *bin + ")");
+    std::string wv = text_of(p->get("webview"));
+    if (wv.empty())
+      add("webview", 1, "the dev runtime did not report a WebView version");
+    else
+      add("webview", 0, wv);
   } else {
     add("runtime", 2, "tureen-dev-runtime does not start (" + *bin + ")",
         "check the system WebView libraries (WebKitGTK 2.40 or newer on Linux)");
+    add("webview", 2, "the system WebView could not be loaded",
+#if defined(_WIN32)
+        "install the Microsoft Edge WebView2 Runtime"
+#elif defined(__APPLE__)
+        "WKWebView ships with macOS; check that the dev runtime matches this macOS version"
+#else
+        "install WebKitGTK 4.1 (Debian and Ubuntu: libwebkit2gtk-4.1-0)"
+#endif
+    );
   }
 #if defined(_WIN32)
   add("platform", 2, "the dev loop is not implemented on Windows yet", "", kEnvironment);
@@ -670,24 +698,92 @@ int doctor_main(const std::vector<std::string> &argv) {
 #endif
   Error err;
   auto sd = session_dir(err);
-  if (sd)
-    add("sessions", 0, "session directory " + *sd);
-  else
+  if (sd) {
+    size_t running = 0;
+    for (const auto &s : list_sessions())
+      if (!dir || s.project == *dir) running++;
+    add("sessions", 0, "session directory " + *sd + ", " + std::to_string(running) + " running" +
+                           (dir ? " for this project" : ""));
+  } else {
     add("sessions", 2, err.message, err.fix);
+  }
 #endif
+#if defined(TUREEN_DIST)
+  // Store: read-only summary (size, budget, incomplete runtimes).
+  {
+    Error se;
+    auto st = store::Store::open(se);
+    std::optional<store::Lock> lock;
+    if (st) lock = st->lock(false, se);
+    if (!st || !lock) {
+      add("store", 1, se.message, se.fix);
+    } else {
+      auto arts = st->list();
+      size_t incomplete = 0, dev = 0;
+      for (const auto &x : arts) {
+        if (!st->complete(x)) incomplete++;
+        if (x.id.flavor == "dev" && x.id.target == store::host_target()) dev++;
+      }
+      uint64_t size = st->size(), budget = st->budget();
+      std::string msg = std::to_string(arts.size()) + " runtimes (" + std::to_string(dev) + " dev for " +
+                        store::host_target() + "), " + ui::bytes(size) + " of " + ui::bytes(budget) + " at " +
+                        st->home();
+      if (incomplete)
+        add("store", 1, msg + "; " + std::to_string(incomplete) + " incomplete",
+            "run `tureen cache verify`, then `tureen runtime fetch` for the missing ones");
+      else if (size > budget)
+        add("store", 1, msg + "; over budget", "run `tureen cache gc` or raise it with `tureen cache budget <size>`");
+      else
+        add("store", 0, msg);
+    }
+  }
+#endif
+#if defined(TUREEN_PAIRING)
+  // Devices: paired grants for this project (Linux development channel).
+  if (m) {
+    auto pins = pairing::peers("host", *dir + "\n" + m->app.id);
+    bool adb = which("adb").has_value();
+    std::string msg = std::to_string(pins.size()) + " paired device" + (pins.size() == 1 ? "" : "s") +
+                      (adb ? ", adb on PATH" : ", adb not on PATH (only needed for `tureen pair --usb`)");
+    add("devices", 0, msg, pins.empty() ? "optional: run `tureen pair` to preview on a phone" : "");
+  }
+#endif
+  int counts[3] = {0, 0, 0};
+  for (const auto &c : checks.items()) {
+    std::string st = text_of(c.get("status"));
+    counts[st == "ok" ? 0 : st == "warn" ? 1 : 2]++;
+  }
   if (json_out) {
     Value v = Value::object();
     v.set("healthy", Value::boolean(worst < 2));
+    v.set("cli", Value::string(version()));
+    Value sum = Value::object();
+    sum.set("ok", Value::number(counts[0]));
+    sum.set("warn", Value::number(counts[1]));
+    sum.set("error", Value::number(counts[2]));
+    v.set("summary", std::move(sum));
     v.set("checks", std::move(checks));
     print_ok(v);
-  } else {
-    for (const auto &c : checks.items()) {
-      std::string st = text_of(c.get("status"));
-      std::printf("%-5s %-9s %s\n", st == "ok" ? "ok" : st == "warn" ? "warn" : "ERROR", text_of(c.get("id")).c_str(),
-                  text_of(c.get("message")).c_str());
-      if (c.get("fix")) std::printf("      fix: %s\n", text_of(c.get("fix")).c_str());
-    }
+    return exit_code;
   }
+  // Human output: a table on stdout, wrapped to the terminal width when
+  // stdout is a terminal, unwrapped (stable for logs and diffs) otherwise.
+  std::vector<std::vector<ui::Cell>> rows;
+  for (const auto &c : checks.items()) {
+    std::string st = text_of(c.get("status"));
+    ui::Style style = st == "ok" ? ui::Style::Green : st == "warn" ? ui::Style::Yellow : ui::Style::Red;
+    rows.push_back({{st == "error" ? "ERROR" : st, style}, {text_of(c.get("id"))}, {text_of(c.get("message"))}});
+    if (c.get("fix")) rows.push_back({{""}, {""}, {"fix: " + text_of(c.get("fix")), ui::Style::Cyan}});
+  }
+  std::printf("tureen doctor (tureen %s)\n", version());
+  std::fputs(ui::table(stdout, {"STATUS", "CHECK", "DETAIL"}, rows, ui::tty(stdout) ? ui::width(stdout) : 0).c_str(),
+             stdout);
+  std::string sum = std::to_string(counts[0]) + " ok, " + std::to_string(counts[1]) + " warning" +
+                    (counts[1] == 1 ? "" : "s") + ", " + std::to_string(counts[2]) + " error" +
+                    (counts[2] == 1 ? "" : "s");
+  ui::Style ss = counts[2] ? ui::Style::Red : counts[1] ? ui::Style::Yellow : ui::Style::Green;
+  std::printf("%s%s\n", ui::paint(stdout, ss, sum).c_str(),
+              exit_code ? (" (exit " + std::to_string(exit_code) + ")").c_str() : "");
   return exit_code;
 }
 

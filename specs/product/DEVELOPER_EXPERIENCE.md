@@ -57,6 +57,18 @@ The same error in JSON:
 {"ok":false,"error":{"code":"E_RUNTIME_SIGNATURE","message":"runtime 0.3.1 (linux-x64, standard) failed signature verification","cause":"…","fix":["tureen runtime fetch 0.3.1 --refresh"],"docs":"https://tureen.dev/errors/E_RUNTIME_SIGNATURE"}}
 ```
 
+Implemented fields of a JSON error: `code`, `message`, `fix` (array, may be
+empty), `hint` (the first fix as one string, or `""`), `docs` (a link to the
+code's section of the [error index](../../docs/guides/errors.md)) and `exit`
+(the process exit code). Errors without a fix of their own get a generic
+fix for their code when there is one; usage errors always name
+`tureen <command> --help`. Until a documentation site exists, `docs` points
+to the error index in the repository. `cause` is **not implemented**.
+
+Unknown commands and unknown options are usage errors (exit 2) whose fix
+names the closest command or option ("did you mean"), when one is within a
+small edit distance.
+
 ## CLI
 
 ### Design rules
@@ -89,6 +101,7 @@ The same error in JSON:
 | `--agent <name>` | Label the client as an agent in audit logs and overlays |
 | `--quiet` / `--verbose` | Human output verbosity |
 | `--color auto\|always\|never` | Colors in human output |
+| `--no-color` | Same as `--color never` |
 
 ### Command reference
 
@@ -144,6 +157,44 @@ The same error in JSON:
 | 10 | Test failures |
 | 130 | Interrupted (SIGINT) |
 
+### Human output
+
+Human output is for people and may change between versions; agents use
+`--json`. The CLI keeps it readable on any terminal and safe in pipes and
+logs:
+
+- **Colors** only when the stream is a terminal, `TERM` is not `dumb` and
+  `NO_COLOR` is unset or empty, or with `--color always`. `--color never`
+  and `--no-color` turn them off. `--json` output never has escape
+  sequences.
+- **Cursor movement** (progress lines, the `tureen dev` status view) only on
+  a terminal with `TERM` other than `dumb`, and never with `--json`.
+  `NO_COLOR` keeps the movement but drops the colors.
+- **Help**: `tureen --help` groups commands by area and lists global flags,
+  examples and exit codes. `tureen <command> --help` and
+  `tureen help <command>` add examples. `tureen help --json` prints the
+  catalog of commands, aliases, examples, global flags and exit codes for
+  agents; the output is deterministic for a given version.
+- **`tureen doctor`** prints an ASCII table (status, check, detail) with a
+  `fix:` row under each warning or error, and a summary line with the exit
+  code. Checks: project, dev runtime, WebView (from the runtime's
+  `--probe`), display, sessions, the global store (in builds with the store)
+  and paired devices (in builds with pairing). `--json` has the same checks
+  and a `summary` with counts per status. Exit 0 when no check is an error;
+  otherwise the exit code of the first error.
+- **Progress**: `tureen build` prints numbered steps on stderr. Store
+  downloads print one progress line on stderr that is rewritten in place on
+  a terminal and omitted elsewhere.
+- **`tureen dev`** on a terminal keeps a status block at the bottom of the
+  screen while log lines scroll above it: app, state and uptime, runtime
+  version, mode, URL, ready windows, live updates (applied, failed, last),
+  console errors and warnings, devices and clients. `--no-status`, `--json`,
+  `TERM=dumb` or a stdout that is not a terminal print plain log lines.
+- **Non-interactive**: no command prompts when stdin is not a terminal or
+  with `--json`, except pairing confirmation (see the implementation
+  status). Running `tureen` without a command prints the help on stderr and
+  exits 2.
+
 ### NDJSON event example
 
 ```json
@@ -183,13 +234,34 @@ The `tureen` CLI is a C++17 executable
   A shared daemon that starts on demand and stops when idle is
   **not implemented**.
 - **Not implemented yet**: global flags `--device`, `--yes`, `--offline`
-  (it exists per command, see Phase 5 below), `--agent` and `--color`;
+  (it exists per command, see Phase 5 below) and `--agent`;
   `tureen schema`; generating commands from the operation registry;
   `npm create tureen` and the npm distribution.
 - **Platforms**: Linux **VERIFIED**. macOS **UNVERIFIED** (not built).
   Windows: the CLI builds and `create`, `info` and `permissions`
   run under Wine; the dev loop returns `E_UNSUPPORTED` (**not
   implemented**).
+
+### Implementation status (CLI output)
+
+The rules in [Human output](#human-output) and the error fields in
+[Error messages](#error-messages) are implemented in the output layer of the
+CLI (`cli/src/ui.*`, `cli/src/help.*`). The
+[CLI output guide](../../docs/guides/cli-output.md) documents them for
+users.
+
+- Linux: **VERIFIED** by the `cli_ui` test (help, colors, `NO_COLOR`,
+  `TERM=dumb`, suggestions, JSON errors, doctor table and JSON, error index,
+  and the `tureen dev` status view under a pseudo-terminal) and the portable
+  `cli_help_json`, `cli_did_you_mean`, `cli_unknown_option`,
+  `cli_error_json` and `cli_doctor_table` tests.
+- Windows and macOS: the portable tests run on CI. The `tureen dev` status
+  view is part of the POSIX dev loop; on Windows it is **UNVERIFIED**.
+- **Not implemented**: exit code 130 on SIGINT (`tureen dev` stops cleanly and
+  exits 0; other commands exit with the signal's default status); `tureen schema cli`;
+  `cause` in errors; `--quiet` and `--verbose`. The pairing confirmation
+  still reads stdin without a terminal; changing it needs a security review
+  ([SECURITY_MODEL](../security/SECURITY_MODEL.md)).
 
 ### Implementation status (Phase 5)
 

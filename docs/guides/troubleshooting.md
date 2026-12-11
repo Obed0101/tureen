@@ -12,3 +12,6 @@
 | Signature check fails | Check the origin and the public key pinned into the CLI. | Fix the origin, artifact or trust configuration; do not bypass verification. |
 
 For session selection and diagnostics see the [CLI reference](cli.md).
+Every error code is explained in the [error index](errors.md); errors print
+a link to their entry. [CLI output and errors](cli-output.md) covers
+`tureen doctor`, colors and JSON output.

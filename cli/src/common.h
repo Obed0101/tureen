@@ -36,15 +36,20 @@ struct Error {
 };
 
 // Prints an error to stderr (human) or {"ok":false,"error":{...}} to stdout
-// (--json) and returns its exit code.
+// (--json) and returns its exit code. The JSON error has code, message,
+// fix (array), hint (the fix as one string), docs (error index URL) and
+// exit. A usage error without a fix points at `tureen <command> --help`.
 int report(const Error &e, bool json);
+// The command being run, for usage hints (set by main).
+void set_command(const std::string &name);
 // Prints {"ok":true,...fields of v} to stdout.
 void print_ok(const json::Value &v);
 std::string iso_now();
 int64_t now_ms();  // wall clock, milliseconds since the epoch
 
 // Splits options of the form --name value / --flag. Unknown options are
-// an error. `flags` lists options without a value.
+// an error that names the closest known option. `flags` lists options
+// without a value.
 struct Args {
   std::vector<std::string> positional;
   std::vector<std::pair<std::string, std::string>> options;

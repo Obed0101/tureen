@@ -1,7 +1,10 @@
 # CLI reference
 
-Generated from command usage strings in `cli/src/`. Run `tureen --help` for
-the command groups and `tureen <command> --help` for options and defaults.
+Generated from command usage strings and examples in `cli/src/`. Run
+`tureen --help` for the command groups and `tureen <command> --help` for
+options, defaults and examples. Agents can read the same catalog with
+`tureen help --json`; [CLI output and errors](cli-output.md) covers
+`--json`, colors, exit codes and error codes.
 Use `tureen version --json` to identify your CLI. Build and store commands
 need a distribution-enabled CLI. `store` aliases `cache`; `daemon status`
 and `daemon stop` alias the corresponding session commands.
@@ -13,6 +16,10 @@ Usage: tureen act <action> [ref] [text] [options]
 
 Actions: click, type, select, press, hover, focus, scroll, drag (--to <ref>).
 Options: --gen <n> (generation of the ref), --window <label>, --json
+
+Examples:
+  tureen act click e5 --json
+  tureen act type e3 "Ada"
 ```
 
 ## build
@@ -34,6 +41,10 @@ verified prebuilt runtime from the store. Nothing is compiled.
                         archiving; $TUREEN_SIGN_TARGET holds the target
   --offline             use the store only
   --origin <o>          where to download a missing runtime
+
+Examples:
+  tureen build
+  tureen build --format deb --json
 ```
 
 ## cache
@@ -49,6 +60,10 @@ Usage: tureen cache <command> [--json]   (alias: tureen store)
   verify                Re-hash every blob, re-check every signature
   import <dir>          Import signed runtimes from a directory (air-gapped installs)
   budget [size]         Show or set the size budget (default 1GiB)
+
+Examples:
+  tureen cache status --json
+  tureen cache gc --dry-run
 ```
 
 ## call
@@ -57,6 +72,9 @@ Usage: tureen cache <command> [--json]   (alias: tureen store)
 Usage: tureen call <operation> [json-args] [--window <label>] [--json]
 
 Calls a registry operation from the window, under its capabilities.
+
+Examples:
+  tureen call window.setTitle '{"title":"x"}' --json
 ```
 
 ## clean
@@ -65,6 +83,9 @@ Calls a registry operation from the window, under its capabilities.
 Usage: tureen clean [--project <dir>] [--json]
 
 Removes the project's .tureen/ directory (build staging). The store and dist/ are not touched.
+
+Examples:
+  tureen clean
 ```
 
 ## create
@@ -74,6 +95,10 @@ Usage: tureen create <dir> [--template vanilla|vite] [--name <name>] [--id <app 
 
 vanilla: static files in web/, no Node.js needed.
 vite:    Vite project; run `npm install` before `tureen dev`.
+
+Examples:
+  tureen create my-app
+  tureen create my-app --template vite --id com.example.myapp
 ```
 
 ## dev
@@ -91,6 +116,11 @@ Options:
   --no-vite        serve frontend.root from disk even if Vite is installed
   --json           NDJSON events on stdout
   --verbose        print every console message
+  --no-status      no live status view (shown when stdout and stderr are terminals)
+
+Examples:
+  tureen dev
+  tureen dev --detach --json
 ```
 
 ## doctor
@@ -98,19 +128,32 @@ Options:
 ```text
 Usage: tureen doctor [--project <dir>] [--json]
 
-Checks the environment and the project.
+Checks the project, frontend toolchain, dev runtime and WebView, display, sessions,
+store and paired devices. Prints a table with a fix for each problem.
+Exit 0 when there are no errors (warnings allowed); otherwise the exit code of the
+first error (3 configuration, 4 environment). --json adds a summary and the checks.
+
+Examples:
+  tureen doctor
+  tureen doctor --json
 ```
 
 ## eval
 
 ```text
 Usage: tureen eval <expression> [--window <label>] [--json]
+
+Examples:
+  tureen eval "document.title" --json
 ```
 
 ## info
 
 ```text
 Usage: tureen info [--project <dir>] [--json]
+
+Examples:
+  tureen info --json
 ```
 
 ## inspect
@@ -119,6 +162,9 @@ Usage: tureen info [--project <dir>] [--json]
 Usage: tureen inspect [sessions|elements|console|ipc|permissions|updates|events|storage|performance]
   [--window label] [--level level] [--since cursor] [--limit n] [--session id] [--json]
 Without a panel, prints a private URL to open in your browser. Do not share it.
+
+Examples:
+  tureen inspect console --level error --json
 ```
 
 ## logs
@@ -126,6 +172,10 @@ Without a panel, prints a private URL to open in your browser. Do not share it.
 ```text
 Usage: tureen logs [--since <cursor>] [--level error|warn|info|debug] [--source console|runtime|vite]
                    [--limit <n>] [--follow] [--json]
+
+Examples:
+  tureen logs --level error --json
+  tureen logs --follow
 ```
 
 ## mcp
@@ -134,6 +184,9 @@ Usage: tureen logs [--since <cursor>] [--level error|warn|info|debug] [--source 
 Usage: tureen mcp serve --stdio
 
 Runs a Model Context Protocol server on stdin/stdout.
+
+Examples:
+  tureen mcp serve --stdio
 ```
 
 ## permissions
@@ -154,12 +207,19 @@ Options for explain:
   --json              print the decision as JSON
 
 Exit codes: 0 allowed, 1 denied or invalid arguments, 2 usage error, 3 configuration error.
+
+Examples:
+  tureen permissions list
+  tureen permissions explain window.setTitle --window main --args '{"title":"x"}'
 ```
 
 ## reload
 
 ```text
 Usage: tureen reload [--level 2|3] [--json]
+
+Examples:
+  tureen reload --level 3
 ```
 
 ## runtime
@@ -178,12 +238,18 @@ Usage: tureen runtime <command> [--json]
       --offline         use the store only
       --no-lock         do not touch tureen.lock
   verify                Same as `tureen cache verify`
+
+Examples:
+  tureen runtime fetch --flavor dev
 ```
 
 ## screenshot
 
 ```text
 Usage: tureen screenshot [--window <label>] [--out <file.png>] [--json]
+
+Examples:
+  tureen screenshot --out shot.png
 ```
 
 ## session
@@ -194,6 +260,10 @@ Usage: tureen session list [--json]
        tureen session info [<id>] [--json]
        tureen session lock|unlock [<id>] [--json]
 `tureen daemon status|stop` are aliases of `session list|stop`.
+
+Examples:
+  tureen session list --json
+  tureen session stop
 ```
 
 ## snapshot
@@ -203,10 +273,16 @@ Usage: tureen snapshot [--window <label>] [--find <text>] [--depth <n>] [--json]
 
 Prints the accessibility tree of a window with element refs (e1, e2, ...)
 for `tureen act`. Refs are valid for the printed generation.
+
+Examples:
+  tureen snapshot --find Save --json
 ```
 
 ## updates
 
 ```text
 Usage: tureen updates [--since <seq>] [--json]
+
+Examples:
+  tureen updates --json
 ```

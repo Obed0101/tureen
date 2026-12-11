@@ -120,6 +120,15 @@ once releases begin.
   unit tests run on Windows, and the `windows` CI job runs the `desktop`
   self-test against the real services
   ([results](runtime/RESULTS.md#windows-native-hosted-runner)).
+- CLI output for people and agents: grouped `tureen --help` with examples,
+  `tureen help <command>`, `tureen help --json` (command catalog and exit
+  codes), "did you mean" for unknown commands and options, `hint`, `docs`
+  and `exit` in JSON errors, an error index (`docs/guides/errors.md`),
+  `--color auto|always|never` and `--no-color` with `NO_COLOR` and
+  `TERM=dumb`, a `tureen doctor` table with WebView, store and device
+  checks and a JSON `summary`, build steps and download progress on
+  stderr, and a live status view for `tureen dev` on a terminal
+  (`--no-status` to turn it off).
 
 ### Changed
 

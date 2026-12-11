@@ -13,6 +13,7 @@
 #include "common.h"
 #include "mcp_frame.h"
 #include "session.h"
+#include "ui.h"
 
 namespace tureen::cli {
 
@@ -89,6 +90,8 @@ Value error_result(const Error &e) {
   v.set("code", Value::string(e.code));
   v.set("message", Value::string(e.message));
   if (!e.fix.empty()) v.set("fix", Value::string(e.fix));
+  if (!e.fix.empty()) v.set("hint", Value::string(e.fix));
+  v.set("docs", Value::string(ui::docs_url(e.code)));
   Value w = Value::object();
   w.set("ok",Value::boolean(false));
   w.set("error", std::move(v));

@@ -4,6 +4,7 @@
 // No native code is compiled. The built-in archives use sorted entries,
 // fixed timestamps and permissions, and fixed compression levels.
 #include "build.h"
+#include "ui.h"
 
 #include <spawn.h>
 #include <sys/stat.h>
@@ -402,7 +403,7 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   int64_t fe_ms = 0;
   if (!m->frontend.build_command.empty() && !a->has("--skip-frontend")) {
     int64_t f0 = mono_ms();
-    if (!json_out) std::fprintf(stderr, "running %s\n", m->frontend.build_command.c_str());
+    if (!json_out) ui::step(1, 4, "frontend: " + m->frontend.build_command);
     int rc = run_shell(m->frontend.build_command, *dir, {}, {});
     fe_ms = mono_ms() - f0;
     if (rc != 0)
@@ -420,6 +421,7 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   std::string out_dir = a->get("--out").value_or(join_path(*dir, "release"));
 
   // 2. Asset pack.
+  if (!json_out) ui::step(2, 4, "assets: " + (supplied ? std::string("worker inputs") : dist_rel));
   std::vector<std::pair<std::string, std::string>> files;
   if (supplied) files = *supplied;
   else if (!collect(dist, *dir, out_dir, files, merr)) return report({"E_ASSETS", merr, "", kConfig}, json_out);
@@ -473,6 +475,7 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   if (!lock) return report(err, json_out);
   const store::LockEntry *locked = nullptr;
   store::ArtifactId id = store::resolve_id(*lock, "runtime", target, "release", std::nullopt, a->get("--profile"), &locked);
+  if (!json_out) ui::step(3, 4, "runtime: " + id.label());
   Error origin_err;
   auto origin = store::resolve_origin(*a, origin_err);
   Error e = origin_err;
@@ -489,6 +492,7 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     return report({"E_MANIFEST", id.label() + " has no " + exe_name, "", kVerification}, json_out);
 
   // 4. Stage and package.
+  if (!json_out) ui::step(4, 4, "package: " + format + " for " + target);
   std::string slug = slug_of(*m);
   std::string parent = join_path(*dir, ".tureen/build");
   std::error_code ec;
