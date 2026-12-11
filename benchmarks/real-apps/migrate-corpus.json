@@ -1,0 +1,8 @@
+{
+  "pomotroid": {"repo": "https://github.com/Splode/pomotroid.git", "commit": "dda06e6bf412bebe5ef8668a4357c52d974dc874", "license": "MIT"},
+  "floral-notepaper": {"repo": "https://github.com/Achilng/floral-notepaper.git", "commit": "8b624e0b1dc38ea66d0fcea83fd4e3117d63d8c3", "license": "MIT"},
+  "cc-switch": {"repo": "https://github.com/farion1231/cc-switch.git", "commit": "deb12b5c61ff2117f97dd0325ebcefa824063240", "license": "MIT"},
+  "neohtop": {"repo": "https://github.com/Abdenasser/neohtop.git", "commit": "dab34f5ccd2b1bf3df5d27be60d54301d9953bd2", "license": "MIT"},
+  "ecopaste": {"repo": "https://github.com/ayangweb/EcoPaste.git", "commit": "5139d30b0f4c1309356a9b308c05092f1038bc9b", "license": "Apache-2.0"},
+  "hula": {"repo": "https://github.com/HuLaSpark/HuLa.git", "commit": "93dc5c365bf57da2883fba5342d86fc53829ae01", "license": "Apache-2.0"}
+}
