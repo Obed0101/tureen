@@ -296,7 +296,7 @@ TEST(subtree_denials) {
   Fixture f;
   std::string folder = f.root + "/folder";
   fsys::create_directory(folder);
-  std::string denied = folder + "/private";
+  std::string denied = folder + "/secret";
   auto policy = f.rt->policy();
   auto &scope = policy.capabilities.front().scopes.at("fs");
   scope.deny.push_back(denied);
@@ -306,7 +306,7 @@ TEST(subtree_denials) {
   write_file(denied, "kept");
   write_file(folder + "/public", "visible");
   fake::settle([&] { return f.events_contain("public"); }, 2000);
-  CHECK(f.events_contain("public") && !f.events_contain("private"));
+  CHECK(f.events_contain("public") && !f.events_contain("secret"));
   CHECK(contains(f.call("fs.remove", R"({"recursive":true,"path":)" + quote(folder) + "}"), "E_PERMISSION_DENIED"));
   CHECK(contains(f.call("fs.rename", R"({"from":)" + quote(folder) + R"(,"to":)" + quote(f.root + "/new") + "}"),
                  "E_PERMISSION_DENIED"));

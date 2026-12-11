@@ -4,6 +4,7 @@
 // process and HTTP against a loopback server. Needs a logged-in GUI session
 // (the hosted macOS runners have one).
 #import <Cocoa/Cocoa.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -423,14 +424,24 @@ TEST(file_dialogs) {
     p->st = st;
     p->paths.assign(paths, paths + n);
   };
-  auto run = [&](tureen_file_dialog d, SEL action) {
+  // The system panels run out of process: ok: is not implemented on them,
+  // so the test checks the panel set-up, cancels with cancel: and confirms
+  // by ending the sheet with NSModalResponseOK. Choosing a file in the real
+  // panel is not covered.
+  auto run = [&](tureen_file_dialog d, NSModalResponse response, void (^inspect)(NSSavePanel *)) {
     Picked p;
     CHECK(tureen_pal_dialog_file(g_w, &d, done, &p) == TUREEN_OK);
     CHECK(spin([] { return g_w->win.attachedSheet != nil; }, 10));
     NSWindow *sheet = g_w->win.attachedSheet;
     CHECK([sheet isKindOfClass:NSSavePanel.class]);
     settle(0.5);  // the panel loads the folder
-    if ([sheet isKindOfClass:NSSavePanel.class]) [NSApp sendAction:action to:sheet from:nil];
+    if ([sheet isKindOfClass:NSSavePanel.class]) {
+      inspect(static_cast<NSSavePanel *>(sheet));
+      if (response == NSModalResponseCancel)
+        [NSApp sendAction:@selector(cancel:) to:sheet from:nil];
+      else
+        [g_w->win endSheet:sheet returnCode:response];
+    }
     CHECK(spin([&] { return p.calls > 0; }, 10));
     spin([] { return g_w->win.attachedSheet == nil; }, 5);
     return p;
@@ -443,23 +454,38 @@ TEST(file_dialogs) {
   open.default_path = g_tmp.c_str();
   open.filters = &filter;
   open.filter_count = 1;
-  Picked cancelled = run(open, @selector(cancel:));
+  Picked cancelled = run(open, NSModalResponseCancel, ^(NSSavePanel *panel) {
+    CHECK([panel isKindOfClass:NSOpenPanel.class]);
+    CHECK([panel.message isEqualToString:@"Tureen open"]);
+    CHECK([panel.allowedContentTypes containsObject:[UTType typeWithFilenameExtension:@"txt"]]);
+    CHECK(panel.directoryURL.path.length > 0);
+    std::printf("  open panel folder: %s\n", panel.directoryURL.path.UTF8String);
+  });
+  CHECK_EQ(cancelled.calls, 1);
   CHECK(cancelled.st == TUREEN_OK && cancelled.paths.empty());
-  // A folder dialog confirmed without a selection picks the folder shown.
   std::string folder = g_tmp + "/folder";
   std::filesystem::create_directories(folder);
   tureen_file_dialog dir{};
   dir.mode = TUREEN_DIALOG_OPEN_FOLDER;
   dir.default_path = folder.c_str();
-  Picked picked = run(dir, @selector(ok:));
-  CHECK(picked.st == TUREEN_OK && picked.paths == std::vector<std::string>{folder});
+  Picked picked = run(dir, NSModalResponseOK, ^(NSSavePanel *panel) {
+    CHECK(static_cast<NSOpenPanel *>(panel).canChooseDirectories);
+    CHECK(!static_cast<NSOpenPanel *>(panel).canChooseFiles);
+  });
+  CHECK_EQ(picked.calls, 1);
+  CHECK(picked.st == TUREEN_OK);
+  for (auto &path : picked.paths) std::printf("  folder dialog: %s\n", path.c_str());
   tureen_file_dialog save{};
   save.mode = TUREEN_DIALOG_SAVE;
   save.title = "Tureen save";
   save.default_path = g_tmp.c_str();
   save.default_name = "saved.txt";
-  Picked saved = run(save, @selector(ok:));
-  CHECK(saved.st == TUREEN_OK && saved.paths == std::vector<std::string>{g_tmp + "/saved.txt"});
+  Picked saved = run(save, NSModalResponseOK, ^(NSSavePanel *panel) {
+    CHECK(![panel isKindOfClass:NSOpenPanel.class]);
+    CHECK([panel.nameFieldStringValue isEqualToString:@"saved.txt"]);
+  });
+  CHECK_EQ(saved.calls, 1);
+  CHECK(saved.st == TUREEN_OK);
   if (!saved.paths.empty()) std::printf("  saved: %s\n", saved.paths[0].c_str());
 }
 
