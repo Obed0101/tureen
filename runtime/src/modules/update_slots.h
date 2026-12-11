@@ -237,6 +237,11 @@ inline std::vector<fs::path> package_files(const fs::path &app) {
   for (const auto &dir : dirs)
     for (auto &item : fs::directory_iterator(dir)) {
       if (item.path().filename().string().front() == '.') continue;
+#if defined(_WIN32)
+      // WebView2's default user data folder (<exe>.WebView2) is state, not
+      // part of the package; launch() points every slot at the base one.
+      if (item.path().extension() == L".WebView2" && fs::is_directory(item.symlink_status())) continue;
+#endif
       if (!fs::is_regular_file(item.symlink_status()))
         throw std::runtime_error("updates require a flat package of regular files");
       files.push_back(item.path());
@@ -608,6 +613,11 @@ inline int launch(const fs::path &exe, char **argv, bool try_update = true) {
   Lock lock(base, true);
   if (!lock.held()) throw std::runtime_error("cannot lock update slots");
   auto current = pointer(base, ".tureen-current"), trial = pointer(base, ".tureen-trial");
+#if defined(_WIN32)
+  // A slot keeps the WebView2 data (storage, cookies) of the base package.
+  if (!GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", nullptr, 0))
+    SetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", (base / (exe.filename().wstring() + L".WebView2")).c_str());
+#endif
   if (try_update && !trial.empty()) {
     clear_pointer(base, ".tureen-trial");
     Child child = start_trial(base / trial / exe.filename(), argv);

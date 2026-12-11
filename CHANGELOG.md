@@ -185,7 +185,8 @@ once releases begin.
 - Updater on Windows and macOS: the same slots, trial start and rollback
   as on Linux, `{target}` in `modules.updater.endpoint`, and slot and
   module tests on the hosted Windows and macOS runners
-  ([results](runtime/RESULTS.md#updater-on-windows-and-macos)).
+  ([results](runtime/RESULTS.md#updater-on-windows-and-macos)). On
+  Windows every slot keeps the WebView2 data folder of the base package.
 
 ### Changed
 

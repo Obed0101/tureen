@@ -226,6 +226,21 @@ TEST(macos_bundle_layout) {
   fs::remove_all(root);
 }
 
+#if defined(_WIN32)
+TEST(webview2_data_is_not_package) {
+  // WebView2 keeps its default user data next to the executable; an update
+  // neither copies it into the slot nor refuses the package because of it.
+  const fs::path base = temp_dir();
+  install(base, "ready 0");
+  fs::create_directories(base / (kExe + std::string(".WebView2")) / "EBWebView");
+  write_file(base / (kExe + std::string(".WebView2")) / "EBWebView" / "Local State", "{}");
+  update::publish(base, stage(base, "ready 5"), "demo", "2.0.0");
+  CHECK(fs::exists(base / ".tureen-slot-a" / kExe));
+  CHECK(!fs::exists(base / ".tureen-slot-a" / (kExe + std::string(".WebView2"))));
+  fs::remove_all(base);
+}
+#endif
+
 int main(int argc, char **argv) {
   if (argc != 2) {
     std::fprintf(stderr, "usage: test_update_slots <update_standin>\n");
