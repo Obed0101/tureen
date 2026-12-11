@@ -117,6 +117,7 @@ gboolean on_load_failed(WebKitWebView *, WebKitLoadEvent, const char *, GError *
 void on_load_changed(WebKitWebView *view, WebKitLoadEvent ev, gpointer data) {
   auto *w = static_cast<tureen_window *>(data);
   if (ev == WEBKIT_LOAD_COMMITTED && !w->closing) g_cb.on_document(g_cb.ctx, w);
+  if (ev == WEBKIT_LOAD_FINISHED) tureen_gtk_page_loaded();
   if (ev == WEBKIT_LOAD_FINISHED && w->initial_load) {
     auto *resource = webkit_web_view_get_main_resource(view);
     auto *response = resource ? webkit_web_resource_get_response(resource) : nullptr;
@@ -293,6 +294,7 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
     return TUREEN_ERROR;
   }
   webkit_settings_set_javascript_can_open_windows_automatically(s, FALSE);
+  tureen_gtk_configure_view(s);
   webkit_settings_set_enable_write_console_messages_to_stdout(s, g_getenv("TUREEN_CONSOLE") ? TRUE : FALSE);
   g_object_set_data(G_OBJECT(w->view), "tureen-window", w);
   g_signal_connect(w->view, "decide-policy", G_CALLBACK(on_decide_policy), w);

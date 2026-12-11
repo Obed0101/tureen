@@ -31,3 +31,7 @@ bool tureen_gtk_known(tureen_window *w);
 void tureen_gtk_window_destroyed(tureen_window *w);
 void tureen_gtk_drag_data_received(GtkWidget *view, GdkDragContext *ctx, gint x, gint y, GtkSelectionData *data,
                                    guint info, guint time, gpointer w);
+
+// pal_gtk_memory.cpp
+void tureen_gtk_configure_view(WebKitSettings *s);
+void tureen_gtk_page_loaded();

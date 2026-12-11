@@ -413,6 +413,9 @@ Citing documents:
 - <https://qa.debian.org/madison.php?package=glibc>
 - <https://qa.debian.org/madison.php?package=webkit2gtk>
 - <https://webkitgtk.org/>
+- <https://webkitgtk.org/reference/webkit2gtk/stable/enum.HardwareAccelerationPolicy.html>
+- <https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp>
+- <https://man7.org/linux/man-pages/man3/malloc_trim.3.html>
 - <https://specifications.freedesktop.org/notification-spec/latest/>
 - <https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/>
 - <https://github.com/AyatanaIndicators/libdbusmenu/blob/master/libdbusmenu-glib/dbus-menu.xml>

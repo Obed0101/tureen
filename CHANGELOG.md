@@ -153,6 +153,12 @@ once releases begin.
 
 ### Changed
 
+- Linux PAL: without a usable GPU render node, WebKitGTK runs without
+  accelerated compositing (and, on X11, without the DMA-BUF renderer), and
+  the UI process trims its free heap after each page load. Idle `hello`
+  PSS on a GPU-less builder: 267,209.5 → 164,270 KiB; warm first paint
+  169.1 → 92.9 ms ([development note](benchmarks/results/2026-12-11-linux-idle-memory-dev.md),
+  not a protocol run).
 - README rewritten as a project landing page: quick start, architecture
   diagram, verified highlights, the Tureen versus Tauri Linux results with
   their caveats, a design comparison with Tauri, Electron, Wails,

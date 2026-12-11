@@ -75,6 +75,16 @@ flowchart TB
 - One native process per application. The WebView engine adds its own
   processes (WebKit: WebContent + Networking; WebView2: browser, renderer, GPU,
   utility). Tureen cannot remove them and benchmarks count them.
+- On Linux, when no DRM render node (`/dev/dri/renderD*`) is readable and
+  writable, OpenGL can only run in Mesa's software rasterizer. The GTK PAL
+  then sets WebKit's hardware acceleration policy to `NEVER` and, on X11,
+  WebKit's `WEBKIT_DISABLE_DMABUF_RENDERER=1` (a value the user set is
+  kept). WebGL keeps working. With a render node, WebKit's defaults apply.
+  After each page load the UI process returns unused `malloc` heap to the
+  system (glibc `malloc_trim`). **VERIFIED** on one GPU-less Linux builder
+  under Xvfb: idle process-tree PSS of `hello` fell from 267,209.5 to
+  164,270 KiB ([development note](../../benchmarks/results/2026-12-11-linux-idle-memory-dev.md),
+  not a protocol run). **UNVERIFIED** with a GPU and on Wayland.
 - The UI event loop runs on the main thread as every platform requires. Native
   work runs on a bounded task pool; results are marshalled back to the main
   thread only when they touch UI objects.
