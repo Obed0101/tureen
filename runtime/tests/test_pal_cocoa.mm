@@ -570,8 +570,18 @@ TEST(tray) {
   CHECK(tureen_pal_tray_set("Bad", reinterpret_cast<const uint8_t *>("not a png"), 9, nullptr, 0) ==
         TUREEN_INVALID_ARGUMENT);
   CHECK(tureen_pal_tray_remove() == TUREEN_OK);
-  settle(0.2);
-  CHECK(status_button() == nil);
+  // AppKit may keep the status bar window object for a while; it must be
+  // gone or hidden.
+  bool gone = spin(
+      [] {
+        @autoreleasepool {
+          NSStatusBarButton *b = status_button();
+          return b == nil || b.window == nil || !b.window.visible;
+        }
+      },
+      3);
+  if (!gone) std::printf("  status window still visible: %s\n", status_button().window.description.UTF8String);
+  CHECK(gone);
   CHECK(tureen_pal_tray_remove() == TUREEN_OK);
 }
 
