@@ -12,7 +12,8 @@ on GitHub-hosted runners.
 
 For the matched Linux `hello` workload, per-profile ratios, missing
 measurements and the six 1.0 acceptance decisions, see the
-[Phase 10 comparison](../benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md).
+[Phase 10 comparison](../benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md)
+and its [rerun after the no-GPU WebKit change](../benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md).
 The historical Phase 4 agent traces and Phase 5 store measurements below
 are not end-to-end 1.0 acceptance tests.
 
@@ -45,6 +46,7 @@ Details: [linux/probe.txt](results/linux/probe.txt),
 | Binary size, x86_64 release (unstripped / stripped) | See the table below | **VERIFIED** | [sizes.txt](results/linux/sizes.txt) |
 | IPC benchmark | See the [Phase 2 IPC report](../benchmarks/results/2026-12-10-ipc-phase2.md) | **VERIFIED** on this builder | [bench-runs.json](results/linux/bench-runs.json) |
 | Idle memory without a GPU render node: no accelerated compositing, no X11 DMA-BUF renderer, and heap trimmed after load | `hello` process-tree PSS 267,209.5 → 164,270 KiB, n = 10; all self-tests, including ASan, pass with the change | **VERIFIED** on one GPU-less builder; not a protocol run | [development note](../benchmarks/results/2026-12-11-linux-idle-memory-dev.md) |
+| Same change under the `hello` protocol against Tauri v2 | Tree PSS 162,073 and 161,324 KiB against 276,250 (default) and 273,890.5 KiB (optimized), n = 30 each; Tauri with the no-GPU WebKit variables 168,938 and 166,594 KiB | **VERIFIED** on GPU-less builders under Xvfb; GPU machines **UNVERIFIED** | [rerun report](../benchmarks/results/2026-12-11-tureen-vs-tauri-linux.md) |
 
 | Binary | Unstripped | Stripped |
 |---|---|---|

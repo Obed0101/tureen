@@ -1,0 +1,60 @@
+{"LOAD": 151.378662109375, "FCP": 152.378662109375, "category": "first-uncontrolled", "sample": 1}
+{"LOAD": 117.82177734375, "FCP": 118.82177734375, "Pss": 168886, "Rss": 284924, "processes": 3, "category": "warm", "sample": 1}
+{"LOAD": 156.04150390625, "FCP": 158.04150390625, "category": "first-uncontrolled", "sample": 2}
+{"LOAD": 133.1513671875, "FCP": 135.1513671875, "Pss": 169097, "Rss": 285240, "processes": 3, "category": "warm", "sample": 2}
+{"LOAD": 156.29931640625, "FCP": 158.29931640625, "category": "first-uncontrolled", "sample": 3}
+{"LOAD": 121.30810546875, "FCP": 122.30810546875, "Pss": 169048, "Rss": 285048, "processes": 3, "category": "warm", "sample": 3}
+{"LOAD": 156.31103515625, "FCP": 158.31103515625, "category": "first-uncontrolled", "sample": 4}
+{"LOAD": 113.84716796875, "FCP": 114.84716796875, "Pss": 169052, "Rss": 285332, "processes": 3, "category": "warm", "sample": 4}
+{"LOAD": 161.197509765625, "FCP": 163.197509765625, "category": "first-uncontrolled", "sample": 5}
+{"LOAD": 124.95654296875, "FCP": 125.95654296875, "Pss": 168839, "Rss": 284800, "processes": 3, "category": "warm", "sample": 5}
+{"LOAD": 152.739501953125, "FCP": 154.739501953125, "category": "first-uncontrolled", "sample": 6}
+{"LOAD": 120.728759765625, "FCP": 122.728759765625, "Pss": 168986, "Rss": 285168, "processes": 3, "category": "warm", "sample": 6}
+{"LOAD": 155.968505859375, "FCP": 157.968505859375, "category": "first-uncontrolled", "sample": 7}
+{"LOAD": 128.6865234375, "FCP": 130.6865234375, "Pss": 169007, "Rss": 285124, "processes": 3, "category": "warm", "sample": 7}
+{"LOAD": 166.737060546875, "FCP": 168.737060546875, "category": "first-uncontrolled", "sample": 8}
+{"LOAD": 125.173583984375, "FCP": 127.173583984375, "Pss": 169077, "Rss": 285132, "processes": 3, "category": "warm", "sample": 8}
+{"LOAD": 168.705810546875, "FCP": 170.705810546875, "category": "first-uncontrolled", "sample": 9}
+{"LOAD": 138.982421875, "FCP": 140.982421875, "Pss": 168725, "Rss": 285248, "processes": 3, "category": "warm", "sample": 9}
+{"LOAD": 138.17431640625, "FCP": 139.17431640625, "category": "first-uncontrolled", "sample": 10}
+{"LOAD": 111.34521484375, "FCP": 113.34521484375, "Pss": 168918, "Rss": 285112, "processes": 3, "category": "warm", "sample": 10}
+{"LOAD": 143.880859375, "FCP": 144.880859375, "category": "first-uncontrolled", "sample": 11}
+{"LOAD": 124.27734375, "FCP": 126.27734375, "Pss": 168953, "Rss": 285036, "processes": 3, "category": "warm", "sample": 11}
+{"LOAD": 157.240478515625, "FCP": 159.240478515625, "category": "first-uncontrolled", "sample": 12}
+{"LOAD": 135.1982421875, "FCP": 137.1982421875, "Pss": 168933, "Rss": 285064, "processes": 3, "category": "warm", "sample": 12}
+{"LOAD": 148.924560546875, "FCP": 149.924560546875, "category": "first-uncontrolled", "sample": 13}
+{"LOAD": 122.888427734375, "FCP": 124.888427734375, "Pss": 168943, "Rss": 285056, "processes": 3, "category": "warm", "sample": 13}
+{"LOAD": 164.505126953125, "FCP": 166.505126953125, "category": "first-uncontrolled", "sample": 14}
+{"LOAD": 132.16552734375, "FCP": 134.16552734375, "Pss": 168769, "Rss": 284492, "processes": 3, "category": "warm", "sample": 14}
+{"LOAD": 162.22216796875, "FCP": 163.22216796875, "category": "first-uncontrolled", "sample": 15}
+{"LOAD": 126.624267578125, "FCP": 127.624267578125, "Pss": 168888, "Rss": 284856, "processes": 3, "category": "warm", "sample": 15}
+{"LOAD": 150.955810546875, "FCP": 152.955810546875, "category": "first-uncontrolled", "sample": 16}
+{"LOAD": 126.933349609375, "FCP": 127.933349609375, "Pss": 168970, "Rss": 284868, "processes": 3, "category": "warm", "sample": 16}
+{"LOAD": 163.555908203125, "FCP": 165.555908203125, "category": "first-uncontrolled", "sample": 17}
+{"LOAD": 135.8291015625, "FCP": 136.8291015625, "Pss": 168842, "Rss": 284848, "processes": 3, "category": "warm", "sample": 17}
+{"LOAD": 155.349365234375, "FCP": 156.349365234375, "category": "first-uncontrolled", "sample": 18}
+{"LOAD": 125.244384765625, "FCP": 126.244384765625, "Pss": 168872, "Rss": 285080, "processes": 3, "category": "warm", "sample": 18}
+{"LOAD": 170.06494140625, "FCP": 171.06494140625, "category": "first-uncontrolled", "sample": 19}
+{"LOAD": 128.14599609375, "FCP": 130.14599609375, "Pss": 168894, "Rss": 285000, "processes": 3, "category": "warm", "sample": 19}
+{"LOAD": 150.17724609375, "FCP": 152.17724609375, "category": "first-uncontrolled", "sample": 20}
+{"LOAD": 122.103271484375, "FCP": 124.103271484375, "Pss": 168866, "Rss": 284960, "processes": 3, "category": "warm", "sample": 20}
+{"LOAD": 131.537841796875, "FCP": 132.537841796875, "category": "first-uncontrolled", "sample": 21}
+{"LOAD": 108.3251953125, "FCP": 109.3251953125, "Pss": 168862, "Rss": 284976, "processes": 3, "category": "warm", "sample": 21}
+{"LOAD": 136.167724609375, "FCP": 137.167724609375, "category": "first-uncontrolled", "sample": 22}
+{"LOAD": 128.66552734375, "FCP": 130.66552734375, "Pss": 168965, "Rss": 285008, "processes": 3, "category": "warm", "sample": 22}
+{"LOAD": 164.239013671875, "FCP": 166.239013671875, "category": "first-uncontrolled", "sample": 23}
+{"LOAD": 124.2353515625, "FCP": 126.2353515625, "Pss": 168780, "Rss": 284848, "processes": 3, "category": "warm", "sample": 23}
+{"LOAD": 160.783203125, "FCP": 162.783203125, "category": "first-uncontrolled", "sample": 24}
+{"LOAD": 135.188720703125, "FCP": 137.188720703125, "Pss": 168931, "Rss": 284992, "processes": 3, "category": "warm", "sample": 24}
+{"LOAD": 149.012451171875, "FCP": 151.012451171875, "category": "first-uncontrolled", "sample": 25}
+{"LOAD": 125.276611328125, "FCP": 127.276611328125, "Pss": 167062, "Rss": 279072, "processes": 3, "category": "warm", "sample": 25}
+{"LOAD": 151.55908203125, "FCP": 153.55908203125, "category": "first-uncontrolled", "sample": 26}
+{"LOAD": 116.77392578125, "FCP": 117.77392578125, "Pss": 169094, "Rss": 285228, "processes": 3, "category": "warm", "sample": 26}
+{"LOAD": 155.890625, "FCP": 156.890625, "category": "first-uncontrolled", "sample": 27}
+{"LOAD": 130.22216796875, "FCP": 132.22216796875, "Pss": 169110, "Rss": 285032, "processes": 3, "category": "warm", "sample": 27}
+{"LOAD": 145.855712890625, "FCP": 146.855712890625, "category": "first-uncontrolled", "sample": 28}
+{"LOAD": 121.05615234375, "FCP": 123.05615234375, "Pss": 169022, "Rss": 284856, "processes": 3, "category": "warm", "sample": 28}
+{"LOAD": 160.837890625, "FCP": 162.837890625, "category": "first-uncontrolled", "sample": 29}
+{"LOAD": 127.790771484375, "FCP": 129.790771484375, "Pss": 169158, "Rss": 284912, "processes": 3, "category": "warm", "sample": 29}
+{"LOAD": 151.83984375, "FCP": 152.83984375, "category": "first-uncontrolled", "sample": 30}
+{"LOAD": 117.08642578125, "FCP": 118.08642578125, "Pss": 169211, "Rss": 284916, "processes": 3, "category": "warm", "sample": 30}
