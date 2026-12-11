@@ -706,13 +706,7 @@ std::string blake3_hex(const std::string &data) {
   return s;
 }
 
-const char *test_target() {
-#if defined(__aarch64__)
-  return "linux-arm64";
-#else
-  return "linux-x64";
-#endif
-}
+const char *test_target() { return update::target(); }
 
 }  // namespace
 
@@ -815,7 +809,12 @@ TEST(updater_signed_manifest) {
   entry.replace(entry.rfind("data.txt"), 8, "second.txt");
   body.insert(body.rfind(']'), "," + entry);
   sig = signer.sign(body);
+#if defined(_WIN32)
+  // Creating a symbolic link needs a privilege on Windows.
+  for (int change : {0, 2}) {
+#else
   for (int change : {0, 1, 2}) {
+#endif
     on_second_download = [&] {
       for (const auto &dir : fsys::directory_iterator(app_dir)) {
         if (dir.path().filename().string().rfind(".tureen-update-", 0) != 0) continue;
@@ -854,39 +853,21 @@ TEST(updater_signed_manifest) {
   body = manifest("3.0.bad", blake3_hex(payload));
   sig = signer.sign(body);
   CHECK(contains(f.call("updater.check"), "E_INVALID_ARGUMENT"));
+  // "{target}" in the endpoint names this build's target.
+  f.ctx.config.updater_endpoint = "https://updates.example.com/{target}.json";
+  body = manifest("9.0.0", blake3_hex(payload));
+  sig = signer.sign(body);
+  const std::string per_target = std::string("https://updates.example.com/") + test_target() + ".json";
+  fake::set_http([&](const fake::HttpCall &c) {
+    fake::HttpReply r;
+    if (c.url == per_target) r.body = body;
+    else if (c.url == per_target + ".minisig") r.body = sig;
+    else r.http_status = 404;
+    return r;
+  });
+  CHECK(contains(f.call("updater.check"), R"("version":"9.0.0")"));
 }
 
-TEST(updater_first_start) {
-  const fsys::path base(temp_dir()), exe = base / "demo";
-  // Stand-ins exercise the same exec/wait boundary as a packaged runtime.
-  write_file(exe.string(), "#!/bin/sh\nexit 0\n");
-  fsys::permissions(exe, fsys::perms::owner_all);
-  auto stage = base / ".stage";
-  fsys::create_directory(stage);
-  write_file((stage / "demo").string(), "#!/bin/sh\nif test \"$1\" = --tureen-trial-start; "
-             "then printf R >\"/proc/self/fd/$2\"; fi\nexit 42\n");
-  update::publish(base, stage, "demo", "2.0.0");
-  auto launch = [&] {
-    char arg[] = "demo";
-    char *args[]{arg, nullptr};
-    auto pid = fork();
-    if (!pid) _exit(update::launch(exe, args));
-    return pid < 0 ? -1 : update::wait_for_exit(pid);
-  };
-  CHECK_EQ(launch(), 42);
-  const auto first = base / ".tureen-slot-a";
-  CHECK_EQ(update::pointer(base, ".tureen-current"), first.filename());
-  CHECK_EQ(launch(), 42);
-  fsys::create_directory(stage);
-  write_file((stage / "demo").string(), "#!/bin/sh\nexit 0\n");
-  write_file((stage / "trial-only.txt").string(), "trial");
-  update::publish(first, stage, "demo", "3.0.0");
-  CHECK_EQ(launch(), 42);
-  CHECK_EQ(update::pointer(base, ".tureen-current"), first.filename());
-  CHECK_EQ(launch(), 42);
-  CHECK(!fsys::exists(first / "trial-only.txt"));
-  fsys::remove_all(base);
-}
 #endif
 
 TEST_MAIN

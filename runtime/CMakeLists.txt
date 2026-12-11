@@ -144,14 +144,21 @@ if(TUREEN_FETCH_DEPS)
 endif()
 
 # The updater verifies minisign signatures (OpenSSL) and BLAKE3 hashes.
+# Windows: only with an OpenSSL built for the target (TUREEN_WIN_STORE, vcpkg),
+# so that a host OpenSSL found by a cross toolchain is never linked.
 option(TUREEN_UPDATER "Build the updater module (needs OpenSSL 3 and BLAKE3)" ON)
-if(TUREEN_UPDATER AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET tureen_blake3)
+if(TUREEN_UPDATER AND TARGET tureen_blake3 AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE
+    OR (WIN32 AND TUREEN_WIN_STORE)))
   find_package(OpenSSL 3.0 COMPONENTS Crypto)
   if(OpenSSL_FOUND)
     target_sources(tureen_std_modules PRIVATE ../cli/src/minisign.cpp)
     target_include_directories(tureen_std_modules PRIVATE ../cli/src)
     target_compile_definitions(tureen_std_modules PUBLIC TUREEN_HAVE_UPDATER)
     target_link_libraries(tureen_std_modules PUBLIC tureen_blake3 OpenSSL::Crypto)
+    if(WIN32)
+      # update_slots.h: CommandLineToArgvW; OpenSSL from vcpkg: crypt32, ws2_32.
+      target_link_libraries(tureen_std_modules PUBLIC shell32 crypt32 ws2_32 advapi32 user32)
+    endif()
   endif()
 endif()
 
@@ -401,6 +408,18 @@ if(TUREEN_TESTS)
   target_link_libraries(test_modules PRIVATE tureen_std_modules tureen_fake_pal)
   target_include_directories(test_modules PRIVATE tests)
   add_test(NAME modules COMMAND test_modules)
+  # Update slots and the launcher, with a stand-in for the packaged runtime.
+  add_executable(update_standin tests/update_standin.cpp)
+  add_executable(test_update_slots tests/test_update_slots.cpp)
+  foreach(t update_standin test_update_slots)
+    target_include_directories(${t} PRIVATE src/modules tests)
+    if(WIN32)
+      target_link_libraries(${t} PRIVATE shell32)
+    else()
+      target_link_libraries(${t} PRIVATE Threads::Threads)
+    endif()
+  endforeach()
+  add_test(NAME update_slots COMMAND test_update_slots $<TARGET_FILE:update_standin>)
   if(NOT WIN32)
     add_executable(test_ios_host tests/test_ios_host.cpp)
     target_include_directories(test_ios_host PRIVATE src/pal/ios apps/common)

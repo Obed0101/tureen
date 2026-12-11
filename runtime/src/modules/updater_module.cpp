@@ -8,21 +8,27 @@
 // Downloads are re-verified on disk before publishing a trial slot.
 // The packaged launcher selects it only after a first-start health check.
 //
+// "{target}" in the endpoint becomes this build's target (linux-x64,
+// windows-x64, macos-arm64, ...); `tureen publish` writes one manifest per
+// target.
+//
 // Manifest: {"name": "<app id>", "version": "1.2.0", "target": "linux-x64",
 //            "notes": "...", "files": [{"path": "app.tpak", "size": 123,
 //            "blake3": "<64 hex>", "url": "app-1.2.0.tpak"}]}
 // "path" is a file name in the app directory; "url" is absolute (https) or
 // relative to the endpoint.
 //
-// Linux only, and only when the runtime is built with OpenSSL and BLAKE3
-// (TUREEN_HAVE_UPDATER); elsewhere the operations return E_UNSUPPORTED.
+// Linux, Windows and macOS, when the runtime is built with OpenSSL and BLAKE3
+// (TUREEN_HAVE_UPDATER); otherwise the operations return E_UNSUPPORTED.
 #include "std_modules.h"
 
 #if defined(TUREEN_HAVE_UPDATER)
 #include <blake3.h>
+#if !defined(_WIN32)
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <cerrno>
 #include <cstdio>
@@ -30,6 +36,7 @@
 #include <filesystem>
 #include <iterator>
 #include <memory>
+#include <random>
 #include <regex>
 #include <set>
 
@@ -59,15 +66,7 @@ namespace {
 constexpr size_t kMaxManifest = 1u << 20;
 constexpr size_t kMaxFile = 512u << 20;
 
-const char *current_target() {
-#if defined(__x86_64__)
-  return "linux-x64";
-#elif defined(__aarch64__)
-  return "linux-arm64";
-#else
-  return "linux-unknown";
-#endif
-}
+const char *current_target() { return update::target(); }
 
 struct Version {
   std::vector<std::string> core, pre;
@@ -132,6 +131,16 @@ struct Update {
   std::string version, notes;
   std::vector<FileEntry> files;
 };
+
+// modules.updater.endpoint with every "{target}" replaced by this build's
+// target, so that one app configuration serves every platform.
+std::string endpoint_url(const StdContext &ctx) {
+  std::string e = ctx.config.updater_endpoint;
+  const std::string key = "{target}";
+  for (size_t at = e.find(key); at != std::string::npos; at = e.find(key, at))
+    e.replace(at, key.size(), current_target());
+  return e;
+}
 
 std::string join(const std::string &base, const std::string &rel) {
   if (rel.rfind("https://", 0) == 0 || rel.rfind("http://", 0) == 0) return rel;
@@ -236,7 +245,7 @@ void fetch(const std::string &url, size_t max, Responder resp, Fetched cb) {
 // On failure `code` says why: E_NETWORK (download), E_SIGNATURE (signature)
 // or E_INVALID_ARGUMENT (a signed but unusable manifest).
 void check(StdContext &ctx, Responder resp, std::function<void(std::optional<Update>, const char *code, std::string)> done) {
-  const std::string endpoint = ctx.config.updater_endpoint;
+  const std::string endpoint = endpoint_url(ctx);
   if (endpoint.empty()) return done(std::nullopt, code::kUnsupported, "modules.updater.endpoint is not set");
   fetch(endpoint, kMaxManifest, resp, [&ctx, endpoint, resp, done](bool ok, std::string manifest, std::string err) {
     if (resp.cancelled()) return done(std::nullopt, code::kCancelled, "cancelled");
@@ -268,28 +277,87 @@ struct Stage {
   }
 };
 
-bool staged_matches(const fs::path &path, const FileEntry &f) {
+// Reads a staged file without following links. False: missing, not a
+// regular file, or larger than `max`.
+bool read_staged(const fs::path &path, uint64_t max, std::string &out) {
+  out.clear();
+#if defined(_WIN32)
+  HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                         FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  FILE_ATTRIBUTE_TAG_INFO tag{};
+  LARGE_INTEGER size{};
+  bool ok = GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof tag) &&
+            !(tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) &&
+            GetFileType(h) == FILE_TYPE_DISK && GetFileSizeEx(h, &size) && size.QuadPart >= 0 &&
+            static_cast<uint64_t>(size.QuadPart) <= max;
+  char buf[65536];
+  while (ok) {
+    DWORD n = 0;
+    if (!ReadFile(h, buf, sizeof buf, &n, nullptr)) ok = false;
+    else if (n == 0) break;
+    else if (out.size() + n > max) ok = false;
+    else out.append(buf, n);
+  }
+  CloseHandle(h);
+  return ok;
+#else
   int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
   if (fd < 0) return false;
   struct stat st;
   bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 0 &&
-            static_cast<uint64_t>(st.st_size) == f.size;
-  blake3_hasher h;
-  blake3_hasher_init(&h);
-  uint64_t total = 0;
+            static_cast<uint64_t>(st.st_size) <= max;
   char buf[65536];
   while (ok) {
     ssize_t n = ::read(fd, buf, sizeof(buf));
     if (n == 0) break;
     if (n < 0 && errno == EINTR) continue;
-    if (n < 0 || static_cast<uint64_t>(n) > f.size - total) { ok = false; break; }
-    total += static_cast<size_t>(n);
-    blake3_hasher_update(&h, buf, static_cast<size_t>(n));
+    if (n < 0 || out.size() + static_cast<size_t>(n) > max) { ok = false; break; }
+    out.append(buf, static_cast<size_t>(n));
   }
   ::close(fd);
-  unsigned char hash[BLAKE3_OUT_LEN];
-  blake3_hasher_finalize(&h, hash, sizeof hash);
-  return ok && total == f.size && ms::hex(std::string(reinterpret_cast<char *>(hash), sizeof hash)) == f.blake3;
+  return ok;
+#endif
+}
+
+bool staged_matches(const fs::path &path, const FileEntry &f) {
+  std::string data;
+  return read_staged(path, f.size, data) && data.size() == f.size && blake3_hex(data) == f.blake3;
+}
+
+// A new, empty staging directory next to the slots (owner only on POSIX).
+bool make_stage(const fs::path &base, fs::path &out) {
+#if defined(_WIN32)
+  std::random_device rd;
+  static const char *chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  for (int attempt = 0; attempt < 100; ++attempt) {
+    std::string name = ".tureen-update-";
+    for (int i = 0; i < 6; ++i) name += chars[rd() % 36];
+    std::error_code ec;
+    if (fs::create_directory(base / name, ec)) {
+      out = base / name;
+      return true;
+    }
+    if (ec) return false;
+  }
+  return false;
+#else
+  std::string pattern = (base / ".tureen-update-XXXXXX").string();
+  if (!mkdtemp(pattern.data())) return false;
+  out = pattern;
+  return true;
+#endif
+}
+
+bool write_new_file(const fs::path &path, const std::string &body) {
+#if defined(_WIN32)
+  FILE *out = _wfopen(path.c_str(), L"wbx");
+#else
+  FILE *out = std::fopen(path.c_str(), "wbx");
+#endif
+  bool wrote = out && std::fwrite(body.data(), 1, body.size(), out) == body.size();
+  if (out && std::fclose(out) != 0) wrote = false;
+  return wrote;
 }
 
 }  // namespace
@@ -339,12 +407,10 @@ void register_updater(Runtime &rt, StdContext &ctx) {
         *busy = false;
         return resp.respond(Result::error(code::kBusy, "cannot lock the app directory"));
       }
-      std::string pattern = (base / ".tureen-update-XXXXXX").string();
-      if (!mkdtemp(pattern.data())) {
+      if (!make_stage(base, stage->path)) {
         *busy = false;
         return resp.respond(Result::error(code::kIo, "cannot create the staging directory"));
       }
-      stage->path = pattern;
       auto upd = std::make_shared<Update>(std::move(*u));
       auto next = std::make_shared<std::function<void(size_t)>>();
       std::weak_ptr<std::function<void(size_t)>> wnext = next;
@@ -389,8 +455,9 @@ void register_updater(Runtime &rt, StdContext &ctx) {
           return;
         }
         const FileEntry &f = upd->files[i];
-        std::string url = join(ctx.config.updater_endpoint, f.url);
-        if (!url_allowed(ctx.config.updater_endpoint, url)) {
+        const std::string endpoint = endpoint_url(ctx);
+        std::string url = join(endpoint, f.url);
+        if (!url_allowed(endpoint, url)) {
           *busy = false;
           return resp.respond(Result::error(code::kInvalidArgument, "update file URL is not https or same-origin"));
         }
@@ -408,10 +475,7 @@ void register_updater(Runtime &rt, StdContext &ctx) {
             *busy = false;
             return resp.respond(Result::error(code::kInvalidArgument, fe.path + ": size or BLAKE3 hash mismatch"));
           }
-          auto *out = std::fopen((stage->path / fe.path).c_str(), "wbx");
-          bool wrote = out && std::fwrite(body.data(), 1, body.size(), out) == body.size();
-          if (out && std::fclose(out) != 0) wrote = false;
-          if (!wrote) {
+          if (!write_new_file(stage->path / fe.path, body)) {
             *busy = false;
             return resp.respond(Result::error(code::kIo, fe.path + ": cannot write the staged file"));
           }

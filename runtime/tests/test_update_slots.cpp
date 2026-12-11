@@ -1,0 +1,251 @@
+// Update slots and the packaged launcher (src/modules/update_slots.h) on
+// every desktop platform: publish, first-start trial, commit, rollback and
+// pointer checks, with real processes. argv[1] is the update_standin
+// executable, which runs the same launcher code as tureen-runtime.
+#if defined(_WIN32)
+#include "update_slots.h"
+#else
+#include <spawn.h>
+#include <sys/wait.h>
+
+#include "update_slots.h"
+extern char **environ;
+#endif
+
+#include <fstream>
+#include <random>
+#include <sstream>
+
+#include "check.h"
+
+namespace update = tureen::update;
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path g_standin;
+
+#if defined(_WIN32)
+const char *kExe = "demo.exe";
+#else
+const char *kExe = "demo";
+#endif
+
+fs::path temp_dir() {
+  std::random_device rd;
+  for (int i = 0; i < 100; ++i) {
+    auto t = fs::temp_directory_path() / ("tureen-slots-" + std::to_string(rd()));
+    std::error_code ec;
+    if (fs::create_directory(t, ec)) {
+      fs::permissions(t, fs::perms::owner_all);
+      return fs::canonical(t);
+    }
+  }
+  return {};
+}
+
+void write_file(const fs::path &p, const std::string &text) {
+  std::ofstream out(p, std::ios::binary | std::ios::trunc);
+  out << text;
+}
+
+std::string read_file(const fs::path &p) {
+  std::ifstream in(p, std::ios::binary);
+  std::stringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+std::string last_line(const fs::path &p) {
+  std::istringstream in(read_file(p));
+  std::string line, last;
+  while (std::getline(in, line))
+    if (!line.empty()) last = line;
+  return last;
+}
+
+// A package directory: the stand-in and its behavior.
+void install(const fs::path &dir, const std::string &behavior) {
+  fs::create_directories(dir);
+  fs::copy_file(g_standin, dir / kExe, fs::copy_options::overwrite_existing);
+  write_file(dir / "behavior.txt", behavior);
+}
+
+int run(const fs::path &exe, const std::vector<std::string> &args) {
+#if defined(_WIN32)
+  std::wstring line = update::quote_arg(exe.wstring());
+  for (const auto &a : args) line += L" " + update::quote_arg(fs::u8path(a).wstring());
+  STARTUPINFOW si{};
+  si.cb = sizeof si;
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return -1;
+  CloseHandle(pi.hThread);
+  WaitForSingleObject(pi.hProcess, INFINITE);
+  DWORD code = 0;
+  GetExitCodeProcess(pi.hProcess, &code);
+  CloseHandle(pi.hProcess);
+  return static_cast<int>(code);
+#else
+  std::string path = exe.string();
+  std::vector<std::string> all{path};
+  all.insert(all.end(), args.begin(), args.end());
+  std::vector<char *> av;
+  for (auto &s : all) av.push_back(s.data());
+  av.push_back(nullptr);
+  pid_t pid = 0;
+  if (posix_spawn(&pid, path.c_str(), nullptr, nullptr, av.data(), environ) != 0) return -1;
+  return update::wait_for_exit(pid);
+#endif
+}
+
+fs::path stage(const fs::path &base, const std::string &behavior) {
+  auto s = base / ".tureen-update-test";
+  fs::remove_all(s);
+  install(s, behavior);
+  return s;
+}
+
+}  // namespace
+
+TEST(trial_commit_rollback) {
+  const fs::path base = temp_dir();
+  install(base, "ready 7");
+  const fs::path exe = base / kExe, log = base / "run.log";
+  // No update: the base package runs.
+  CHECK_EQ(run(exe, {}), 7);
+  CHECK_EQ(last_line(log), base.filename().string());
+
+  // A published update is a trial; --version does not consume it.
+  update::publish(base, stage(base, "ready 42"), "demo", "2.0.0");
+  CHECK_EQ(update::pointer(base, ".tureen-trial"), fs::path(".tureen-slot-a"));
+  CHECK_EQ(read_file(base / ".tureen-slot-a" / ".tureen-identity"), std::string("demo\n2.0.0\n"));
+  CHECK_EQ(run(exe, {"--version"}), 7);
+  CHECK_EQ(update::pointer(base, ".tureen-trial"), fs::path(".tureen-slot-a"));
+
+  // The first start of a ready trial commits it; arguments are forwarded.
+  CHECK_EQ(run(exe, {"a b", "c\"d"}), 42);
+  CHECK_EQ(last_line(log), std::string(".tureen-slot-a trial a b c\"d"));
+  CHECK(update::pointer(base, ".tureen-trial").empty());
+  CHECK_EQ(update::pointer(base, ".tureen-current"), fs::path(".tureen-slot-a"));
+  CHECK_EQ(run(exe, {"again"}), 42);
+  CHECK_EQ(last_line(log), std::string(".tureen-slot-a again"));
+
+  // Only the running version can publish, and only one trial at a time.
+  bool refused = false;
+  try {
+    update::publish(base, stage(base, "ready 1"), "demo", "3.0.0");
+  } catch (const std::exception &) {
+    refused = true;
+  }
+  CHECK(refused);
+
+  // A trial that never reports its first page rolls back to slot A; the
+  // files of slot A are not touched.
+  const fs::path first = base / ".tureen-slot-a";
+  auto s = stage(base, "fail 5");
+  write_file(s / "trial-only.txt", "trial");
+  update::publish(first, s, "demo", "3.0.0");
+  CHECK_EQ(update::pointer(base, ".tureen-trial"), fs::path(".tureen-slot-b"));
+  CHECK_EQ(run(exe, {}), 42);
+  CHECK(update::pointer(base, ".tureen-trial").empty());
+  CHECK_EQ(update::pointer(base, ".tureen-current"), fs::path(".tureen-slot-a"));
+  CHECK(!fs::exists(first / "trial-only.txt"));
+  CHECK(read_file(log).find(".tureen-slot-b trial") != std::string::npos);
+  CHECK_EQ(run(exe, {}), 42);
+
+  // A trial that cannot start at all rolls back too.
+  s = stage(base, "ready 9");
+  write_file(s / kExe, "not a program");
+  update::publish(first, s, "demo", "3.0.1");
+  CHECK_EQ(run(exe, {}), 42);
+  CHECK_EQ(update::pointer(base, ".tureen-current"), fs::path(".tureen-slot-a"));
+
+  // A good trial from slot A replaces slot B.
+  update::publish(first, stage(base, "ready 43"), "demo", "3.0.2");
+  CHECK_EQ(run(exe, {}), 43);
+  CHECK_EQ(update::pointer(base, ".tureen-current"), fs::path(".tureen-slot-b"));
+
+  // Pointers name a slot and nothing else.
+#if defined(_WIN32)
+  write_file(base / ".tureen-current", "..\\elsewhere");
+#else
+  fs::remove(base / ".tureen-current");
+  fs::create_symlink("..", base / ".tureen-current");
+#endif
+  CHECK_EQ(run(exe, {}), 2);
+  fs::remove_all(base);
+}
+
+TEST(lock_is_exclusive) {
+  const fs::path base = temp_dir();
+  {
+    update::Lock a(base);
+    CHECK(a.held());
+    update::Lock b(base);
+    CHECK(!b.held());
+  }
+  update::Lock c(base);
+  CHECK(c.held());
+  c.release();
+#if !defined(_WIN32)
+  // Not in a directory that others can write to.
+  fs::permissions(base, fs::perms::owner_all | fs::perms::others_write);
+  update::Lock d(base);
+  CHECK(!d.held());
+  fs::permissions(base, fs::perms::owner_all);
+#endif
+  fs::remove_all(base);
+}
+
+TEST(macos_bundle_layout) {
+  // X.app/Contents/{MacOS/demo, Resources/demo.tpak, Info.plist}: the slot
+  // holds the files flat, next to the executable.
+  const fs::path root = temp_dir(), contents = root / "X.app" / "Contents", app = contents / "MacOS";
+  install(app, "ready 0");
+  fs::create_directories(contents / "Resources");
+  write_file(contents / "Resources" / "demo.tpak", "pack");
+  write_file(contents / "Info.plist", "plist");
+  auto s = app / ".tureen-update-test";
+  fs::create_directories(s);
+  write_file(s / "demo.tpak", "new pack");
+  update::publish(app, s, "demo", "2.0.0");
+  const fs::path slot = app / ".tureen-slot-a";
+  CHECK_EQ(read_file(slot / "demo.tpak"), std::string("new pack"));
+  CHECK_EQ(read_file(slot / "Info.plist"), std::string("plist"));
+  CHECK(fs::exists(slot / kExe) && fs::exists(slot / "behavior.txt"));
+  CHECK_EQ(read_file(contents / "Resources" / "demo.tpak"), std::string("pack"));
+  // Nested resources (for example localizations) are not a flat package.
+  fs::create_directories(contents / "Resources" / "en.lproj");
+  bool refused = false;
+  try {
+    update::package_files(app);
+  } catch (const std::exception &) {
+    refused = true;
+  }
+  CHECK(refused);
+  fs::remove_all(root);
+}
+
+#if defined(_WIN32)
+TEST(webview2_data_is_not_package) {
+  // WebView2 keeps its default user data next to the executable; an update
+  // neither copies it into the slot nor refuses the package because of it.
+  const fs::path base = temp_dir();
+  install(base, "ready 0");
+  fs::create_directories(base / (kExe + std::string(".WebView2")) / "EBWebView");
+  write_file(base / (kExe + std::string(".WebView2")) / "EBWebView" / "Local State", "{}");
+  update::publish(base, stage(base, "ready 5"), "demo", "2.0.0");
+  CHECK(fs::exists(base / ".tureen-slot-a" / kExe));
+  CHECK(!fs::exists(base / ".tureen-slot-a" / (kExe + std::string(".WebView2"))));
+  fs::remove_all(base);
+}
+#endif
+
+int main(int argc, char **argv) {
+  if (argc != 2) {
+    std::fprintf(stderr, "usage: test_update_slots <update_standin>\n");
+    return 2;
+  }
+  g_standin = fs::absolute(argv[1]);
+  return check::run_all();
+}

@@ -2,6 +2,7 @@
 //  - message channel: WKScriptMessageHandlerWithReply ("tureen")
 //  - byte channel:    WKURLSchemeHandler on tureen://
 // The standard-module services are in pal_cocoa_modules.mm.
+#include <cstdio>
 #include <map>
 #include <set>
 #include <string>
@@ -114,6 +115,40 @@ static tureen_window *window_for_view(WKWebView *view) {
 }
 - (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
   if (known(self.w)) g_cb.on_document(g_cb.ctx, self.w);
+}
+// Update trial: the first main-document load must succeed with a 2xx
+// response from the app origin.
+- (void)webView:(WKWebView *)webView
+    decidePolicyForNavigationResponse:(WKNavigationResponse *)response
+                      decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
+  tureen_window *w = self.w;
+  // WebKit may hand over a plain NSURLResponse for a custom scheme; then
+  // tureen_pal_scheme_finish has already recorded the status.
+  if (known(w) && response.forMainFrame && [response.response isKindOfClass:NSHTTPURLResponse.class])
+    w->main_status = static_cast<int>(static_cast<NSHTTPURLResponse *>(response.response).statusCode);
+  decisionHandler(WKNavigationResponsePolicyAllow);
+}
+static void finish_initial_load(tureen_window *w, bool ok) {
+  if (!w || !w->initial_load) return;
+  auto callback = w->initial_load;
+  w->initial_load = nullptr;
+  if (!known(w)) return;
+  NSURL *url = w->view.URL;
+  std::string origin = std::string(url.scheme.UTF8String ?: "") + "://" + (url.host.UTF8String ?: "");
+  ok = ok && w->main_status >= 200 && w->main_status < 300 && origin == g_scheme + "://app";
+  if (!ok) std::fprintf(stderr, "tureen: first page load: status %d, origin %s\n", w->main_status, origin.c_str());
+  callback(ok);
+}
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+  finish_initial_load(self.w, true);
+}
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+  finish_initial_load(self.w, false);
+}
+- (void)webView:(WKWebView *)webView
+    didFailProvisionalNavigation:(WKNavigation *)navigation
+                       withError:(NSError *)error {
+  finish_initial_load(self.w, false);
 }
 - (WKWebView *)webView:(WKWebView *)webView
     createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
@@ -243,6 +278,7 @@ tureen_status tureen_pal_scheme_register(const char *scheme) {
 tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_window **out) {
   if (!g_inited || !d || !out || !d->url || g_scheme.empty()) return TUREEN_INVALID_ARGUMENT;
   auto *w = new tureen_window{};
+  w->initial_load = d->initial_load;
   TureenDelegate *del = [TureenDelegate new];
   del.w = w;
   w->delegate = del;
@@ -366,6 +402,9 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
                                        const uint8_t *data, size_t len) {
   if (!r || !known(r->w) || !r->w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
   if (!r->stopped) {
+    // The status of the main document, for the update trial's first load.
+    NSURLRequest *req = r->task.request;
+    if (req.mainDocumentURL && [req.URL isEqual:req.mainDocumentURL]) r->w->main_status = status;
     NSMutableDictionary *h = [NSMutableDictionary dictionary];
     h[@"Content-Type"] = [NSString stringWithUTF8String:mime ? mime : "application/octet-stream"];
     h[@"Content-Length"] = [NSString stringWithFormat:@"%zu", len];

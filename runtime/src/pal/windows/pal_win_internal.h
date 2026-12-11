@@ -31,6 +31,7 @@ struct tureen_window {
   std::string url, init_js;
   bool devtools = false;
   bool closing = false;
+  void (*initial_load)(int) = nullptr;  // update trial: first page load result
   std::set<tureen_reply *> replies;
   std::set<tureen_scheme_request *> requests;
   // Standard modules (pal_win_modules.cpp).

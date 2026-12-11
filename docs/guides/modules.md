@@ -18,9 +18,9 @@ as self-tests in CI:
   `tray`, `process`, `http`, `deeplink`, `updater` and `log`.
 
 Platform support: all modules work on Linux. On macOS all modules work
-except `updater` and single-instance forwarding; notifications need an
-`.app` bundle. On Windows all of them work except `process`, `updater` and
-single instance; see the
+except single-instance forwarding; notifications need an `.app` bundle.
+On Windows all of them work except `process` and single instance; the
+updater needs a runtime built with OpenSSL. See the
 [module catalog](../../specs/core/API_DESIGN.md#module-catalog).
 
 ## fs
@@ -219,10 +219,20 @@ signature or hash checks fails with `E_SIGNATURE`.
 
 ```jsonc
 "modules": { "updater": {
-  "endpoint": "https://updates.example.com/notes.json",
+  "endpoint": "https://updates.example.com/notes/{target}.json",
   "pubkeys": ["RW..."]
 } }
 ```
+
+`{target}` in the endpoint becomes the platform of the running app
+(`linux-x64`, `windows-x64`, `macos-arm64`, ...), so one configuration
+serves every platform. `updater.install` writes the new version to a
+second slot next to the running one. The next start runs it as a trial:
+if its first page from `tureen://app` does not load within 30 seconds,
+the app starts the previous version and keeps it. Linux, Windows and
+macOS use the same slots; on macOS they live in `Contents/MacOS`, which
+breaks the bundle's code signature (see
+[runtime results](../../runtime/RESULTS.md#updater-on-windows-and-macos)).
 
 ```ts
 import { updater } from "@tureen/api";

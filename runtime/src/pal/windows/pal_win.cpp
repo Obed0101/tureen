@@ -176,7 +176,7 @@ void add_policy_handlers(tureen_window *w) {
   w->wv->add_NavigationCompleted(
       make_cb<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2 *,
               ICoreWebView2NavigationCompletedEventArgs *>(
-          [](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *a) -> HRESULT {
+          [w](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *a) -> HRESULT {
             BOOL ok = TRUE;
             COREWEBVIEW2_WEB_ERROR_STATUS st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
             a->get_IsSuccess(&ok);
@@ -184,6 +184,23 @@ void add_policy_handlers(tureen_window *w) {
             // Cancelled navigations are the navigation policy at work.
             if (!ok && st != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
               std::fprintf(stderr, "tureen: WebView2 navigation failed (web error status %d)\n", static_cast<int>(st));
+            // Update trial: the first main-document load must succeed with a
+            // 2xx response from the app origin.
+            if (auto callback = w->initial_load) {
+              w->initial_load = nullptr;
+              int status = ok ? 200 : 0;
+              ICoreWebView2NavigationCompletedEventArgs2 *a2 = nullptr;
+              if (SUCCEEDED(a->QueryInterface(IID_ICoreWebView2NavigationCompletedEventArgs2,
+                                              reinterpret_cast<void **>(&a2))) && a2) {
+                a2->get_HttpStatusCode(&status);
+                a2->Release();
+              }
+              LPWSTR src = nullptr;
+              std::string url;
+              if (SUCCEEDED(w->wv->get_Source(&src)) && src) url = to_app_url(narrow(src));
+              CoTaskMemFree(src);
+              if (!w->closing) callback(ok && status >= 200 && status < 300 && url.rfind(kAppPrefix, 0) == 0);
+            }
             return S_OK;
           }),
       &tok);
@@ -623,6 +640,7 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   w->url = d->url;
   if (d->init_js) w->init_js.assign(d->init_js, d->init_js_len);
   w->devtools = d->devtools != 0;
+  w->initial_load = d->initial_load;
   std::string title = d->title ? d->title : "Tureen";
   w->hwnd = CreateWindowExW(0, L"TureenWindow", widen(title).c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                             CW_USEDEFAULT, d->width > 0 ? d->width : 800, d->height > 0 ? d->height : 600, nullptr,

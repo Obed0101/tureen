@@ -121,8 +121,11 @@ work (**VERIFIED**, [results](../../runtime/RESULTS.md#phase-6)). On macOS
 and Windows `dialog`, `clipboard`, `shell`, `notification`, `menu`,
 `dragdrop`, `tray` and `http` also work (**VERIFIED** on hosted runners,
 [macOS](../../runtime/RESULTS.md#macos),
-[Windows](../../runtime/RESULTS.md#windows-native-hosted-runner)); `updater`
-does not. `fs`, `store`, `log`, `deeplink`, `dialog.listGrants` and
+[Windows](../../runtime/RESULTS.md#windows-native-hosted-runner)).
+`updater` uses the same slots, trial start and rollback on all three
+systems; on Windows and macOS its tests pass on hosted runners
+(**VERIFIED** on hosted runners,
+[results](../../runtime/RESULTS.md#updater-on-windows-and-macos)). `fs`, `store`, `log`, `deeplink`, `dialog.listGrants` and
 `dialog.revokeGrant` are portable code; `process` is POSIX code that runs
 in the macOS unit tests and is **not implemented** on Windows. `shortcut`, `websocket` and `sql`
 are **not implemented**. Not implemented in the first version: `fs`

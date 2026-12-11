@@ -21,6 +21,8 @@ struct tureen_window {
   TureenWebView *view = nil;
   TureenDelegate *delegate = nil;
   bool closing = false;
+  void (*initial_load)(int) = nullptr;  // update trial: first page load result
+  int main_status = 0;                  // HTTP status of the last main-frame response
   std::set<tureen_reply *> replies;
   std::set<tureen_scheme_request *> requests;
   // Pending dialogs and popups: called when the window goes, they finish
