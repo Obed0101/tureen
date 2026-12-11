@@ -137,6 +137,15 @@ once releases begin.
   `tureen-port/`, with literal `invoke` calls renamed), more import
   rewrites to `@tureen/api`, and the `tureen-port-from-tauri` agent skill
   in `skills/`.
+- Windows: `tureen dev`, the agent commands, the store and `tureen build`
+  (`.zip`). The dev session listens on a named pipe with a user-only DACL
+  instead of a Unix socket, the WebView2 dev runtime connects to it, and
+  the store builds with `-DTUREEN_WIN_STORE=ON` (OpenSSL 3 and zlib). A
+  desktop smoke test (`runtime/ci/desktop_smoke.py`) runs dev, snapshot,
+  session stop, a signed store import, `cache verify` and `tureen build` on
+  the hosted Windows runner, and the dev part on the hosted macOS runner.
+  Vite, screenshots, state operations and `tureen test` on Windows are not
+  covered.
 
 ### Changed
 

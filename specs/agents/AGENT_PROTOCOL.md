@@ -167,7 +167,7 @@ above:
 
 | Area | Phase 4 behavior |
 |---|---|
-| Sessions | Each `tureen dev` process is the daemon of its session and listens on a user-only Unix socket ([daemon](../product/DEVELOPER_EXPERIENCE.md#daemon)). There is no shared daemon yet. |
+| Sessions | Each `tureen dev` process is the daemon of its session and listens on a user-only Unix socket, or a user-only named pipe on Windows ([daemon](../product/DEVELOPER_EXPERIENCE.md#daemon), [IPC](../core/IPC.md#local-dev-transport)). There is no shared daemon yet. |
 | Windows | Identified by their `tureen.json` label (`main`), not by `win_` IDs. |
 | Snapshot | Mode `ax` only; options `find`, `depth` and `scope`. No `boxes`, no `dom` mode. |
 | `ui.act` | `click`, `type`, `select`, `press`, `hover`, `focus`, `scroll`. `drag` is **not implemented**. The result has `ok`, `gen`, `reidentified` and the warnings and errors logged during the action, with a log cursor. Stale refs follow the rules above. |
@@ -175,7 +175,7 @@ above:
 | `dev.call` | Runs `__tureen.invoke` in the window, so the window's capabilities apply exactly as to the app's own code. |
 | MCP versions | `initialize` with protocol versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. The 2026-07-28 behavior above (`server/discover`, no handshake, `_meta` versions) is **not implemented**. |
 | MCP tools | 14 tools: `tureen_project_info`, `tureen_project_doctor`, `tureen_dev_start`, `tureen_dev_stop`, `tureen_session_list`, `tureen_ui_snapshot`, `tureen_ui_act`, `tureen_ui_screenshot`, `tureen_logs_query`, `tureen_dev_updates`, `tureen_dev_reload`, `tureen_dev_eval`, `tureen_call`, `tureen_permissions_explain`. Results carry `structuredContent` and a text copy; screenshots are `image` content. No resources, no `outputSchema`, no confirmations (no tool needs one yet). |
-| Roles, locks, audit | **Not implemented**: every local client of the user's socket may interact. The socket's directory is mode 0700, so only the user's processes can connect. |
+| Roles, locks, audit | **Not implemented**: every local client of the user's socket may interact. The socket's directory is mode 0700 (on Windows the pipe's DACL grants only the user), so only the user's processes can connect. |
 | Platforms | Linux **VERIFIED**; macOS **UNVERIFIED**; Windows **not implemented**. |
 
 A scripted agent task (create, run, snapshot, click, inject a bug, find it in

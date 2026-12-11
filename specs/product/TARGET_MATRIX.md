@@ -43,18 +43,24 @@ paths and release artifacts.
 - **Local dev loop** (Phase 4): `tureen dev`, the dev runtime and the agent
   commands run on Linux (**VERIFIED** under Xvfb with WebKitGTK 2.54.3,
   [results](../../runtime/RESULTS.md#phase-4)). The CLI builds and its unit tests
-  pass on a GitHub-hosted macOS 15 runner
-  ([results](../../runtime/RESULTS.md#macos)); `tureen dev` has not run on
-  macOS (**UNVERIFIED**). On Windows the CLI builds
-  but `tureen dev` returns `E_UNSUPPORTED` (**not implemented**: it needs a
-  named-pipe transport and a WebView2 dev runtime).
+  pass on a GitHub-hosted macOS 15 runner, where `tureen dev --detach`,
+  `tureen snapshot` and `tureen session stop` also pass
+  ([results](../../runtime/RESULTS.md#macos)). On Windows `tureen dev` uses a
+  user-only named pipe and the WebView2 dev runtime; the same smoke test
+  passes on a GitHub-hosted Windows Server 2022 runner
+  ([results](../../runtime/RESULTS.md#windows-dev-loop)). Vite on Windows is
+  **UNVERIFIED**; screenshots, state operations, `tureen test` and source
+  edits are **not implemented** there. Neither has run on a user desktop.
 - **Packaging and store** (Phase 5): `tureen build`, the store and signed
   runtime downloads run on Linux (**VERIFIED**,
   [results](../../runtime/RESULTS.md#phase-5)). `tureen build` also writes
   Windows `.zip` and macOS `.app` layouts from Linux, which have not run on
-  those systems (**UNVERIFIED**). `tureen-runtime.exe` cross-builds and
-  prints its version under Wine; the Windows CLI returns `E_UNSUPPORTED`
-  for the store (**not implemented**).
+  those systems (**UNVERIFIED**). On Windows, the store, `cache import`,
+  `cache verify` and `tureen build` (`.zip`) pass on a hosted runner with a
+  CLI built with `-DTUREEN_WIN_STORE=ON`
+  ([results](../../runtime/RESULTS.md#windows-dev-loop)); a CLI built
+  without OpenSSL and zlib returns `E_UNSUPPORTED` for them. The `nsis` and
+  `msi` formats on a Windows host are **not implemented**.
 - **Standard modules** (Phase 6): every module works on Linux with GTK 3,
   WebKitGTK, libsoup 3 and D-Bus services (notifications and
   StatusNotifierItem trays) (**VERIFIED** under Xvfb with test D-Bus
