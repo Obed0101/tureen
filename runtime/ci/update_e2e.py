@@ -262,15 +262,16 @@ def main():
         code, doc, _ = publish(a3, site)
         check("publish 3.0.0", code == 0 and doc.get("signed") is True, f"exit {code} {json.dumps(doc)[:300]}")
         manifest = doc.get("manifest", "")
-        with open(manifest) as f:
+        # Bytes, not text: on Windows text mode would turn LF into CRLF.
+        with open(manifest, "rb") as f:
             good = f.read()
-        with open(manifest, "w") as f:
-            f.write(good.replace('"e2e"', '"changed"'))
+        with open(manifest, "wb") as f:
+            f.write(good.replace(b'"e2e"', b'"changed"'))
         code, reports, _ = launch(exe, "tampered")
         check("a changed manifest fails the signature check",
               code == 0 and reports and reports[0].get("error") == "E_SIGNATURE" and reports[0].get("installed") is None
               and pointer(app_dir, ".tureen-trial") is None, f"exit {code} {reports}")
-        with open(manifest, "w") as f:
+        with open(manifest, "wb") as f:
             f.write(good)
 
         print("== rollback", flush=True)
