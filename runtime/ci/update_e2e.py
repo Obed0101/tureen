@@ -51,7 +51,8 @@ def check(name, ok, detail=""):
 def run(cmd, env=None, timeout=300):
     e = dict(os.environ)
     e.update(env or {})
-    p = subprocess.run([str(c) for c in cmd], env=e, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run([str(c) for c in cmd], env=e, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                       timeout=timeout)
     return p.returncode, p.stdout, p.stderr
 
 
