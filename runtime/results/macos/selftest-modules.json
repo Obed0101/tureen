@@ -1,0 +1,82 @@
+{
+    "app": "modules",
+    "ok": true,
+    "results": [
+        {
+            "name": "noDevOps",
+            "ok": true,
+            "ms": 26
+        },
+        {
+            "name": "appInfo",
+            "ok": true,
+            "ms": 7
+        },
+        {
+            "name": "osInfo",
+            "ok": true,
+            "ms": 1
+        },
+        {
+            "name": "osSupports",
+            "ok": true,
+            "ms": 2
+        },
+        {
+            "name": "paths",
+            "ok": true,
+            "ms": 6
+        },
+        {
+            "name": "windowSelf",
+            "ok": true,
+            "ms": 18
+        },
+        {
+            "name": "notGranted",
+            "ok": true,
+            "ms": 1
+        },
+        {
+            "name": "scopeDenyRule",
+            "ok": true,
+            "ms": 0
+        },
+        {
+            "name": "scopeNoAllowRule",
+            "ok": true,
+            "ms": 2
+        },
+        {
+            "name": "invalidArguments",
+            "ok": true,
+            "ms": 7
+        },
+        {
+            "name": "unknownWindow",
+            "ok": true,
+            "ms": 5
+        },
+        {
+            "name": "editorIsolated",
+            "ok": true,
+            "ms": 327
+        },
+        {
+            "name": "windowVisibility",
+            "ok": true,
+            "ms": 187
+        },
+        {
+            "name": "appEvent",
+            "ok": true,
+            "ms": 1
+        },
+        {
+            "name": "manifestCsp",
+            "ok": true,
+            "ms": 13
+        }
+    ],
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+}
