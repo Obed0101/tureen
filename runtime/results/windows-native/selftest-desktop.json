@@ -1,0 +1,107 @@
+{
+ "app": "desktop",
+ "ok": true,
+ "results": [
+  {
+   "name": "setup",
+   "ok": true,
+   "ms": 2
+  },
+  {
+   "name": "fsFiles",
+   "ok": true,
+   "ms": 12
+  },
+  {
+   "name": "fsWatch",
+   "ok": true,
+   "ms": 307
+  },
+  {
+   "name": "dialogMessage",
+   "ok": true,
+   "ms": 1107
+  },
+  {
+   "name": "dialogConfirm",
+   "ok": true,
+   "ms": 2217
+  },
+  {
+   "name": "dialogOpenGrantsRead",
+   "ok": true,
+   "ms": 2348
+  },
+  {
+   "name": "dialogSaveGrantsWrite",
+   "ok": true,
+   "ms": 2217
+  },
+  {
+   "name": "dialogCancel",
+   "ok": true,
+   "ms": 1135
+  },
+  {
+   "name": "clipboard",
+   "ok": true,
+   "ms": 22
+  },
+  {
+   "name": "shellOpen",
+   "ok": true,
+   "skipped": "rejections pass; no test browser records the opened URL on Windows"
+  },
+  {
+   "name": "notification",
+   "ok": true,
+   "ms": 417
+  },
+  {
+   "name": "windowMenu",
+   "ok": true,
+   "ms": 1030
+  },
+  {
+   "name": "popupMenu",
+   "ok": true,
+   "ms": 3866
+  },
+  {
+   "name": "tray",
+   "ok": true,
+   "ms": 1516
+  },
+  {
+   "name": "dragdropToggle",
+   "ok": true,
+   "ms": 1
+  },
+  {
+   "name": "storeAndLog",
+   "ok": true,
+   "ms": 4
+  },
+  {
+   "name": "processRun",
+   "ok": true,
+   "skipped": "process is not implemented on Windows"
+  },
+  {
+   "name": "httpFetch",
+   "ok": true,
+   "ms": 525
+  },
+  {
+   "name": "updaterRefusesUnsigned",
+   "ok": true,
+   "skipped": "the updater is Linux only"
+  },
+  {
+   "name": "deeplink",
+   "ok": true,
+   "skipped": "argv links pass; single instance is not implemented on Windows"
+  }
+ ],
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
+}

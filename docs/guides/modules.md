@@ -19,8 +19,8 @@ as self-tests in CI:
 
 Platform support: all modules work on Linux. On macOS all modules work
 except `updater` and single-instance forwarding; notifications need an
-`.app` bundle. On Windows the platform services return `E_UNSUPPORTED`;
-see the
+`.app` bundle. On Windows all of them work except `process`, `updater` and
+single instance; see the
 [module catalog](../../specs/core/API_DESIGN.md#module-catalog).
 
 ## fs

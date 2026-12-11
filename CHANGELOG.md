@@ -112,6 +112,14 @@ once releases begin.
   status item tray, file drops and `http.fetch` with AppKit, Foundation
   and `NSURLSession`, with a native `test_pal_cocoa` test
   ([results](runtime/RESULTS.md#macos)).
+- Phase 6 platform services on Windows (WebView2 PAL): `IFileDialog` and
+  `MessageBoxW` dialogs, clipboard text, HTML and PNG, `shell.open` with
+  `ShellExecuteExW` (no UNC paths or executable file types), notifications
+  as notification-area balloons, menu bar with accelerators and popup
+  menus, file drops, tray icon and `http.fetch` over WinHTTP. The `modules`
+  unit tests run on Windows, and the `windows` CI job runs the `desktop`
+  self-test against the real services
+  ([results](runtime/RESULTS.md#windows-native-hosted-runner)).
 
 ### Changed
 
@@ -158,6 +166,9 @@ once releases begin.
   and the `Function` constructors. On macOS the CLI finds its own path,
   pipe writes no longer raise `SIGPIPE`, and Linux-only modules are skipped
   in the tests.
+- Windows: `fs.copyFile` onto the same file no longer truncates it, and a
+  recursive `fs.mkdir` no longer creates folders above the highest folder
+  with `fs:write`.
 - A race in the updater test between the staging cleanup and the next
   update.
 - The MCP SDK checks in CI use the official Python SDK 2.3.0 and Go SDK

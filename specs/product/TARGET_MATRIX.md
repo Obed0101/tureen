@@ -67,10 +67,17 @@ paths and release artifacts.
   an `.app` bundle, and use by a person (keyboard, Finder drops, panel
   choices, notification clicks) is **UNVERIFIED**; `updater` and
   single-instance forwarding are **not implemented**. On Windows the
-  platform services return `E_UNSUPPORTED` (**not implemented**); `fs`,
-  `store`, `log` and `deeplink` are portable code and `process` is POSIX
-  code. On macOS they pass the `modules` unit tests on a hosted runner; on
-  Windows they have not run (**UNVERIFIED**).
+  WebView2 platform layer implements dialogs, clipboard, `shell.open`,
+  notifications (notification-area balloons), menus with accelerators,
+  drag and drop, tray and `http.fetch` (WinHTTP); the `modules` unit tests
+  and the `desktop` self-test pass on a GitHub-hosted Windows Server 2022
+  runner (**VERIFIED** on a hosted runner,
+  [results](../../runtime/RESULTS.md#windows-native-hosted-runner)). A real
+  file drop, opening a URL in a browser and how the balloon looks on
+  screen have not been exercised (**UNVERIFIED**). `process`, the updater
+  and single instance are **not implemented** on Windows. `fs`, `store`,
+  `log` and `deeplink` are portable code and pass the `modules` unit tests
+  on both hosted runners.
 
 ## What each host can do
 

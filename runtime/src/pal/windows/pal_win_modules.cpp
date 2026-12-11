@@ -819,7 +819,8 @@ tureen_status tureen_pal_dialog_file(tureen_window *w, const tureen_file_dialog 
   FILEOPENDIALOGOPTIONS opts = 0;
   fd->dlg->GetOptions(&opts);
   opts |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST;
-  if (d->mode == TUREEN_DIALOG_OPEN_FILE) opts |= FOS_FILEMUSTEXIST | (d->multiple ? FOS_ALLOWMULTISELECT : 0);
+  if (d->mode == TUREEN_DIALOG_OPEN_FILE) opts |= FOS_FILEMUSTEXIST;
+  if (d->mode == TUREEN_DIALOG_OPEN_FILE && d->multiple) opts |= FOS_ALLOWMULTISELECT;
   if (d->mode == TUREEN_DIALOG_OPEN_FOLDER) opts |= FOS_PICKFOLDERS;
   if (save) opts |= FOS_OVERWRITEPROMPT;
   fd->dlg->SetOptions(opts);

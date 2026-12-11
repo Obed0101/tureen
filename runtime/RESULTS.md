@@ -82,12 +82,12 @@ DLLs.
 | Check | Result | Status | Evidence |
 |---|---|---|---|
 | Release build with `cl.exe` and CMake | Builds | **VERIFIED** (hosted runner) | [workflow](../.github/workflows/runtime.yml) |
-| Unit tests (`ctest`) | 19 of 19 pass | **VERIFIED** (hosted runner) | [unit-tests.txt](results/windows-native/unit-tests.txt) |
+| Unit tests (`ctest`) | 20 of 20 pass, including `modules` (Phase 6 modules against the fake PAL; the symbolic link, FIFO and `process` cases are POSIX only) | **VERIFIED** (hosted runner) | [unit-tests.txt](results/windows-native/unit-tests.txt) |
 | `hello` self-test with WebView2 | 14 of 14 checks pass | **VERIFIED** (hosted runner) | [selftest-hello.json](results/windows-native/selftest-hello.json) |
 | `stream` self-test with WebView2 | 11 of 11 checks pass | **VERIFIED** (hosted runner) | [selftest-stream.json](results/windows-native/selftest-stream.json) |
+| `desktop` self-test with the real Windows services, driven by [`ci/win_session.py`](ci/win_session.py) | 16 of 20 checks pass and 4 are skipped (below) | **VERIFIED** (hosted runner) | [selftest-desktop.json](results/windows-native/selftest-desktop.json) |
 | IPC benchmark, 30 runs | See the [Windows and macOS IPC report](../benchmarks/results/2026-12-11-ipc-phase2-windows-macos.md) | **VERIFIED** (hosted runner) | [bench-runs.json](results/windows-native/bench-runs.json) |
 | Executable size, `cl.exe` release (`/guard:cf`, static WebView2 loader, CMake default C++ runtime `/MD`, so the Visual C++ runtime DLLs are not included) | `hello` 438,784 B; `stream` 438,272 B; `bench` 459,776 B; `modules` 435,712 B; `tureen-runtime` 510,976 B; `tureen` 681,472 B | **VERIFIED** (hosted runner) | [sizes-msvc.txt](results/windows-native/sizes-msvc.txt) |
-| Phase 6 services (dialogs, clipboard, tray, menus and the rest) | The Windows PAL returns `E_UNSUPPORTED`; their tests are skipped | **not implemented** | [Phase 6](#phase-6) |
 
 WebView2 differs from WebKitGTK in two ways that the Windows PAL handles:
 
@@ -104,6 +104,34 @@ WebView2 differs from WebKitGTK in two ways that the Windows PAL handles:
   and string arguments to `setTimeout` and `setInterval` throw. This narrows
   the gap; it is not engine-level enforcement. See
   [IPC](../specs/core/IPC.md).
+
+The `desktop` self-test exercises the Windows PAL services
+(`src/pal/windows/pal_win_modules.cpp`) end to end:
+
+| Service | Windows API | What the self-test shows | Status |
+|---|---|---|---|
+| File dialogs | `IFileOpenDialog`, `IFileSaveDialog` | Open, save and cancel with typed paths; session grants for the chosen files | **VERIFIED** (hosted runner) |
+| Message and confirm | `MessageBoxW` (OK, OK and Cancel) | Enter confirms, Esc answers no | **VERIFIED** (hosted runner) |
+| Clipboard | `CF_UNICODETEXT`, `HTML Format` (CF_HTML), `PNG` | Text, HTML with its text alternative and PNG round trips | **VERIFIED** (hosted runner) |
+| Window menu | Menu bar, `AcceleratorKeyPressed` | `Ctrl+Shift+K` typed into the focused window reaches the menu item | **VERIFIED** (hosted runner) |
+| Popup menu | `TrackPopupMenuEx` | Keyboard pick and dismissal | **VERIFIED** (hosted runner) |
+| Tray | `Shell_NotifyIconW` with the PNG icon | The icon is added and removed; click and menu pick | **VERIFIED** (hosted runner); the driver posts the taskbar's callback messages instead of clicking the icon |
+| Notification | `Shell_NotifyIconW` balloon (`NIF_INFO`) | Shown; the click event carries the notification id | **VERIFIED** (hosted runner) for the call and the click handler; that the balloon or toast appears on screen is **UNVERIFIED** |
+| `http.fetch` | WinHTTP, no automatic redirects, cookies or authentication | Status, headers, a redirect inside the scope, a redirect out of it, `maxBytes`, timeout and a POST | **VERIFIED** (hosted runner), loopback HTTP only; HTTPS certificate checks are **UNVERIFIED** |
+| `shell.open` | `ShellExecuteExW` | Scope and scheme rejections | Opening a URL is **UNVERIFIED** (no test browser); `file:` URLs to UNC paths and executable types are refused by design |
+| Drag and drop | WebView2 `postMessageWithAdditionalObjects` with `File` objects | `dragdrop.enable` and `disable` only | A real drop is **UNVERIFIED** |
+
+Skipped checks: `shellOpen` (see above), `processRun` (`process` is not
+implemented on Windows), `updaterRefusesUnsigned` (the updater is Linux
+only) and the second-launch half of `deeplink` (single instance is not
+implemented on Windows; `deeplink.getCurrent` passes). Notifications are
+balloons of a notification-area icon rather than toasts: toasts need an
+AppUserModelID and a Start menu shortcut, which an unpackaged app does not
+have. Windows 10 and 11 show a balloon as a toast.
+
+The tests found two Windows bugs in the `fs` module, now fixed:
+`fs.copyFile` onto the same file truncated it, and a recursive `fs.mkdir`
+created missing folders above the highest folder with `fs:write`.
 
 These runs use a hosted runner, not a Windows desktop or a user device.
 
@@ -232,7 +260,7 @@ those systems (**UNVERIFIED**).
 |---|---|---|---|
 | Every module has tests | 20 of 20 unit test binaries pass, including `test_modules` (scopes, session grants, module settings, deeplink and single instance with the fake PAL); the `desktop` app runs 20 live checks, one or more per module, under Xvfb and a D-Bus session | **VERIFIED** on Linux | `linux.sh` stages `test` and `apps` |
 | The same checks under ASan and UBSan | `hello`, `stream`, `modules` and `desktop` pass with sanitizers | **VERIFIED** on Linux | `linux.sh` stage `apps` |
-| Tests on all desktop platforms | macOS: the Cocoa PAL services pass `test_pal_cocoa` and the `modules` tests on a hosted runner, except `updater` and single-instance forwarding ([macOS](#macos)). Windows: the platform layer returns `E_UNSUPPORTED` for the Phase 6 services; the core and module logic builds and runs under Wine | **VERIFIED** on macOS (hosted runner); **not implemented** on Windows | [module catalog](../specs/core/API_DESIGN.md#module-catalog) |
+| Tests on all desktop platforms | macOS: the Cocoa PAL services pass `test_pal_cocoa` and the `modules` tests on a hosted runner, except `updater` and single-instance forwarding ([macOS](#macos)). Windows: `test_modules` and the `desktop` self-test with the real services pass on a hosted runner, except `process`, the updater and single instance ([Windows (native)](#windows-native-hosted-runner)) | **VERIFIED** on macOS and Windows (hosted runners) | [module catalog](../specs/core/API_DESIGN.md#module-catalog) |
 | Docs and examples | Generated reference for 14 modules and a [module guide](../docs/guides/modules.md) with one example per module | **VERIFIED** | [reference](../docs/reference/README.md) |
 | `todo` and `files` reference apps complete | `todo`: store, save dialog with a session grant, a denied write outside the grant, menu accelerator; `files`: folder pick grants the tree, clipboard, drag and drop, grant revocation | **VERIFIED** on Linux | `linux.sh` stage `apps` |
 
