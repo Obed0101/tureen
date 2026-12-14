@@ -881,7 +881,7 @@ TEST(asset_file_ranges) {
   CHECK(header_is(r.headers, "Content-Length: 4"));
 }
 
-TEST(asset_file_large_file_is_capped) {
+TEST(asset_file_large_file_streams) {
   TempDir dir;
   const uint64_t size = (16ull << 20) + 64;
   std::string data(static_cast<size_t>(size), 'x');
@@ -890,11 +890,15 @@ TEST(asset_file_large_file_is_capped) {
   Fixture f;
   f.rt->set_policy(fs_read_tree(dir.str()));
 
-  // A rangeless response above 16 MiB is refused; the page must seek.
+  // A rangeless response above 16 MiB is a 200 streamed from the file.
   auto r = asset_request(f, dir.file("large.bin"));
-  CHECK_EQ(r.status, 416);
-  CHECK(header_is(r.headers, "Content-Range: bytes */" + std::to_string(size)));
+  CHECK_EQ(r.status, 200);
+  CHECK(r.streamed);
+  CHECK_EQ(r.body.size(), size_t(size));
+  CHECK(r.body.compare(r.body.size() - 4, 4, "TAIL") == 0);
+  CHECK(header_is(r.headers, "Content-Length: " + std::to_string(size)));
   CHECK(header_is(r.headers, "Accept-Ranges: bytes"));
+  CHECK(!header_is(r.headers, "Content-Range"));
 
   // A seek at the end reads exactly the requested bytes.
   r = asset_request(f, dir.file("large.bin"),
@@ -904,16 +908,18 @@ TEST(asset_file_large_file_is_capped) {
                   "Content-Range: bytes " + std::to_string(size - 4) + "-" + std::to_string(size - 1) + "/" +
                       std::to_string(size)));
 
-  // An open-ended range is served one 16 MiB slice at a time.
+  // An open-ended range is streamed whole, not shortened to 16 MiB.
   r = asset_request(f, dir.file("large.bin"), "bytes=0-");
   CHECK_EQ(r.status, 206);
-  CHECK_EQ(r.body.size(), size_t(16u << 20));
-  CHECK(header_is(r.headers, "Content-Range: bytes 0-16777215/" + std::to_string(size)));
-  CHECK(header_is(r.headers, "Content-Length: 16777216"));
+  CHECK(r.streamed);
+  CHECK_EQ(r.body.size(), size_t(size));
+  CHECK(header_is(r.headers, "Content-Range: bytes 0-" + std::to_string(size - 1) + "/" + std::to_string(size)));
+  CHECK(header_is(r.headers, "Content-Length: " + std::to_string(size)));
 
-  // HEAD above the cap reports the refusal and no body.
+  // HEAD reports the full representation and sends no body.
   r = asset_request(f, dir.file("large.bin"), {}, "HEAD");
-  CHECK(r.status == 416 && r.body.empty());
+  CHECK(r.status == 200 && r.body.empty());
+  CHECK(header_is(r.headers, "Content-Length: " + std::to_string(size)));
 }
 
 TEST(asset_file_denials) {

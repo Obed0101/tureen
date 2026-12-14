@@ -118,10 +118,12 @@ int LocalFile::open(const std::string &path) {
 #endif
 }
 
-bool LocalFile::read(uint64_t offset, size_t len, std::string &out) const {
-  out.assign(len, '\0');
+bool LocalFile::read_into(uint64_t offset, uint8_t *out, size_t len) const {
+  if (len == 0) return true;
+  if (!out) return false;
   size_t done = 0;
 #if defined(_WIN32)
+  if (!handle_) return false;
   // The handle is synchronous (no FILE_FLAG_OVERLAPPED): Windows ignores an
   // OVERLAPPED offset on such a handle and uses the file pointer instead.
   // Each request owns its handle, so move the pointer per slice.
@@ -132,18 +134,25 @@ bool LocalFile::read(uint64_t offset, size_t len, std::string &out) const {
   while (done < len) {
     DWORD want = static_cast<DWORD>(std::min<size_t>(len - done, 1u << 20));
     DWORD got = 0;
-    if (!ReadFile(h, out.data() + done, want, &got, nullptr) || got != want) return false;
+    if (!ReadFile(h, out + done, want, &got, nullptr) || got != want) return false;
     done += got;
   }
 #else
+  if (fd_ < 0) return false;
   while (done < len) {
-    ssize_t n = ::pread(fd_, out.data() + done, len - done, static_cast<off_t>(offset + done));
+    ssize_t n = ::pread(fd_, out + done, len - done, static_cast<off_t>(offset + done));
     if (n < 0 && errno == EINTR) continue;
     if (n <= 0) return false;
     done += static_cast<size_t>(n);
   }
 #endif
   return true;
+}
+
+bool LocalFile::read(uint64_t offset, size_t len, std::string &out) const {
+  out.assign(len, '\0');
+  if (len == 0) return true;
+  return read_into(offset, reinterpret_cast<uint8_t *>(out.data()), len);
 }
 
 std::optional<std::string> canonical_path(const std::string &raw) {
@@ -224,14 +233,9 @@ Plan plan(uint64_t size, std::string_view range_header) {
   uint64_t start = 0, end = 0;
   RangeKind range = parse_range(range_header, size, start, end);
   if (range == RangeKind::Unsatisfiable) return Plan{416, 0, 0};
-  if (range == RangeKind::Satisfiable) {
-    // Cap one response body. A large seek gets the first slice; the client
-    // asks for the rest with the next Range request.
-    if (end - start + 1 > kMaxBody) end = start + (kMaxBody - 1);
-    return Plan{206, start, end - start + 1};
-  }
-  // Rangeless responses are capped: the page must use Range above 16 MiB.
-  if (size > kMaxBody) return Plan{416, 0, 0};
+  if (range == RangeKind::Satisfiable) return Plan{206, start, end - start + 1};
+  // A rangeless GET is a normal 200 for any size; clients such as WebKitGTK's
+  // media loader start without Range. Large bodies are streamed, not buffered.
   return Plan{200, 0, size};
 }
 

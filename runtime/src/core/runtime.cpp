@@ -29,6 +29,32 @@ namespace tureen {
 extern "C" const unsigned char tureen_bridge_js[];
 extern "C" const size_t tureen_bridge_js_len;
 
+namespace {
+
+// Shared with a PAL streamed response: the callback and release may run on a
+// PAL worker thread, and release runs when the WebView drops the response.
+struct AssetStream {
+  std::unique_ptr<asset::LocalFile> file;
+  uint64_t base = 0;
+  uint64_t length = 0;
+  std::mutex mu;
+};
+
+size_t asset_stream_read(void *raw, uint64_t offset, uint8_t *buf, size_t len) {
+  auto *s = static_cast<AssetStream *>(raw);
+  if (!s || !s->file || !buf || !len || offset >= s->length) return 0;
+  uint64_t remaining = s->length - offset;
+  size_t want = len;
+  if (want > remaining) want = static_cast<size_t>(remaining);
+  if (want > (64u << 10)) want = 64u << 10;
+  std::lock_guard<std::mutex> lock(s->mu);
+  return s->file->read_into(s->base + offset, buf, want) ? want : 0;
+}
+
+void asset_stream_release(void *raw) { delete static_cast<AssetStream *>(raw); }
+
+}  // namespace
+
 // ---- task pool -----------------------------------------------------------------
 
 class TaskPool {
@@ -977,14 +1003,14 @@ struct RuntimeImpl {
         return;
       }
     }
-    asset::LocalFile file;
-    int err = file.open(*canonical);
+    auto file = std::make_unique<asset::LocalFile>();
+    int err = file->open(*canonical);
     if (err) {
       int status = asset::open_status(err);
       tureen_pal_scheme_fail(req, status, status == 403 ? "E_PERMISSION_DENIED" : "not found");
       return;
     }
-    const uint64_t size = file.size();
+    const uint64_t size = file->size();
     const bool head = std::strcmp(method, "HEAD") == 0;
     const char *range_header = tureen_pal_scheme_header(req, "Range");
     const asset::Plan plan =
@@ -1005,8 +1031,17 @@ struct RuntimeImpl {
       send(plan.status, "");
       return;
     }
+    if (plan.length > asset::kMaxBody) {
+      auto *stream = new AssetStream;
+      stream->file = std::move(file);
+      stream->base = plan.start;
+      stream->length = plan.length;
+      tureen_pal_scheme_finish_stream(req, plan.status, mime.c_str(), (headers + slice).c_str(), plan.length,
+                                      asset_stream_read, stream, asset_stream_release);
+      return;
+    }
     std::string body;
-    if (!file.read(plan.start, static_cast<size_t>(plan.length), body)) {
+    if (!file->read(plan.start, static_cast<size_t>(plan.length), body)) {
       tureen_pal_scheme_fail(req, 500, "read failed");
       return;
     }

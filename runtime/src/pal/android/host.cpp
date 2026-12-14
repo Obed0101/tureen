@@ -4,6 +4,7 @@
 #include <jni.h>
 #include <zstd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <map>
@@ -246,6 +247,37 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
       "(I[B[B[B)Landroid/webkit/WebResourceResponse;"), status, bytes(mime), bytes(headers ? headers : ""),
       bytes({reinterpret_cast<const char *>(data), len}));
   return r->response ? TUREEN_OK : TUREEN_ERROR;
+}
+
+tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int status, const char *mime,
+                                              const char *headers, uint64_t length, tureen_scheme_read read,
+                                              void *ctx, tureen_scheme_release release) {
+  if (!release) return TUREEN_INVALID_ARGUMENT;
+  if (!r || !read) {
+    release(ctx);
+    return TUREEN_INVALID_ARGUMENT;
+  }
+  std::string body;
+  if (length > static_cast<uint64_t>(static_cast<size_t>(-1))) {
+    release(ctx);
+    return TUREEN_ERROR;
+  }
+  body.resize(static_cast<size_t>(length));
+  uint64_t off = 0;
+  bool ok = true;
+  while (off < length) {
+    size_t want = static_cast<size_t>(std::min<uint64_t>(1u << 20, length - off));
+    size_t got = read(ctx, off, reinterpret_cast<uint8_t *>(&body[static_cast<size_t>(off)]), want);
+    if (!got || got > want) {
+      ok = false;
+      break;
+    }
+    off += got;
+  }
+  release(ctx);
+  if (!ok) return TUREEN_ERROR;
+  return tureen_pal_scheme_finish(r, status, mime, headers, reinterpret_cast<const uint8_t *>(body.data()),
+                                  body.size());
 }
 tureen_status tureen_pal_scheme_fail(tureen_scheme_request *r, int status, const char *why) {
   return tureen_pal_scheme_finish(r, status, "text/plain", nullptr, reinterpret_cast<const uint8_t *>(why), strlen(why));

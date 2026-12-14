@@ -1,5 +1,5 @@
 // Dev-only loopback asset fallback (Phase P2b): wrong token, GET/HEAD,
-// Range, 416, denied path, MIME and the 16 MiB body cap over a real socket.
+// Range, 416, denied path, MIME and streaming above 16 MiB over a real socket.
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -259,7 +259,7 @@ TEST(dev_asset_token_scope_and_method) {
 #endif
 }
 
-TEST(dev_asset_large_body_cap) {
+TEST(dev_asset_large_body_streams) {
   Fixture f;
   const std::string large = (f.dir.path / "large.bin").u8string();
   {
@@ -272,10 +272,15 @@ TEST(dev_asset_large_body_cap) {
   CHECK(!ec);
   const std::string total = std::to_string((16u << 20) + 1);
 
+  // A rangeless media GET above 16 MiB is a normal 200 streamed from the
+  // file (WebKitGTK's media loader starts without Range).
   auto r = http(*f.server, "GET", f.url(large));
-  CHECK_EQ(r.status, 416);
-  CHECK(contains(r.headers, "Content-Range: bytes */" + total));
-  CHECK(r.body.empty());
+  CHECK_EQ(r.status, 200);
+  CHECK_EQ(r.body.size(), 16777217u);
+  CHECK_EQ(r.body.compare(0, 200, std::string(200, 'A')), 0);
+  CHECK(contains(r.headers, "Content-Length: " + total));
+  CHECK(contains(r.headers, "Accept-Ranges: bytes"));
+  CHECK(!contains(r.headers, "\r\nContent-Range: bytes"));
 
   r = http(*f.server, "GET", f.url(large), "bytes=100-199");
   CHECK_EQ(r.status, 206);
@@ -283,18 +288,23 @@ TEST(dev_asset_large_body_cap) {
   CHECK_EQ(r.body, std::string(100, 'A'));
   CHECK(contains(r.headers, "Content-Range: bytes 100-199/" + total));
 
-  // One response body is capped at 16 MiB and the headers describe the slice
-  // that is actually sent; the client asks for the rest.
+  // An open-ended range is streamed whole with the requested Content-Length.
   r = http(*f.server, "GET", f.url(large), "bytes=0-");
   CHECK_EQ(r.status, 206);
-  CHECK_EQ(r.body.size(), 16777216u);
-  CHECK(contains(r.headers, "Content-Range: bytes 0-16777215/" + total));
-  CHECK(contains(r.headers, "Content-Length: 16777216"));
+  CHECK_EQ(r.body.size(), 16777217u);
+  CHECK(contains(r.headers, "Content-Range: bytes 0-16777216/" + total));
+  CHECK(contains(r.headers, "Content-Length: " + total));
+
+  r = http(*f.server, "HEAD", f.url(large));
+  CHECK_EQ(r.status, 200);
+  CHECK(r.body.empty());
+  CHECK(contains(r.headers, "Content-Length: " + total));
 
   r = http(*f.server, "HEAD", f.url(large), "bytes=0-");
   CHECK_EQ(r.status, 206);
   CHECK(r.body.empty());
-  CHECK(contains(r.headers, "Content-Range: bytes 0-16777215/" + total));
+  CHECK(contains(r.headers, "Content-Range: bytes 0-16777216/" + total));
+  CHECK(contains(r.headers, "Content-Length: " + total));
 }
 
 TEST_MAIN

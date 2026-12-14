@@ -1,5 +1,5 @@
 // Local-file asset protocol (Phase P2): GET, HEAD, Range, MIME, large-file
-// cap, fs:read scopes, symlinks and revoked grants.
+// streaming, fs:read scopes, symlinks and revoked grants.
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -274,7 +274,7 @@ TEST(asset_file_dev_corp) {
   CHECK(contains(r.headers, "Cross-Origin-Resource-Policy: same-origin"));
 }
 
-TEST(asset_file_large_requires_range) {
+TEST(asset_file_large_streams) {
   Fixture f;
   const std::string large = (f.dir.path / "large.bin").u8string();
   {
@@ -285,42 +285,54 @@ TEST(asset_file_large_requires_range) {
   std::error_code ec;
   fs::resize_file(large, (16u << 20) + 1, ec);
   CHECK(!ec);
+  const std::string total = "16777217";
 
+  // A rangeless request is a normal 200 for any size, streamed above 16 MiB.
   auto r = f.request(large);
-  CHECK_EQ(r.status, 416);
-  CHECK(contains(r.headers, "Content-Range: bytes */16777217"));
-  CHECK_EQ(r.body, std::string());
+  CHECK_EQ(r.status, 200);
+  CHECK(r.streamed);
+  CHECK_EQ(r.body.size(), 16777217u);
+  CHECK(contains(r.headers, "Content-Length: " + total));
+  CHECK(contains(r.headers, "Accept-Ranges: bytes"));
+  CHECK(!contains(r.headers, "Content-Range"));
 
   r = f.request(large, "HEAD");
-  CHECK_EQ(r.status, 416);
+  CHECK_EQ(r.status, 200);
+  CHECK(!r.streamed);
+  CHECK(r.body.empty());
+  CHECK(contains(r.headers, "Content-Length: " + total));
+  CHECK(!contains(r.headers, "Content-Range"));
 
   r = f.request(large, "GET", "Range: bytes=100-199\n");
   CHECK_EQ(r.status, 206);
+  CHECK(!r.streamed);
   CHECK_EQ(r.body.size(), 100u);
   CHECK_EQ(r.body, std::string(100, 'A'));
   CHECK(contains(r.headers, "Content-Range: bytes 100-199/16777217"));
   CHECK(contains(r.headers, "Content-Length: 100"));
 
-  // One response body is capped at 16 MiB and its headers describe the slice
-  // that is actually sent; the client asks for the rest.
+  // An open-ended range is streamed whole. WebKitGTK derives the total size
+  // from Content-Length, so a shortened 206 slice would truncate it.
   r = f.request(large, "GET", "Range: bytes=0-\n");
   CHECK_EQ(r.status, 206);
-  CHECK_EQ(r.body.size(), 16777216u);
-  CHECK(contains(r.headers, "Content-Range: bytes 0-16777215/16777217"));
-  CHECK(contains(r.headers, "Content-Length: 16777216"));
+  CHECK(r.streamed);
+  CHECK_EQ(r.body.size(), 16777217u);
+  CHECK(contains(r.headers, "Content-Range: bytes 0-16777216/16777217"));
+  CHECK(contains(r.headers, "Content-Length: " + total));
 
-  // A range that fits exactly is not reduced.
+  // A range of exactly 16 MiB is still buffered, not streamed.
   r = f.request(large, "GET", "Range: bytes=1-\n");
   CHECK_EQ(r.status, 206);
+  CHECK(!r.streamed);
   CHECK_EQ(r.body.size(), 16777216u);
   CHECK(contains(r.headers, "Content-Range: bytes 1-16777216/16777217"));
+  CHECK(contains(r.headers, "Content-Length: 16777216"));
 
-  // HEAD describes the same clamped slice.
   r = f.request(large, "HEAD", "Range: bytes=0-\n");
   CHECK_EQ(r.status, 206);
   CHECK(r.body.empty());
-  CHECK(contains(r.headers, "Content-Range: bytes 0-16777215/16777217"));
-  CHECK(contains(r.headers, "Content-Length: 16777216"));
+  CHECK(contains(r.headers, "Content-Range: bytes 0-16777216/16777217"));
+  CHECK(contains(r.headers, "Content-Length: " + total));
 }
 
 TEST_MAIN

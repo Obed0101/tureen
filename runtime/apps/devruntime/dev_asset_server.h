@@ -49,8 +49,10 @@ class AssetServer {
   Response handle(const std::string &method, const std::string &target, const std::string &range) const;
 
  private:
+  struct Prepared;
   void loop();
   void serve(std::intptr_t client);
+  Prepared prepare(const std::string &method, const std::string &target, const std::string &range) const;
   Response error_response(int status, const char *message) const;
   std::string common_headers() const;
 

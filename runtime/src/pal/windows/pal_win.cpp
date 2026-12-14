@@ -19,6 +19,7 @@
 #include <cstring>
 #include <cwchar>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -1017,9 +1018,9 @@ tureen_status tureen_pal_scheme_body(tureen_scheme_request *r, const uint8_t **d
   return TUREEN_OK;
 }
 
-tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, const char *mime, const char *headers,
-                                       const uint8_t *data, size_t len) {
-  if (!r || !known(r->w) || !r->w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
+namespace {
+void finish_web_response(tureen_scheme_request *r, int status, const char *mime, const char *headers,
+                         const uint8_t *data, size_t len) {
   std::string h = std::string("Content-Type: ") + (mime ? mime : "application/octet-stream") +
                   "\r\nCache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin";
   std::string csp;
@@ -1050,8 +1051,53 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
     r->args->put_Response(resp);
   release(resp);
   release(s);
+}
+}  // namespace
+
+tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, const char *mime, const char *headers,
+                                       const uint8_t *data, size_t len) {
+  if (!r || !known(r->w) || !r->w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
+  finish_web_response(r, status, mime, headers, data, len);
   drop_request(r);
   return TUREEN_OK;
+}
+
+tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int status, const char *mime,
+                                              const char *headers, uint64_t length, tureen_scheme_read read,
+                                              void *ctx, tureen_scheme_release release) {
+  if (!release) return TUREEN_INVALID_ARGUMENT;
+  if (!r || !read || !known(r->w) || !r->w->requests.erase(r)) {
+    release(ctx);
+    return TUREEN_INVALID_ARGUMENT;
+  }
+  // WebView2 responses take an IStream; SHCreateMemStream needs the body in
+  // memory, so this platform still buffers large bodies.
+  std::string body;
+  if (length > static_cast<uint64_t>(std::numeric_limits<UINT>::max())) {
+    release(ctx);
+    drop_request(r);
+    return TUREEN_ERROR;
+  }
+  body.resize(static_cast<size_t>(length));
+  uint64_t off = 0;
+  bool ok = true;
+  while (off < length) {
+    size_t want = static_cast<size_t>(std::min<uint64_t>(1u << 20, length - off));
+    size_t got = read(ctx, off, reinterpret_cast<uint8_t *>(&body[static_cast<size_t>(off)]), want);
+    if (!got || got > want) {
+      ok = false;
+      break;
+    }
+    off += got;
+  }
+  release(ctx);
+  if (ok)
+    finish_web_response(r, status, mime, headers, reinterpret_cast<const uint8_t *>(body.data()), body.size());
+  else
+    finish_web_response(r, 500, "text/plain", nullptr,
+                        reinterpret_cast<const uint8_t *>("read failed"), 11);
+  drop_request(r);
+  return ok ? TUREEN_OK : TUREEN_ERROR;
 }
 
 tureen_status tureen_pal_scheme_fail(tureen_scheme_request *r, int status, const char *reason) {

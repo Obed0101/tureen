@@ -80,11 +80,12 @@ same route.
 - `Range: bytes=start-end`, `bytes=start-` and `bytes=-suffix` return `206`
   with `Content-Range`, `Content-Length` and `Accept-Ranges: bytes`. An
   unsatisfiable range returns `416` with `Content-Range: bytes */<size>`.
-  Malformed or multiple ranges are ignored; the rangeless rules below apply. A single
-  response body is capped at 16 MiB: `Content-Range` and `Content-Length`
-  describe the slice that is sent, and the client asks for the rest. A file
-  over 16 MiB without a satisfiable range returns `416`; the page must use
-  Range for large media.
+  Malformed, multiple and missing ranges are served as a rangeless `200`
+  with the full `Content-Length` and `Accept-Ranges: bytes` (WebKitGTK's
+  media loader starts without `Range`). Responses above 16 MiB are not
+  capped; `Content-Range` and `Content-Length` describe the full response,
+  and the dev listener and streaming scheme paths serve the body from the
+  file in bounded chunks.
 - The MIME type comes from the file extension; unknown types are
   `application/octet-stream`.
 - `assetUrl(path)` in `@tureen/api` formats the URL for the current app
@@ -108,7 +109,7 @@ same route.
   `window.__TUREEN_DEV_ASSET_ORIGIN` and `window.__TUREEN_DEV_ASSET_TOKEN`;
   `assetUrl(path)` uses the loopback URL when both are present and the app
   URL otherwise. The listener serves `GET` and `HEAD` with the same
-  `fs:read`, symlink, MIME, Range and 16 MiB rules as the scheme route, adds
+  `fs:read`, symlink, MIME, Range and streaming rules as the scheme route, adds
   `Access-Control-Allow-Origin` for the configured dev origin and
   `Cross-Origin-Resource-Policy: cross-origin`, and returns 403 for a wrong
   or missing token. It exists only in `tureen-dev-runtime`: the release

@@ -17,6 +17,7 @@ namespace fake {
 struct Response {
   int status = 0;
   std::string mime, headers, body;
+  bool streamed = false;
 };
 
 void reset();

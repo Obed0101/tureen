@@ -1,6 +1,7 @@
 // Shared local-file asset reader (P2): path resolution, handle-relative
-// opening without following symlinks, byte-range parsing and the 16 MiB body
-// cap. Used by the app scheme route and by the dev-only loopback fallback.
+// opening without following symlinks, byte-range parsing and the in-memory
+// body threshold. Used by the app scheme route and by the dev-only loopback
+// fallback.
 #pragma once
 
 #include <cstdint>
@@ -10,8 +11,8 @@
 
 namespace tureen::asset {
 
-// One response body is capped; larger ranges are sliced and the client asks
-// for the next slice.
+// Responses up to this size are buffered; larger ones are streamed from the
+// file in bounded chunks.
 inline constexpr uint64_t kMaxBody = 16u << 20;
 
 // Opens a canonical, absolute path. Directories, symlinks and other
@@ -26,6 +27,7 @@ class LocalFile {
   // Returns 0 on success, else an errno-style value (EACCES, ENOENT, ...).
   int open(const std::string &path);
   bool read(uint64_t offset, size_t len, std::string &out) const;
+  bool read_into(uint64_t offset, uint8_t *out, size_t len) const;
   uint64_t size() const { return size_; }
 
  private:
@@ -49,15 +51,16 @@ enum class RangeKind { None, Satisfiable, Unsatisfiable, Ignored };
 // satisfied by `size` is reported separately.
 RangeKind parse_range(std::string_view header, uint64_t size, uint64_t &start, uint64_t &end);
 
-// A response slice after Range parsing and the body cap.
+// A response slice after Range parsing.
 struct Plan {
   int status = 200;    // 200, 206 or 416
   uint64_t start = 0;  // first byte of the body
   uint64_t length = 0; // body length (0 for 416)
 };
 
-// Decides the status and the exact slice for one response. A rangeless file
-// over 16 MiB, or an unsatisfiable range, is refused with 416.
+// Decides the status and the exact slice for one response. A rangeless
+// request for a file of any size is a 200; only an unsatisfiable range is
+// refused with 416. Callers stream bodies above kMaxBody.
 Plan plan(uint64_t size, std::string_view range_header);
 
 // Content-Range and Content-Length lines for the plan, with `newline`

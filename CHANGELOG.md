@@ -430,6 +430,12 @@ once releases begin.
 
 ### Fixed
 
+- Local-file assets: rangeless requests for files over 16 MiB now return
+  `200` with `Accept-Ranges: bytes` and the full `Content-Length` instead of
+  `416`, and large bodies are streamed from the file in bounded chunks. This
+  fixes WebKitGTK media playback, whose loader starts with a rangeless GET;
+  `206` range responses are also streamed whole instead of being shortened to
+  16 MiB.
 - macOS: `trafficLightPosition` now leaves the buttons at their native y in
   the taller title-bar container, so their visible offset grows with `y` and
   matches Tauri's result for the same value (they were previously kept at the

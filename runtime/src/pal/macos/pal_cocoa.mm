@@ -870,6 +870,31 @@ tureen_status tureen_pal_scheme_body(tureen_scheme_request *r, const uint8_t **d
   return TUREEN_OK;
 }
 
+namespace {
+NSMutableDictionary *scheme_response_headers(const char *mime, const char *headers, uint64_t length) {
+  NSMutableDictionary *h = [NSMutableDictionary dictionary];
+  h[@"Content-Type"] = [NSString stringWithUTF8String:(mime ? mime : "application/octet-stream")];
+  h[@"Content-Length"] = [NSString stringWithFormat:@"%llu", static_cast<unsigned long long>(length)];
+  h[@"Cache-Control"] = @"no-store";
+  h[@"Cross-Origin-Resource-Policy"] = @"same-origin";
+  if (headers) {
+    std::string all(headers);
+    size_t pos = 0;
+    while (pos < all.size()) {
+      size_t nl = all.find('\n', pos);
+      if (nl == std::string::npos) nl = all.size();
+      std::string line = all.substr(pos, nl - pos);
+      size_t colon = line.find(": ");
+      if (colon != std::string::npos)
+        h[[NSString stringWithUTF8String:line.substr(0, colon).c_str()]] =
+            [NSString stringWithUTF8String:line.substr(colon + 2).c_str()];
+      pos = nl + 1;
+    }
+  }
+  return h;
+}
+}  // namespace
+
 tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, const char *mime, const char *headers,
                                        const uint8_t *data, size_t len) {
   if (!r || !known(r->w) || !r->w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
@@ -877,25 +902,7 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
     // The status of the main document, for the update trial's first load.
     NSURLRequest *req = r->task.request;
     if (req.mainDocumentURL && [req.URL isEqual:req.mainDocumentURL]) r->w->main_status = status;
-    NSMutableDictionary *h = [NSMutableDictionary dictionary];
-    h[@"Content-Type"] = [NSString stringWithUTF8String:mime ? mime : "application/octet-stream"];
-    h[@"Content-Length"] = [NSString stringWithFormat:@"%zu", len];
-    h[@"Cache-Control"] = @"no-store";
-    h[@"Cross-Origin-Resource-Policy"] = @"same-origin";
-    if (headers) {
-      std::string all(headers);
-      size_t pos = 0;
-      while (pos < all.size()) {
-        size_t nl = all.find('\n', pos);
-        if (nl == std::string::npos) nl = all.size();
-        std::string line = all.substr(pos, nl - pos);
-        size_t colon = line.find(": ");
-        if (colon != std::string::npos)
-          h[[NSString stringWithUTF8String:line.substr(0, colon).c_str()]] =
-              [NSString stringWithUTF8String:line.substr(colon + 2).c_str()];
-        pos = nl + 1;
-      }
-    }
+    NSMutableDictionary *h = scheme_response_headers(mime, headers, len);
     NSHTTPURLResponse *resp = [[NSHTTPURLResponse alloc] initWithURL:r->task.request.URL
                                                            statusCode:status
                                                           HTTPVersion:@"HTTP/1.1"
@@ -904,6 +911,50 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
     if (len) [r->task didReceiveData:[NSData dataWithBytes:data length:len]];
     [r->task didFinish];
   }
+  delete r;
+  return TUREEN_OK;
+}
+
+tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int status, const char *mime,
+                                              const char *headers, uint64_t length, tureen_scheme_read read,
+                                              void *ctx, tureen_scheme_release release) {
+  if (!release) return TUREEN_INVALID_ARGUMENT;
+  if (!r || !read || !known(r->w) || !r->w->requests.erase(r)) {
+    release(ctx);
+    return TUREEN_INVALID_ARGUMENT;
+  }
+  if (!r->stopped) {
+    NSURLRequest *req = r->task.request;
+    if (req.mainDocumentURL && [req.URL isEqual:req.mainDocumentURL]) r->w->main_status = status;
+    NSMutableDictionary *h = scheme_response_headers(mime, headers, length);
+    NSHTTPURLResponse *resp = [[NSHTTPURLResponse alloc] initWithURL:r->task.request.URL
+                                                           statusCode:status
+                                                          HTTPVersion:@"HTTP/1.1"
+                                                         headerFields:h];
+    [r->task didReceiveResponse:resp];
+    uint8_t buf[65536];
+    uint64_t off = 0;
+    bool ok = true;
+    while (off < length && !r->stopped) {
+      size_t want = static_cast<size_t>(std::min<uint64_t>(sizeof buf, length - off));
+      size_t got = read(ctx, off, buf, want);
+      if (!got || got > want) {
+        ok = false;
+        break;
+      }
+      [r->task didReceiveData:[NSData dataWithBytes:buf length:got]];
+      off += got;
+    }
+    if (!r->stopped) {
+      if (ok)
+        [r->task didFinish];
+      else
+        [r->task didFailWithError:[NSError errorWithDomain:NSURLErrorDomain
+                                                      code:NSURLErrorCannotDecodeContentData
+                                                  userInfo:nil]];
+    }
+  }
+  release(ctx);
   delete r;
   return TUREEN_OK;
 }

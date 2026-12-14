@@ -64,16 +64,22 @@ headers, but the exact API differs.
    in `tureen-dev-runtime`, bound to `127.0.0.1:0`. It serves
    `/<session-token>/__tureen/file?path=...`, where the token is 128 random
    bits per dev session. A request without the token gets 403; the same
-   `fs:read`, symlink, Range and 16 MiB rules as the scheme route still
+   `fs:read`, symlink, Range and streaming rules as the scheme route still
    apply. The runtime injects the origin and token into the dev page, and
    `assetUrl(path)` uses the loopback URL only when both globals are
    present. CORS allows the configured `TUREEN_DEV_URL` origin and responses
    carry `Cross-Origin-Resource-Policy: cross-origin`. Production opens no
    listener.
-7. **Bounded responses.** A rangeless response above 16 MiB is refused with
-   `416`. Any single `206` body is also capped at 16 MiB; `Content-Range`
-   and `Content-Length` name the slice that is sent, and the client asks for
-   the next slice.
+7. **Bounded responses.** A rangeless request for a file of any size returns
+   `200` with `Accept-Ranges: bytes` and the full `Content-Length`; WebKitGTK's
+   media loader starts with a rangeless GET (**VERIFIED** on WebKitGTK 2.54.2,
+   where the previous `416` surfaced as `R1: Received 416 HTTP error code`).
+   Responses above 16 MiB are not truncated or refused: the dev listener and
+   the GTK/Cocoa scheme paths stream them from the file in bounded chunks
+   (`tureen_pal_scheme_finish_stream` for the app scheme route; the Windows
+   and Android response wrappers still assemble the body in memory).
+   `Content-Range` and `Content-Length` describe the full requested range;
+   only an unsatisfiable range returns `416`.
 
 ## Consequences
 

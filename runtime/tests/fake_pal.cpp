@@ -524,6 +524,45 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
   delete r;
   return TUREEN_OK;
 }
+tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int status, const char *mime,
+                                              const char *headers, uint64_t length, tureen_scheme_read read,
+                                              void *ctx, tureen_scheme_release release) {
+  if (!release) return TUREEN_INVALID_ARGUMENT;
+  if (!r) {
+    release(ctx);
+    std::fprintf(stderr, "fake PAL: finish_stream on an invalid request\n");
+    std::abort();
+  }
+  if (!read || !g_live_requests.erase(r)) {
+    release(ctx);
+    delete r;
+    return TUREEN_INVALID_ARGUMENT;
+  }
+  fake::Response resp;
+  resp.status = status;
+  resp.mime = mime ? mime : "";
+  resp.headers = headers ? headers : "";
+  resp.streamed = true;
+  resp.body.resize(static_cast<size_t>(length));
+  uint64_t off = 0;
+  while (off < length) {
+    uint8_t chunk[65536];
+    size_t want = static_cast<size_t>(std::min<uint64_t>(sizeof chunk, length - off));
+    size_t got = read(ctx, off, chunk, want);
+    if (got == 0 || got > want) {
+      release(ctx);
+      delete r;
+      return TUREEN_ERROR;
+    }
+    std::memcpy(&resp.body[static_cast<size_t>(off)], chunk, got);
+    off += got;
+  }
+  int ticket = r->ticket;
+  release(ctx);
+  delete r;
+  g_responses[ticket] = std::move(resp);
+  return TUREEN_OK;
+}
 tureen_status tureen_pal_scheme_fail(tureen_scheme_request *r, int status, const char *reason) {
   return tureen_pal_scheme_finish(r, status, "text/plain", nullptr, reinterpret_cast<const uint8_t *>(reason),
                                   reason ? std::strlen(reason) : 0);

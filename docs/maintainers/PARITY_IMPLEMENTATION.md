@@ -212,8 +212,9 @@ without loading the file into a blob.
   `416` with `Content-Range: bytes */<size>` for an unsatisfiable range.
   Return `200` with `Accept-Ranges` otherwise. Correct MIME by extension;
   unknown types use `application/octet-stream`.
-- Cap a rangeless response: for a file larger than 16 MiB, require a Range
-  header or return a chunked response. Test what WKWebView does.
+- Stream responses above 16 MiB instead of refusing or buffering them; a
+  rangeless GET is a `200` with the full `Content-Length` (WebKitGTK's media
+  loader starts without Range).
 - Add a hand-written `assetUrl(path: string): string` in `sdk/api/src/core.ts`
   and export it from the SDK entry point. Keep URL formatting synchronous;
   authorization stays in the scheme handler.

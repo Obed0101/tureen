@@ -33,10 +33,11 @@ typedef void (*tureen_on_message)(void *ctx, tureen_window *w, const char *origi
                                   size_t len, tureen_reply *reply);
 
 /* A request for a URL on a registered scheme. The core must call
- * tureen_pal_scheme_finish or tureen_pal_scheme_fail exactly once, now or
- * later. The request stays valid until then or until the window closes;
- * on close the PAL drops pending requests itself, and the core must not
- * touch them after tureen_on_close returns. */
+ * tureen_pal_scheme_finish, tureen_pal_scheme_finish_stream or
+ * tureen_pal_scheme_fail exactly once, now or later. The request stays valid
+ * until then or until the window closes; on close the PAL drops pending
+ * requests itself, and the core must not touch them after tureen_on_close
+ * returns. */
 typedef void (*tureen_on_scheme)(void *ctx, tureen_window *w, tureen_scheme_request *req);
 
 /* Navigation started to `url` in the top frame. Return nonzero to allow. */
@@ -216,6 +217,18 @@ tureen_status tureen_pal_scheme_body(tureen_scheme_request *req, const uint8_t *
 /* Response. `data` is copied. `headers` is NULL or "Name: value\n" lines. */
 tureen_status tureen_pal_scheme_finish(tureen_scheme_request *req, int status, const char *mime,
                                        const char *headers, const uint8_t *data, size_t len);
+/* Reads a chunk of a streamed response at `offset` into `buf` (at most `len`
+ * bytes) and returns the bytes read, or 0 on EOF/error. May be called from a
+ * non-main thread. */
+typedef size_t (*tureen_scheme_read)(void *ctx, uint64_t offset, uint8_t *buf, size_t len);
+/* Releases `ctx` once the response is finished, stopped or rejected. */
+typedef void (*tureen_scheme_release)(void *ctx);
+/* Response whose `length`-byte body is read on demand with `read`. The PAL
+ * calls `release(ctx)` exactly once, even when the request is stopped or
+ * invalid. Used for file responses above the in-memory cap. */
+tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *req, int status, const char *mime,
+                                              const char *headers, uint64_t length, tureen_scheme_read read,
+                                              void *ctx, tureen_scheme_release release);
 /* Error response with a text/plain body holding `reason`. */
 tureen_status tureen_pal_scheme_fail(tureen_scheme_request *req, int status, const char *reason);
 

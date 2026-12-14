@@ -5,6 +5,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <limits>
+#include <memory>
 #include <random>
 #include <string_view>
 
@@ -80,19 +82,21 @@ const char *reason_phrase(int status) {
   }
 }
 
-bool send_all(NativeSocket s, const std::string &data) {
+bool send_all(NativeSocket s, const char *data, size_t size) {
   size_t off = 0;
-  while (off < data.size()) {
+  while (off < size) {
     int flags = 0;
 #if defined(MSG_NOSIGNAL)
     flags = MSG_NOSIGNAL;
 #endif
-    long n = static_cast<long>(::send(s, data.data() + off, static_cast<int>(data.size() - off), flags));
+    long n = static_cast<long>(::send(s, data + off, static_cast<int>(size - off), flags));
     if (n <= 0) return false;
     off += static_cast<size_t>(n);
   }
   return true;
 }
+
+bool send_all(NativeSocket s, const std::string &data) { return send_all(s, data.data(), data.size()); }
 
 void configure_client(NativeSocket s) {
 #if defined(_WIN32)
@@ -153,10 +157,25 @@ AssetServer::Response AssetServer::error_response(int status, const char *messag
   return r;
 }
 
-AssetServer::Response AssetServer::handle(const std::string &method, const std::string &target,
-                                          const std::string &range) const {
-  if (method != "GET" && method != "HEAD") return error_response(405, "method not allowed");
-  if (target.empty() || target.size() > kMaxTarget || target[0] != '/') return error_response(400, "bad request");
+struct AssetServer::Prepared {
+  int status = 400;
+  std::string headers, body;
+  std::unique_ptr<asset::LocalFile> file;  // set when the body is streamed
+  uint64_t offset = 0, length = 0;
+};
+
+AssetServer::Prepared AssetServer::prepare(const std::string &method, const std::string &target,
+                                           const std::string &range) const {
+  auto fail = [&](int status, const char *message) {
+    Response r = error_response(status, message);
+    Prepared p;
+    p.status = r.status;
+    p.headers = std::move(r.headers);
+    p.body = std::move(r.body);
+    return p;
+  };
+  if (method != "GET" && method != "HEAD") return fail(405, "method not allowed");
+  if (target.empty() || target.size() > kMaxTarget || target[0] != '/') return fail(400, "bad request");
 
   std::string_view tv(target);
   std::string_view path = tv, query;
@@ -168,36 +187,61 @@ AssetServer::Response AssetServer::handle(const std::string &method, const std::
 
   // "/<token>/__tureen/file": the token is a path segment, checked before
   // anything touches the file system.
-  if (path.size() < 3 || path[0] != '/') return error_response(403, "forbidden");
+  if (path.size() < 3 || path[0] != '/') return fail(403, "forbidden");
   size_t slash = path.find('/', 1);
-  if (slash == std::string_view::npos) return error_response(403, "forbidden");
+  if (slash == std::string_view::npos) return fail(403, "forbidden");
   std::string_view got = path.substr(1, slash - 1);
-  if (!token_equal(got, token_)) return error_response(403, "forbidden");
+  if (!token_equal(got, token_)) return fail(403, "forbidden");
   std::string_view route = path.substr(slash);
-  if (route != "/__tureen/file") return error_response(404, "not found");
+  if (route != "/__tureen/file") return fail(404, "not found");
 
   auto raw = query_param(query, "path");
-  if (!raw || raw->empty() || raw->find('\0') != std::string::npos) return error_response(400, "missing or invalid path");
-  if (!authorize_ || !authorize_(*raw)) return error_response(403, "forbidden");
+  if (!raw || raw->empty() || raw->find('\0') != std::string::npos) return fail(400, "missing or invalid path");
+  if (!authorize_ || !authorize_(*raw)) return fail(403, "forbidden");
   auto canonical = asset::canonical_path(*raw);
-  if (!canonical) return error_response(404, "not found");
-  if (*canonical != *raw && !authorize_(*canonical)) return error_response(403, "forbidden");
+  if (!canonical) return fail(404, "not found");
+  if (*canonical != *raw && !authorize_(*canonical)) return fail(403, "forbidden");
 
-  asset::LocalFile file;
-  int err = file.open(*canonical);
-  if (err) return error_response(asset::open_status(err), asset::open_status(err) == 403 ? "forbidden" : "not found");
+  auto file = std::make_unique<asset::LocalFile>();
+  int err = file->open(*canonical);
+  if (err) {
+    int status = asset::open_status(err);
+    return fail(status, status == 403 ? "forbidden" : "not found");
+  }
 
-  const uint64_t size = file.size();
+  const uint64_t size = file->size();
   const asset::Plan plan = asset::plan(size, range);
+  Prepared p;
+  p.status = plan.status;
+  p.headers = common_headers();
+  p.headers += "Accept-Ranges: bytes\r\nContent-Type: ";
+  p.headers += mime_for_path(*canonical);
+  p.headers += "\r\n";
+  p.headers += asset::slice_headers(plan, size, "\r\n");
+  if (plan.status == 416 || method == "HEAD") return p;
+  if (plan.length > asset::kMaxBody) {
+    p.file = std::move(file);
+    p.offset = plan.start;
+    p.length = plan.length;
+    return p;
+  }
+  if (!file->read(plan.start, static_cast<size_t>(plan.length), p.body)) return fail(500, "read failed");
+  return p;
+}
+
+AssetServer::Response AssetServer::handle(const std::string &method, const std::string &target,
+                                          const std::string &range) const {
+  Prepared p = prepare(method, target, range);
   Response r;
-  r.status = plan.status;
-  r.headers = common_headers();
-  r.headers += "Accept-Ranges: bytes\r\nContent-Type: ";
-  r.headers += mime_for_path(*canonical);
-  r.headers += "\r\n";
-  r.headers += asset::slice_headers(plan, size, "\r\n");
-  if (plan.status == 416 || method == "HEAD") return r;
-  if (!file.read(plan.start, static_cast<size_t>(plan.length), r.body)) return error_response(500, "read failed");
+  r.status = p.status;
+  r.headers = std::move(p.headers);
+  if (p.file) {
+    if (p.length > std::numeric_limits<size_t>::max() ||
+        !p.file->read(p.offset, static_cast<size_t>(p.length), r.body))
+      return error_response(500, "read failed");
+  } else {
+    r.body = std::move(p.body);
+  }
   return r;
 }
 
@@ -346,11 +390,25 @@ void AssetServer::serve(std::intptr_t raw) {
     pos = end + 1;
   }
 
-  Response r = handle(method, target, range);
-  std::string out = "HTTP/1.1 " + std::to_string(r.status) + " " + reason_phrase(r.status) + "\r\n" + r.headers +
+  Prepared p = prepare(method, target, range);
+  std::string out = "HTTP/1.1 " + std::to_string(p.status) + " " + reason_phrase(p.status) + "\r\n" + p.headers +
                     "Connection: close\r\n\r\n";
-  if (method != "HEAD") out += r.body;
-  send_all(client, out);
+  if (!send_all(client, out)) return;
+  if (method == "HEAD") return;
+  if (!p.file) {
+    send_all(client, p.body);
+    return;
+  }
+  // Large bodies are written in fixed chunks so one request never holds the
+  // whole file in memory. A closed client socket ends the loop.
+  uint8_t chunk[65536];
+  uint64_t off = 0;
+  while (off < p.length) {
+    size_t want = static_cast<size_t>(std::min<uint64_t>(sizeof chunk, p.length - off));
+    if (!p.file->read_into(p.offset + off, chunk, want)) return;
+    if (!send_all(client, reinterpret_cast<const char *>(chunk), want)) return;
+    off += want;
+  }
 }
 
 }  // namespace tureen::dev

@@ -700,6 +700,91 @@ tureen_status tureen_pal_reply(tureen_reply *r, const uint8_t *json, size_t len)
   return TUREEN_OK;
 }
 
+typedef struct _TureenSchemeStream TureenSchemeStream;
+typedef struct _TureenSchemeStreamClass TureenSchemeStreamClass;
+struct _TureenSchemeStream {
+  GInputStream parent_instance;
+  tureen_scheme_read read = nullptr;
+  tureen_scheme_release release = nullptr;
+  void *ctx = nullptr;
+  uint64_t offset = 0;
+  uint64_t length = 0;
+};
+struct _TureenSchemeStreamClass {
+  GInputStreamClass parent_class;
+};
+
+static void tureen_scheme_stream_finalize(GObject *object);
+static void tureen_scheme_stream_class_init(TureenSchemeStreamClass *klass);
+static void tureen_scheme_stream_init(TureenSchemeStream *self);
+G_DEFINE_TYPE(TureenSchemeStream, tureen_scheme_stream, G_TYPE_INPUT_STREAM)
+
+static void tureen_scheme_stream_finalize(GObject *object) {
+  auto *s = reinterpret_cast<TureenSchemeStream *>(object);
+  if (s->release) {
+    s->release(s->ctx);
+    s->release = nullptr;
+    s->ctx = nullptr;
+  }
+  G_OBJECT_CLASS(tureen_scheme_stream_parent_class)->finalize(object);
+}
+
+static gssize tureen_scheme_stream_read_fn(GInputStream *stream, void *buffer, gsize count, GCancellable *cancellable,
+                                           GError **error) {
+  auto *s = reinterpret_cast<TureenSchemeStream *>(stream);
+  if (g_cancellable_set_error_if_cancelled(cancellable, error)) return -1;
+  if (!buffer && count) {
+    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "null buffer");
+    return -1;
+  }
+  if (s->offset >= s->length) return 0;
+  gsize want = count;
+  uint64_t remaining = s->length - s->offset;
+  if (want > remaining) want = static_cast<gsize>(remaining);
+  if (want > (64u << 10)) want = 64u << 10;
+  if (!want) return 0;
+  size_t got = s->read(s->ctx, s->offset, static_cast<uint8_t *>(buffer), want);
+  if (!got || got > want) {
+    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "asset read failed");
+    return -1;
+  }
+  s->offset += got;
+  return static_cast<gssize>(got);
+}
+
+static void tureen_scheme_stream_class_init(TureenSchemeStreamClass *klass) {
+  G_OBJECT_CLASS(klass)->finalize = tureen_scheme_stream_finalize;
+  G_INPUT_STREAM_CLASS(klass)->read_fn = tureen_scheme_stream_read_fn;
+}
+
+static void tureen_scheme_stream_init(TureenSchemeStream *) {}
+
+namespace {
+void apply_scheme_response_headers(WebKitURISchemeResponse *resp, const char *mime, const char *headers) {
+  const char *type = mime ? mime : "application/octet-stream";
+  webkit_uri_scheme_response_set_content_type(resp, type);
+  SoupMessageHeaders *h = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
+  // set_http_headers replaces every header, Content-Type included.
+  soup_message_headers_append(h, "Content-Type", type);
+  soup_message_headers_append(h, "Cross-Origin-Resource-Policy", "same-origin");
+  soup_message_headers_append(h, "Cache-Control", "no-store");
+  if (headers) {
+    std::string all(headers);
+    size_t pos = 0;
+    while (pos < all.size()) {
+      size_t nl = all.find('\n', pos);
+      if (nl == std::string::npos) nl = all.size();
+      std::string line = all.substr(pos, nl - pos);
+      size_t colon = line.find(": ");
+      if (colon != std::string::npos)
+        soup_message_headers_append(h, line.substr(0, colon).c_str(), line.substr(colon + 2).c_str());
+      pos = nl + 1;
+    }
+  }
+  webkit_uri_scheme_response_set_http_headers(resp, h);  // takes ownership
+}
+}  // namespace
+
 const char *tureen_pal_scheme_url(tureen_scheme_request *r) { return r ? r->url.c_str() : nullptr; }
 const char *tureen_pal_scheme_method(tureen_scheme_request *r) { return r ? r->method.c_str() : nullptr; }
 const char *tureen_pal_scheme_header(tureen_scheme_request *r, const char *name) {
@@ -743,26 +828,31 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
   WebKitURISchemeResponse *resp = webkit_uri_scheme_response_new(in, static_cast<gint64>(len));
   g_object_unref(in);
   webkit_uri_scheme_response_set_status(resp, static_cast<guint>(status), nullptr);
-  webkit_uri_scheme_response_set_content_type(resp, mime ? mime : "application/octet-stream");
-  SoupMessageHeaders *h = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
-  // set_http_headers replaces every header, Content-Type included.
-  soup_message_headers_append(h, "Content-Type", mime ? mime : "application/octet-stream");
-  soup_message_headers_append(h, "Cross-Origin-Resource-Policy", "same-origin");
-  soup_message_headers_append(h, "Cache-Control", "no-store");
-  if (headers) {
-    std::string all(headers);
-    size_t pos = 0;
-    while (pos < all.size()) {
-      size_t nl = all.find('\n', pos);
-      if (nl == std::string::npos) nl = all.size();
-      std::string line = all.substr(pos, nl - pos);
-      size_t colon = line.find(": ");
-      if (colon != std::string::npos)
-        soup_message_headers_append(h, line.substr(0, colon).c_str(), line.substr(colon + 2).c_str());
-      pos = nl + 1;
-    }
+  apply_scheme_response_headers(resp, mime, headers);
+  webkit_uri_scheme_request_finish_with_response(r->req, resp);
+  g_object_unref(resp);
+  drop_request(r);
+  return TUREEN_OK;
+}
+
+tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int status, const char *mime,
+                                              const char *headers, uint64_t length, tureen_scheme_read read,
+                                              void *ctx, tureen_scheme_release release) {
+  if (!release) return TUREEN_INVALID_ARGUMENT;
+  if (!r || !read || !r->w->requests.erase(r)) {
+    release(ctx);
+    return TUREEN_INVALID_ARGUMENT;
   }
-  webkit_uri_scheme_response_set_http_headers(resp, h);  // takes ownership
+  auto *stream = reinterpret_cast<TureenSchemeStream *>(g_object_new(tureen_scheme_stream_get_type(), nullptr));
+  stream->read = read;
+  stream->release = release;
+  stream->ctx = ctx;
+  stream->length = length;
+  WebKitURISchemeResponse *resp =
+      webkit_uri_scheme_response_new(G_INPUT_STREAM(stream), static_cast<gint64>(length));
+  g_object_unref(stream);
+  webkit_uri_scheme_response_set_status(resp, static_cast<guint>(status), nullptr);
+  apply_scheme_response_headers(resp, mime, headers);
   webkit_uri_scheme_request_finish_with_response(r->req, resp);
   g_object_unref(resp);
   drop_request(r);
