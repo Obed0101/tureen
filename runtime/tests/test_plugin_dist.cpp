@@ -197,9 +197,9 @@ TEST(registry_generation_and_staging) {
   auto sign_targets = build_sign_targets(stage.string(), "app/app", "app", infos);
   CHECK(sign_targets.size() == 2);
   if (sign_targets.size() == 2) {
-    CHECK_EQ(sign_targets[0].first, (stage / "app/app").string());
+    CHECK_EQ(fs::u8path(sign_targets[0].first).generic_string(), (stage / "app" / "app").generic_string());
     CHECK(sign_targets[0].second.empty());
-    CHECK_EQ(sign_targets[1].first, staged.string());
+    CHECK_EQ(fs::u8path(sign_targets[1].first).generic_string(), staged.generic_string());
     CHECK_EQ(sign_targets[1].second, std::string("echo"));
   }
   CHECK(fs::is_regular_file(staged));
