@@ -131,7 +131,6 @@ void reset() {
   g_screens.clear();
   g_cb = {};
   reset_modules();
-  reset_surfaces();
 }
 
 tureen_window *window(size_t i) { return i < g_windows.size() ? g_windows[i].get() : nullptr; }

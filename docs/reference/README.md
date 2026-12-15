@@ -21,7 +21,6 @@ Generated from the operation definitions in [`runtime/ops/`](../../runtime/ops/)
 | [`process`](process.md) | opt | 6 | Run the programs declared in modules.process.commands of tureen.json with typed arguments, repeated groups and optional blocks. There is no shell; the environment is built explicitly. |
 | [`shell`](shell.md) | std | 2 | Open URLs, files and folders with the user's default handler, and reveal them in the file manager. Spawning programs belongs to the process module. |
 | [`store`](store.md) | opt | 5 | A persistent key-value store per app, saved as JSON in the app data directory. |
-| [`surface`](surface.md) | opt | 7 | Present runtime-owned native surfaces below the WebView document layer. Experimental presentation-only slice: no application can supply its own frames until producer integration; platforms without a verified transparent backend report available false and return E_UNSUPPORTED. |
 | [`tray`](tray.md) | opt | 2 | A system tray icon with a tooltip and a menu (StatusNotifierItem on Linux, Shell_NotifyIcon on Windows). |
 | [`updater`](updater.md) | opt | 2 | Check for, download and install signed updates of a packaged app (modules.updater in tureen.json). Manifests are minisign-signed; files are checked by size and BLAKE3; the previous version is kept for rollback. |
 | [`window`](window.md) | core | 14 | Open, inspect and change app windows. Windows are addressed by label; operations without a label act on the calling window. |

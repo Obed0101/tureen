@@ -250,14 +250,8 @@ Value call_tool(const std::string &name, const Value &args, bool generic = true)
     Value r = Value::object();
     Value content = Value::array();
     content.push(std::move(img));
-    if (v->get("incomplete") && v->get("incomplete")->as_bool()) {
-      Value note = Value::object();
-      note.set("type", Value::string("text"));
-      note.set("text", Value::string("incomplete: native surfaces are present and are not composited into this image; see structuredContent.surfaces"));
-      content.push(std::move(note));
-    }
     r.set("content", std::move(content));
-    r.set("structuredContent",copy(*v,{"bytes","mime","incomplete","surfaces","visualMasks"}));
+    r.set("structuredContent",copy(*v,{"bytes","mime"}));
     r.set("isError", Value::boolean(false));
     return r;
   }

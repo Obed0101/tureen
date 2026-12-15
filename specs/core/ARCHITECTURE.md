@@ -163,23 +163,18 @@ tureen_status tureen_pal_scheme_register(const char *scheme, tureen_scheme_handl
 - Each operation reports `TUREEN_UNSUPPORTED` when a platform cannot provide it.
   Nothing silently succeeds.
 
-### Native surfaces (experimental first slice)
+### Native surfaces (rejected)
 
-An optional `surface` module presents runtime-owned native layers inside a
-window below the single WebView document layer, so an app-rendered preview
-can appear in a DOM-sized rectangle while DOM chrome and input stay in the
-WebView. The page controls placement and lifecycle through ordinary
-`surface.*` operations; trusted native producers supply frames through a
-separate frame data plane, and sidecar producers connect through the
-sidecar-first extensions binary plane rather than a second protocol. The core
-manager, PAL interface, operations, fake-PAL tests, dev tooling metadata
-contract and SDK DOM helper are implemented as an experimental,
-presentation-only slice; **no app can supply its own frames until producer
-integration**. S0a failed the public-API transparency gate on macOS 27.0.1,
-so macOS returns `E_UNSUPPORTED`; Linux/Windows wait on S0b/S0c. Details,
-gates, API and phased plan are in [NATIVE_SURFACES](NATIVE_SURFACES.md) and
-[ADR 0017](../decisions/0017-native-surface-presentation.md). WebGL2 and
-WebCodecs inside the WebView remain the baseline.
+An optional `surface` module was explored for presenting runtime-owned native
+layers inside a window below the WebView document layer, while DOM chrome and
+input stay in the WebView. S0a proved public-API `WKWebView` transparency
+over a sibling `CAMetalLayer` is unavailable on macOS 27.0.1; because
+cross-platform support is a hard constraint, the feature was **rejected**
+([NATIVE_SURFACES](NATIVE_SURFACES.md),
+[ADR 0017](../decisions/0017-native-surface-presentation.md)). No runtime
+surface code or operations exist. WebGL2 and WebCodecs inside the WebView
+(and WebGPU where available) remain the baseline; a native renderer can feed
+WebCodecs/canvas as an optional app/bridge stream, not a runtime surface API.
 
 ---
 

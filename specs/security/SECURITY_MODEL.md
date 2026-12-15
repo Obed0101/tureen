@@ -242,60 +242,24 @@ Phase 5 status ([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#implement
   ([Ship updates](../../docs/guides/updates.md)). **Plugins: not
   implemented** (later phases).
 
-### Native surfaces (experimental first slice)
+### Native surfaces (rejected)
 
-[NATIVE_SURFACES](../core/NATIVE_SURFACES.md) defines an optional
-desktop-only `surface` module. The control plane, core manager, PAL interface
-and fake-PAL tests are implemented as an experimental presentation-only
-slice; only the fake test PAL presents, and macOS/Linux/Windows report
-unavailable pending their platform gates. It follows the existing engine:
+[NATIVE_SURFACES](../core/NATIVE_SURFACES.md) explored an optional
+desktop-only `surface` module with `surface:read`/`surface:control`
+permissions, window-scoped geometry/lifecycle, a trusted frame sink and
+tooling metadata/completeness rules. S0a failed the public-API `WKWebView`
+transparency gate on macOS 27.0.1; with cross-platform as a hard constraint
+the feature was **rejected** ([ADR 0017](../decisions/0017-native-surface-presentation.md)).
+No `surface` permissions, operations, PAL surface ABI, frame sink or dev
+tooling changes exist in the runtime, and no private macOS API is used.
+WebGL2 + WebCodecs (and WebGPU where available) inside the WebView remains
+the baseline. The design record retains the security constraints for any
+future proposal: ordinary permissions/scopes, no page-supplied pixels or OS
+handles, public APIs only, deterministic lifecycle cleanup, lossless
+surface-loss events, validation of untrusted sidecar frames if a data-plane
+integration is ever designed, and plugin ABI v1 frozen.
 
-- `surface:read` and `surface:control` are ordinary permissions bound to
-  windows and origins; deny rules win and sub-frames get no IPC. A page can
-  create and place only surfaces owned by its own window/document; targeting
-  another window needs that label in scope. `surface.getCapabilities`
-  requires `surface:read` and the window scope; it is not always callable.
-  `os.supports` remains the compiled platform-table check only, not a runtime
-  capability query.
-- Page JavaScript controls only logical rectangles, rounded-corner clip,
-  visibility, z-order among surfaces and destroy. It cannot supply pixels,
-  pointers, file descriptors, OS handles or arbitrary shared memory. **No
-  app can supply its own frames until producer integration**; the first slice
-  exposes only a trusted in-process CPU sink and a dev-runtime-only test
-  producer. Sidecar frame submission goes through the extensions binary data
-  plane, never JSON; OS-handle transport belongs to that design and a future
-  plugin ABI v2, not this module.
-- Surfaces always stack above the window background and below the WebView
-  document layer. Page snapshots do not read native pixels. For v1,
-  `ui.screenshot` returns `incomplete: true` with `surfaces` metadata and
-  `visualMasks` whenever surfaces are present; it never returns an unflagged
-  WebView-only PNG. Snapshots and evidence bundles include surface metadata
-  and masks. Dev-only frame capture, if added later, stays out of release
-  runtimes and follows screenshot redaction rules; `ui.act` targets the DOM
-  placeholder.
-- Frame descriptors and handles from sidecars are untrusted input: validate
-  format, dimensions, stride, byte length, overflow and handle type before
-  copy or import. The implemented core validates exact stride/byte length,
-  dimensions, format, color space and overflow; limits are 8 surfaces per
-  window, 16384 max dimension, 33,554,432 pixel area and z -64..64. Destroy
-  surfaces deterministically on navigation, window close and quit, and drop
-  late frames. Emit `surface.lost` at most once, lossless; the page cannot
-  spoof that native event through `event.emit`. Producer crash/GPU-reset
-  tests wait for platform backends.
-- In-process plugins and the runtime are not sandboxed from each other; a
-  plugin crash can still crash the app. Sidecars remain the crash-isolation
-  boundary. Plugin ABI v1 stays frozen; future drawable/handle extensions
-  need an additive v2 design.
-- WebView transparency over a sibling native layer is a hard gate per
-  platform; a platform without a supported public transparent path returns
-  `E_UNSUPPORTED` rather than using private APIs or a silent fallback. macOS
-  S0a failed on macOS 27.0.1 ([RESULTS](../../experiments/native-surface/RESULTS.md)),
-  so macOS returns `available: false` / `public-api-transparency-unavailable`
-  and `E_UNSUPPORTED`. Minimal profile stays untouched.
-
-Status: **experimental first slice implemented for the control plane and
-fake-PAL tests; no production platform backend available yet**. No app frame
-source exists until producer integration.
+Status: **rejected, not implemented**.
 
 ## Memory safety
 

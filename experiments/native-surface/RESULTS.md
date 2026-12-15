@@ -33,13 +33,14 @@ switch (**VERIFIED (doc)**,
 No public `WKWebView` transparency property exists in the macOS 27 SDK
 headers inspected.
 
-**Gate decision (settled decision 2):** public-API WKWebView transparency
-over a sibling `CAMetalLayer` is not available on macOS as tested. macOS
-native surface presentation returns `E_UNSUPPORTED` (capabilities
-`available: false`, reason `public-api-transparency-unavailable`). No private
-KVC is used by the runtime. ADR 0017 remains **Proposed**; macOS can be
-revisited with a separate ADR if a public API path appears. WebGL2 +
-WebCodecs remains the macOS baseline.
+**Gate decision:** public-API `WKWebView` transparency over a sibling
+`CAMetalLayer` is not available on macOS as tested. Because cross-platform
+support is a hard constraint, the native surface presentation feature was
+**rejected** ([ADR 0017](../../specs/decisions/0017-native-surface-presentation.md));
+no surface module or PAL code was merged. A future proposal needs a new ADR
+and S0a retry only if Apple exposes a public transparency API or a separate
+non-embedded preview-window feature is proposed. WebGL2 + WebCodecs (and
+WebGPU where available) remains the baseline.
 
 ### Limits of the evidence
 
@@ -55,24 +56,26 @@ WebCodecs remains the macOS baseline.
 
 ## S0b Linux — NOT RUN
 
-Needs a Linux host with a composited Wayland or X11 session, WebKitGTK and a
-DRM render node (or an explicit CPU/dev backend) to test `GtkOverlay` /
+Not run: the feature was rejected after S0a failed. If revived, needs a
+Linux host with a composited Wayland or X11 session, WebKitGTK and a DRM
+render node (or an explicit CPU/dev backend) to test `GtkOverlay` /
 `GtkGLArea` below `WebKitWebView`, RGBA visual, `app-paintable` and
-`webkit_web_view_get_snapshot`. The runtime currently reports capabilities
-unavailable with reason `linux-compositor-spike-pending` and creates no
-surface.
+`webkit_web_view_get_snapshot`. X11 without a compositor must return
+`E_UNSUPPORTED`; no silent software fallback.
 
 ## S0c Windows — NOT RUN
 
-Needs a Windows host with WebView2 to compare windowed transparent,
-Window-to-Visual (including whether host-controlled visual interleaving is
-possible) and full composition hosting. The runtime currently reports
-capabilities unavailable with reason `windows-hosting-spike-pending` and
-creates no surface.
+Not run: the feature was rejected after S0a failed. If revived, needs a
+Windows host with WebView2 to compare windowed transparent, Window-to-Visual
+(including whether host-controlled visual interleaving is actually possible)
+and full composition hosting with input/IME/drag-drop/focus/accessibility
+coverage; preference is windowed transparent, then Window-to-Visual, then
+full composition only if unavoidable, otherwise `E_UNSUPPORTED`.
 
 ## S0d data plane — NOT RUN
 
-Frame-header/backpressure/cancellation semantics are designed with the
-Native Extensions Design; the first slice only has the trusted in-process CPU
-sink and a dev-only test producer. No sidecar frames or OS handles are
-transferred.
+Not run: no frame producer or surface implementation exists. If revived,
+frame-header/backpressure/cancellation semantics should be coordinated with
+the Native Extensions Design so surfaces add an adapter rather than a second
+sidecar protocol; ABI v1 stays frozen and no app can supply frames until
+producer integration.

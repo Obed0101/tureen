@@ -146,33 +146,17 @@ allows it.
   module for background logic remains a research question with its own
   experiment (size, startup, security) before any commitment.
 
-## Native surfaces and frame producers
+## Native surfaces and frame producers (rejected)
 
-[NATIVE_SURFACES](NATIVE_SURFACES.md) defines a built-in optional
-`surface` module for presenting native frames inside a window below its
-WebView document layer. The control plane, PAL interface and core manager
-are implemented as an experimental presentation-only slice; **no app can
-supply its own frames until producer integration**. Keep the boundaries
-separate:
-
-- **Presentation is runtime-owned.** The built-in module and PAL own the
-  native view/layer, geometry, clipping, z-order, input invariant (DOM stays
-  on top) and lifecycle. Plugins and sidecars do not attach views or widgets
-  to Tureen windows.
-- **Control plane.** Surface operations are ordinary registry operations
-  with permissions and window scopes, not plugin ABI calls.
-- **Frame data plane.** The first slice has a trusted in-process CPU sink
-  and a dev-only test producer only. Sidecars cannot own window views; after
-  producer integration they feed frames through the sidecar binary data
-  plane (CPU or shared-memory frames first; OS-handle transport only if the
-  extensions design adds one), or send encoded streams to WebCodecs for the
-  DOM baseline. Do not define a second sidecar transport in the surface
-  module; coordinate frame header/backpressure/cancellation semantics with
-  extensions early. GPU handle import is post-1.0.
-- **ABI v1 stays frozen.** An in-process plugin drawable or GPU handle import
-  requires an additive future v2 entry or appended host callbacks, designed
-  with the plugin loader and the sidecar-first extensions work. The surface
-  module must not change v1 structs or offsets.
+[NATIVE_SURFACES](NATIVE_SURFACES.md) explored a built-in optional `surface`
+module for presenting native frames inside a window below its WebView
+document layer, and a separate trusted frame data plane. **The feature was
+rejected** after the S0a macOS public-API transparency gate failed and the
+cross-platform requirement could not be met; no surface module, PAL ABI or
+frame-sink integration exists. Plugin C ABI v1 stays frozen and unchanged.
+Any future native renderer integration should be an app/bridge concern (for
+example feeding WebCodecs/canvas) or a new proposal, not a plugin-root view
+embedding API.
 
 ## Trust and validation
 

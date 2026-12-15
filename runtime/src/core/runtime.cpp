@@ -316,9 +316,6 @@ struct RuntimeImpl {
   std::function<void(json::Value)> dev_trace;
   std::function<void()> last_window_closed;
   std::vector<std::function<void(uint64_t)>> window_closed;
-  std::vector<std::function<void(uint64_t)>> document_changed;
-  std::vector<std::function<void(uint64_t)>> geometry_changed;
-  std::shared_ptr<SurfaceManager> surface_manager;
   std::map<uint64_t, std::vector<SessionGrant>> grants;  // by window id
   uint64_t next_grant = 1;
   std::vector<std::string> private_paths;  // normalized; scope checks deny these
@@ -1117,16 +1114,6 @@ void Runtime::on_event(std::string name, std::function<void(uint64_t, const json
 void Runtime::on_last_window_closed(std::function<void()> fn) { impl_->last_window_closed = std::move(fn); }
 
 void Runtime::on_window_closed(std::function<void(uint64_t)> fn) { impl_->window_closed.push_back(std::move(fn)); }
-void Runtime::on_document_changed(std::function<void(uint64_t)> fn) {
-  impl_->document_changed.push_back(std::move(fn));
-}
-void Runtime::on_window_geometry_changed(std::function<void(uint64_t)> fn) {
-  impl_->geometry_changed.push_back(std::move(fn));
-}
-void Runtime::set_surface_manager(std::shared_ptr<SurfaceManager> manager) {
-  impl_->surface_manager = std::move(manager);
-}
-SurfaceManager *Runtime::surface_manager() const { return impl_->surface_manager.get(); }
 
 void Runtime::add_private_path(std::string path) {
   auto normalized = policy::normalize_scope_path(path);
@@ -1842,9 +1829,7 @@ bool Runtime::set_window_title(uint64_t id, const std::string &title) {
 
 bool Runtime::set_window_size(uint64_t id, int width, int height) {
   WindowState *w = impl_->window(id);
-  if (!w || tureen_pal_window_set_size(w->pal, width, height) != TUREEN_OK) return false;
-  for (auto &fn : impl_->geometry_changed) fn(id);
-  return true;
+  return w && tureen_pal_window_set_size(w->pal, width, height) == TUREEN_OK;
 }
 
 bool Runtime::set_window_maximized(uint64_t id, bool maximized) {
@@ -1957,9 +1942,7 @@ void Runtime::quit(int code) {
 void Runtime::handle_window_geometry(tureen_window *pw) {
   RuntimeImpl &im = *impl_;
   WindowState *w = im.window(pw);
-  if (!w) return;
-  for (auto &fn : im.geometry_changed) fn(w->id);
-  if (!w->persist_state || !im.window_state_usable) return;
+  if (!w || !w->persist_state || !im.window_state_usable) return;
   // Debounce: a drag or resize produces a burst of callbacks.
   im.cancel_timer(w->state_timer);
   w->state_timer = im.start_timer(500, TimerKind::WindowState, w->id, 0);
@@ -2145,7 +2128,6 @@ void Runtime::handle_document(tureen_window *pw) {
   RuntimeImpl &im = *impl_;
   WindowState *w = im.window(pw);
   if (!w) return;
-  for (auto &fn : im.document_changed) fn(w->id);
   // Navigation or reload: every call and stream of the old document ends.
   std::vector<std::shared_ptr<CallState>> calls;
   for (auto &kv : w->calls) calls.push_back(kv.second);

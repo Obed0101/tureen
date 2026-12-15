@@ -28,7 +28,7 @@ Evidence vocabulary used throughout: **VERIFIED**, **REPORTED**,
 | | [API_DESIGN](core/API_DESIGN.md) | Operation registry, naming, errors, module catalog, config |
 | | [RUNTIME_DISTRIBUTION](core/RUNTIME_DISTRIBUTION.md) | Store, GC, verification, packaging, SBOM |
 | | [PLUGIN_SYSTEM](core/PLUGIN_SYSTEM.md) | JS, native (C ABI) and sidecar plugins |
-| | [NATIVE_SURFACES](core/NATIVE_SURFACES.md) | Native surface presentation: feasibility, platform matrix, API, data plane and experimental first-slice implementation status (proposed ADR) |
+| | [NATIVE_SURFACES](core/NATIVE_SURFACES.md) | Native surface presentation: rejected design record, platform matrix, API/data-plane sketch and S0a experiment evidence |
 | | [LANGUAGE_EVALUATION](core/LANGUAGE_EVALUATION.md) | Runtime language choice (hardened C++), Phase 1 results |
 | Security | [SECURITY_MODEL](security/SECURITY_MODEL.md) | Runtime threat model, capabilities, memory safety |
 | | [DEVELOPMENT_SECURITY](security/DEVELOPMENT_SECURITY.md) | Roles, pairing crypto, exposure, release verification |

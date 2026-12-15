@@ -26,7 +26,6 @@
 #include "check.h"
 #include "pal_cocoa_internal.h"
 #include "tureen/pal_modules.h"
-#include "tureen/pal_surface.h"
 
 // Test access to the drop filter of the WebView (pal_cocoa_modules.mm).
 @interface TureenWebView (Test)
@@ -1466,32 +1465,6 @@ TEST(dev_origin_asset_subresource) {  // The dev server origin is http://127.0.0
   if (w) tureen_pal_window_close(w);
   settle(0.3);
   [g_w->win makeKeyAndOrderFront:nil];
-}
-
-TEST(native_surfaces_unavailable_public_api_gate) {
-  // S0a: public-API WKWebView transparency over a sibling CAMetalLayer failed
-  // on macOS, so the PAL reports unavailable and creates no surface.
-  tureen_surface_caps caps{};
-  CHECK(tureen_pal_surface_capabilities(g_w, &caps) == TUREEN_OK);
-  CHECK(!caps.available);
-  CHECK(caps.reason != nullptr && std::string(caps.reason) == "public-api-transparency-unavailable");
-  tureen_surface_desc d{};
-  d.width = 16;
-  d.height = 16;
-  d.format = TUREEN_SURFACE_FORMAT_BGRA8;
-  d.color_space = TUREEN_SURFACE_COLOR_SPACE_SRGB;
-  d.rect = {0, 0, 16, 16};
-  d.visible = 1;
-  tureen_surface *s = nullptr;
-  CHECK(tureen_pal_surface_create(g_w, &d, &s) == TUREEN_UNSUPPORTED);
-  CHECK(s == nullptr);
-  std::vector<uint8_t> pixels(16 * 16 * 4, 0);
-  tureen_surface_frame_desc f{};
-  f.width = f.height = 16;
-  f.stride = 16 * 4;
-  f.format = d.format;
-  f.color_space = d.color_space;
-  CHECK(tureen_pal_surface_submit_cpu(nullptr, &f, pixels.data(), pixels.size()) == TUREEN_UNSUPPORTED);
 }
 
 int main() {

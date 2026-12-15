@@ -82,22 +82,6 @@ void set_start_drag_status(tureen_status status);  // default TUREEN_OK
 void reset_screens();
 void add_screen(int x, int y, int width, int height);
 
-// ---- native surface PAL (fake_pal_surface.cpp) ----
-struct SurfaceView {
-  int width = 0, height = 0, format = 0, color_space = 0;
-  double rect_x = 0, rect_y = 0, rect_w = 0, rect_h = 0, corner_radius = 0;
-  bool visible = true;
-  int z = 0, frames = 0;
-  std::string last_frame;
-};
-void reset_surfaces();  // called by reset()
-void set_surface_available(bool available, std::string reason = {});
-int surfaces_created();
-int surfaces_destroyed();
-int surface_submit_calls();
-int surface_submit_rejected();
-std::vector<SurfaceView> surfaces();  // live surfaces in creation order
-
 // ---- standard-module services (fake_pal_modules.cpp) ----
 // Answers are queued before the call; dialogs answer on the next drain.
 void next_file_dialog(std::vector<std::string> paths);  // empty: cancelled

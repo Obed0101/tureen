@@ -11,15 +11,14 @@ Hardened C++17 per [ADR 0004](../specs/decisions/0004-runtime-language.md).
 |---|---|
 | `include/tureen/pal.h` | Platform abstraction layer: internal C ABI |
 | `include/tureen/pal_modules.h` | PAL services for the Phase 6 modules: dialogs, clipboard, URLs, notifications, menus, drops, tray, HTTP, single instance |
-| `include/tureen/pal_surface.h` | Internal PAL interface for native surface presentation (ADR 0017); macOS/Linux/Windows report unavailable pending gates, fake PAL presents in tests |
-| `src/core/` | JSON parser, IPC envelope, calls, cancellation, timeouts, streams, events, asset serving; operation specs and validator (`ops`), capability engine (`policy`), `tureen.json` parser (`manifest`), app directories, `.tpak` asset packs (`pack`), native surface manager (`surface`) |
+| `src/core/` | JSON parser, IPC envelope, calls, cancellation, timeouts, streams, events, asset serving; operation specs and validator (`ops`), capability engine (`policy`), `tureen.json` parser (`manifest`), app directories, `.tpak` asset packs (`pack`) |
 | `ops/` | Operation definitions ([ADR 0008](../specs/decisions/0008-operation-definitions.md)) |
 | `tools/opgen.cpp` | `tureen-opgen`: generates `src/generated/ops.cpp`, the [TypeScript SDK](../sdk/api/README.md) and the [reference docs](../docs/reference/README.md) |
 | `src/generated/` | Generated operation tables. Do not edit; run the `generate` target |
-| `src/modules/` | Core modules (`app`, `window`, `event`, `path`, `os`) in `tureen_modules`; the Phase 6 modules in `tureen_std_modules` (`fs`, `store`, `log`, `process`, `dialog`, `clipboard`, `shell`, `notification`, `menu`, `dragdrop`, `tray`, `http`, `deeplink`, `updater`, experimental `surface`) |
+| `src/modules/` | Core modules (`app`, `window`, `event`, `path`, `os`) in `tureen_modules`; the Phase 6 modules in `tureen_std_modules` (`fs`, `store`, `log`, `process`, `dialog`, `clipboard`, `shell`, `notification`, `menu`, `dragdrop`, `tray`, `http`, `deeplink`, `updater`) |
 | `src/js/bridge.js` | Page bridge injected at document start: `window.__tureen` |
 | `src/js/dev_bridge.js` | Dev bridge, only in `tureen-dev-runtime`: console capture, snapshots, actions, stylesheet swaps, Vite HMR results |
-| `apps/devruntime/` | `tureen-dev-runtime`: loads a project from disk or a loopback dev server for `tureen dev`; dev-only surface test producer (`TUREEN_DEV_SURFACE_TEST`) and surface metadata/incomplete screenshot contract |
+| `apps/devruntime/` | `tureen-dev-runtime`: loads a project from disk or a loopback dev server for `tureen dev` |
 | `apps/runtime/` | `tureen-runtime`: the generic release runtime; loads `<name>.tpak` next to itself ([ADR 0009](../specs/decisions/0009-runtime-store-and-pack-formats.md)) |
 | `cmake/deps.cmake` | zstd and BLAKE3, fetched with pinned hashes ([notices](../THIRD_PARTY_NOTICES.md)) |
 | `src/pal/linux/` | GTK 3 + WebKitGTK 2.40+ (`webkit2gtk-4.1`); the module services use GTK, GIO D-Bus and libsoup 3 |

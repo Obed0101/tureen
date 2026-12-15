@@ -16,7 +16,6 @@ export * as path from "./path.js";
 export * as process from "./process.js";
 export * as shell from "./shell.js";
 export * as store from "./store.js";
-export * as surface from "./surface.js";
 export * as tray from "./tray.js";
 export * as updater from "./updater.js";
 export * as window from "./window.js";

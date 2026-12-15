@@ -80,16 +80,12 @@ Every failing test, and any `evidence.collect` call, produces a directory:
 
 ## Visual testing
 
-- Native surfaces ([NATIVE_SURFACES](../core/NATIVE_SURFACES.md),
-  experimental first slice) are outside the DOM and the WebView snapshot. The
-  v1 hard contract is implemented: whenever surfaces are present,
-  `ui.screenshot` returns `incomplete: true` with `surfaces` metadata and
-  `visualMasks`; it never returns an unflagged WebView-only PNG. Evidence
-  bundles record `screenshotIncomplete`, `surfaces` and `visualMasks`.
-  Snapshot results carry the same `surfaces` metadata list (dev runtime only,
-  no native pixels); `ui.act` targets the DOM placeholder, and apps must not
-  expect native pixels to become DOM nodes. Dev-only frame capture is a later
-  follow-up under existing redaction rules.
+- Native surfaces ([NATIVE_SURFACES](../core/NATIVE_SURFACES.md)) were
+  rejected after S0a failed the macOS public-API transparency gate; no
+  surface operations or tooling changes exist. If a separate native preview
+  window is ever proposed, its screenshot/evidence contract must flag
+  incomplete images and include metadata/masks rather than presenting a
+  WebView-only image as complete.
 - Screenshot comparison per engine: baselines stored per target
   (`macos-arm64/webkit`, `windows-x64/webview2`, …) because engines render
   differently.

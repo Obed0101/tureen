@@ -236,18 +236,8 @@ int screenshot_main(const std::vector<std::string> &argv) {
   r.set("path", Value::string(out));
   r.set("bytes", Value::number(static_cast<int64_t>(bytes->size())));
   r.set("mime", Value::string("image/png"));
-  bool incomplete = false;
-  if (const Value *inc = v->get("incomplete"); inc && inc->is_bool()) {
-    incomplete = inc->as_bool();
-    r.set("incomplete", Value::boolean(incomplete));
-  }
-  if (const Value *surfaces = v->get("surfaces")) r.set("surfaces", *surfaces);
-  if (const Value *masks = v->get("visualMasks")) r.set("visualMasks", *masks);
   if (c->json_out)
     print_ok(r);
-  else if (incomplete)
-    std::printf("%s (%zu bytes, incomplete: native surfaces are not composited into this image)\n", out.c_str(),
-                bytes->size());
   else
     std::printf("%s (%zu bytes)\n", out.c_str(), bytes->size());
   return 0;

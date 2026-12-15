@@ -115,31 +115,18 @@ same route.
   or missing token. It exists only in `tureen-dev-runtime`: the release
   runtime, `tureen build` output and the CLI open no listener.
 
-### Native surfaces (experimental first slice)
+### Native surfaces (rejected)
 
-[NATIVE_SURFACES](NATIVE_SURFACES.md) defines the optional `surface` module
-(`surface:read` and `surface:control`) for presenting runtime-owned native
-layers below the WebView document layer. The page controls only logical
-rectangles, rounded-corner clipping, visibility, z-order among surfaces and
-lifecycle through [`runtime/ops/surface.json`](../../runtime/ops/surface.json);
-the generated SDK is [`sdk/api/src/surface.ts`](../../sdk/api/src/surface.ts).
-Trusted native producers supply frames through a separate frame data plane,
-not page-supplied handles or pixels. `surface.getCapabilities` requires
-`surface:read` and the window scope; it is not always callable.
-`os.supports("surface.create")` remains the compiled platform-table check
-only; apps use `getCapabilities()` and fall back when unavailable.
-
-This is an **experimental presentation-only slice**: no app can supply its own
-frames until producer integration. Only the trusted in-process CPU sink and a
-dev-only test producer exist. The module is desktop-only in v1 and returns
-`E_UNSUPPORTED` where the platform, compositor or build profile cannot
-present. S0a failed the public-API transparency gate on macOS 27.0.1, so
-macOS reports `available: false` (`public-api-transparency-unavailable`);
-Linux and Windows report pending-spike reasons until S0b/S0c. WebGL2 and
-WebCodecs inside the WebView remain the baseline. The hand-written
-`measureSurfaceRect` / `trackSurfaceElement` DOM helpers live in
-`core.ts`; visual-test/screenshot metadata rules are in
-[NATIVE_SURFACES](NATIVE_SURFACES.md#9-testing-observability-and-benchmarks).
+[NATIVE_SURFACES](NATIVE_SURFACES.md) explored an optional `surface` module
+(`surface:read` / `surface:control`) for presenting runtime-owned native
+layers below the WebView document layer. S0a failed the public-API
+transparency gate on macOS 27.0.1, and because cross-platform support is a
+hard constraint the feature was **rejected** (15 December 2026, see
+[ADR 0017](../decisions/0017-native-surface-presentation.md)). No
+`surface` operations, permissions, SDK module or runtime code exist; the
+module catalog entry is retained only as a rejected design record. Use
+WebGL2 + WebCodecs (and WebGPU where available) inside the WebView as the
+baseline.
 
 ## Errors
 
@@ -165,7 +152,7 @@ Tier legend: **core** = in every runtime; **std** = in the `standard` profile;
 |---|---|---|---|
 | `app` | core | info, exit, restart, lifecycle events, single instance | |
 | `window` | core | create/close, multi-window, size/position, show/hide, decorations, transparency, fullscreen, focus, events | multi-webview later |
-| `surface` | opt | native surface presentation inside a window's DOM bounds: create/place/clip/visibility/z-order/destroy, capabilities | experimental presentation-only slice; no app frames until producer integration; macOS/Linux/Windows unavailable pending gates; see [NATIVE_SURFACES](NATIVE_SURFACES.md) |
+| `surface` | opt | native surface presentation inside a window's DOM bounds: create/place/clip/visibility/z-order/destroy, capabilities | rejected after S0a macOS public-API transparency failure; not implemented; see [NATIVE_SURFACES](NATIVE_SURFACES.md) |
 | `event` | core | emit/listen across windows and native | |
 | `path` | core | app data/config/cache/log dirs, home, temp, resource and executable dirs | no filesystem access by itself |
 | `os` | core | platform, arch, version, locale, `supports()` | |

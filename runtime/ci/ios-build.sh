@@ -71,8 +71,8 @@ src="$runtime/src"
 xcrun --sdk "$sdk" clang++ -target "$arch-apple-ios15.0$suffix" -isysroot "$sysroot" \
   -std=c++17 -fobjc-arc -O2 -fstack-protector-strong -DTUREEN_IOS_DEV="$dev" \
   -I"$runtime/include" -I"$runtime/apps/common" -I"$src/core" -I"$src/modules" \
-  "$ios/main.mm" "$ios/pal_ios.mm" "$src/pal/pal_modules_unsupported.cpp" "$src/pal/pal_surface_unsupported.cpp" "$out/bridge.cpp" \
-  "$src"/core/{json,manifest,policy,ops,app_dirs,runtime,surface,util}.cpp "$src/generated/ops.cpp" \
+  "$ios/main.mm" "$ios/pal_ios.mm" "$src/pal/pal_modules_unsupported.cpp" "$out/bridge.cpp" \
+  "$src"/core/{json,manifest,policy,ops,app_dirs,runtime,util}.cpp "$src/generated/ops.cpp" \
   "$src/modules/core_modules.cpp" -framework Foundation -framework UIKit -framework WebKit \
   -Wl,-dead_strip -o "$app/Tureen"
 chmod -R a+rX "$app"

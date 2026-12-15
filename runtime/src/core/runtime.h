@@ -88,7 +88,6 @@ struct Result {
 };
 
 class Runtime;
-class SurfaceManager;
 struct CallState;
 struct RuntimeImpl;
 
@@ -343,14 +342,6 @@ class Runtime {
   std::vector<grants::Entry> persisted_grants(uint64_t window_id) const;
   // Called on the main thread after a window closed (its calls are gone).
   void on_window_closed(std::function<void(uint64_t window_id)> fn);
-  // Optional native surface manager (ADR 0017), installed by the surface
-  // module in full profiles and dev runtimes; null in minimal/standard builds.
-  void set_surface_manager(std::shared_ptr<SurfaceManager> manager);
-  SurfaceManager *surface_manager() const;
-  // Native lifecycle hooks for optional modules: document changed and window
-  // geometry changed (window close uses on_window_closed).
-  void on_document_changed(std::function<void(uint64_t window_id)> fn);
-  void on_window_geometry_changed(std::function<void(uint64_t window_id)> fn);
   // The PAL window of a window id and back (nullptr / 0 if gone).
   tureen_window *native_window(uint64_t window_id) const;
   uint64_t window_id_of(tureen_window *w) const;

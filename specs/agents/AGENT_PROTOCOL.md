@@ -58,18 +58,14 @@ tree:
 Options: `scope` (ref or selector), `depth`, `mode` (`ax`, `dom`, `ax+dom`),
 `boxes` (bounding boxes), `find` (text/regex search returning only matches).
 
-Native surfaces ([NATIVE_SURFACES](../core/NATIVE_SURFACES.md)) are not DOM
-nodes. The dev-runtime contract is implemented for the experimental
-presentation-only slice: `ui.snapshot`/`ui.find`/`ui.waitFor` include a
-`surfaces` list (id, clipped rect, visibility, pixel size, z, hasFrame) and
-`visualMasks` rects; `ui.screenshot` returns `incomplete: true` with
-`surfaces` and `visualMasks` whenever surfaces are present and never returns
-an unflagged WebView-only PNG. Evidence bundles record
-`screenshotIncomplete`, `surfaces` and `visualMasks`. Apps still provide a
-DOM placeholder over the rect for semantics and input; `ui.act` targets that
-DOM placeholder. Dev-only frame capture is a later follow-up under existing
-redaction rules. No production platform backend presents yet (macOS S0a
-failed public-API transparency; Linux/Windows spikes pending).
+Native surfaces ([NATIVE_SURFACES](../core/NATIVE_SURFACES.md)) were
+explored as a dev-runtime contract (`surfaces` metadata in `ui.snapshot`,
+`incomplete: true` plus `surfaces` in `ui.screenshot`), but the feature was
+rejected after S0a failed the macOS public-API transparency gate. No surface
+operations or metadata fields exist; existing WebView snapshot/screenshot
+behavior is unchanged. If native preview is revisited as a separate feature,
+the tooling must still flag incomplete images and not present a WebView-only
+PNG as the complete UI.
 
 ## Operations exposed to agents
 

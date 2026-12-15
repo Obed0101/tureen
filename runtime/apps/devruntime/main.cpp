@@ -26,11 +26,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
-#include <utility>
 
 #include <csignal>
 #include <memory>
@@ -50,9 +48,7 @@
 #include "std_modules.h"
 #include "manifest.h"
 #include "runtime.h"
-#include "surface.h"
 #include "history.h"
-#include "surface_test_producer.h"
 #ifdef TUREEN_DEV_ASSET_SERVER
 #include "dev_asset_server.h"
 #endif
@@ -226,35 +222,7 @@ class DevHost {
   std::mutex write_mu;
   bool reloading = false;
   bool replay = false;
-  std::map<int64_t, std::pair<uint64_t, std::string>> page_ops;  // host request id -> window, page op
   std::string asset;  // last asset served; the PAL copies it before the next one
-
-  Value surface_metadata(uint64_t window_id) {
-    auto *manager = rt.surface_manager();
-    return manager ? manager->metadata(window_id) : Value::array();
-  }
-
-  Value visual_masks(const Value &surfaces) {
-    Value masks = Value::array();
-    if (!surfaces.is_array()) return masks;
-    for (const auto &s : surfaces.items()) {
-      if (!s.is_object() || !s.get("visible") || !s.get("visible")->as_bool()) continue;
-      const Value *rect = s.get("rect");
-      if (!rect || !rect->is_object()) continue;
-      Value m = Value::object();
-      for (const char *k : {"x", "y", "width", "height"})
-        if (const Value *v = rect->get(k)) m.set(k, *v);
-      masks.push(std::move(m));
-    }
-    return masks;
-  }
-
-  void attach_surface_metadata(Value &result, uint64_t window_id) {
-    if (!result.is_object()) result = Value::object();
-    Value surfaces = surface_metadata(window_id);
-    result.set("surfaces", surfaces);
-    result.set("visualMasks", visual_masks(surfaces));
-  }
 #ifdef TUREEN_DEV_ASSET_SERVER
   std::unique_ptr<tureen::dev::AssetServer> asset_server;  // dev pages only
 
@@ -532,7 +500,6 @@ class DevHost {
       const Value *pop = args.get("op");
       if (!w) return fail(id, "E_NOT_FOUND", "no such window");
       if (!pop || !pop->is_string()) return fail(id, "E_INVALID_ARGUMENT", "page needs op");
-      if (auto pid = id.as_int()) page_ops[*pid] = {*w, pop->text()};
       const Value *pargs = args.get("args");
       std::string js = "window.__tureen_dev&&window.__tureen_dev.run(" + json::write(id) + "," + json::write(*pop) +
                        "," + (pargs ? json::write(*pargs) : std::string("{}")) + ");";
@@ -551,21 +518,12 @@ class DevHost {
     } else if (op == "screenshot") {
       auto w = target(args);
       if (!w) return fail(id, "E_NOT_FOUND", "no such window");
-      Value surfaces = surface_metadata(*w);
-      Value masks = visual_masks(surfaces);
-      if (!rt.snapshot_window(*w, [this, id, surfaces = std::move(surfaces), masks = std::move(masks)](
-                                      bool ok, std::string png) {
+      if (!rt.snapshot_window(*w, [this, id](bool ok, std::string png) {
             if (!ok) return fail(id, "E_INTERNAL", "snapshot failed");
             Value v = Value::object();
             v.set("mime", Value::string("image/png"));
             v.set("bytes", Value::number(static_cast<int64_t>(png.size())));
             v.set("base64", Value::string(base64(png)));
-            // Hard contract: a WebView-only PNG is never returned unflagged
-            // when surfaces are present.
-            bool present = surfaces.is_array() && !surfaces.items().empty();
-            v.set("incomplete", Value::boolean(present));
-            v.set("surfaces", surfaces);
-            v.set("visualMasks", masks);
             reply(id, std::move(v));
           }))
         fail(id, "E_UNSUPPORTED", "screenshots are not available on this platform");
@@ -759,28 +717,8 @@ int main(int argc, char **argv) {
       Value r = Value::object();
       r.set("id", *payload.get("id"));
       const Value *ok = payload.get("ok");
-      bool good = ok && ok->is_bool() && ok->as_bool();
-      r.set("ok", Value::boolean(good));
-      bool attach = false;
-      uint64_t attach_window = 0;
-      if (auto pid = payload.get("id")->as_int()) {
-        auto it = h.page_ops.find(*pid);
-        if (it != h.page_ops.end()) {
-          const std::string &op = it->second.second;
-          attach = good && (op == "snapshot" || op == "waitFor");
-          attach_window = it->second.first;
-          h.page_ops.erase(it);
-        }
-      }
-      if (const Value *x = payload.get("value")) {
-        if (attach && x->is_object()) {
-          Value value = *x;
-          h.attach_surface_metadata(value, attach_window);
-          r.set("value", std::move(value));
-        } else {
-          r.set("value", *x);
-        }
-      }
+      r.set("ok", Value::boolean(ok && ok->is_bool() && ok->as_bool()));
+      if (const Value *x = payload.get("value")) r.set("value", *x);
       if (const Value *x = payload.get("error")) r.set("error", *x);
       h.send(r);
       return;
@@ -812,14 +750,8 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "tureen-dev-runtime: cannot open windows\n");
     return 4;
   }
-  std::unique_ptr<tureen::dev::SurfaceTestProducer> surface_producer;
-  if (const char *test = env("TUREEN_DEV_SURFACE_TEST"); test && std::string(test) != "0") {
-    surface_producer = std::make_unique<tureen::dev::SurfaceTestProducer>();
-    surface_producer->start(h.rt);
-  }
   std::thread reader(&DevHost::reader, &h);
   int rc = h.rt.run();
-  if (surface_producer) surface_producer->stop();
 #ifdef TUREEN_DEV_ASSET_SERVER
   h.stop_assets();
 #endif

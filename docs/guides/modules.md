@@ -345,36 +345,3 @@ import { log } from "@tureen/api";
 
 await log.write({ level: "info", message: "export finished", fields: { items: 3 } });
 ```
-
-## surface (experimental)
-
-Permissions `surface:read`, `surface:control`; scope `window` (value on the
-optional `window` label). This is an **experimental presentation-only
-first slice**: no application can supply its own frames until producer
-integration, and no production platform backend is available yet. macOS
-failed the S0a public-API transparency gate and returns `available: false`
-(`public-api-transparency-unavailable`) / `E_UNSUPPORTED`; Linux and Windows
-report pending-spike reasons. Minimal profile has no `surface` module.
-
-```ts
-import { surface, trackSurfaceElement } from "@tureen/api";
-
-const caps = await surface.getCapabilities();
-if (caps.available) {
-  const placeholder = document.querySelector("#preview")!;
-  await surface.create({
-    id: "preview",
-    width: 1920,
-    height: 1080,
-    rect: { x: 0, y: 0, width: 960, height: 540 },
-  });
-  const stop = trackSurfaceElement("preview", placeholder, { cornerRadius: 8 });
-  // On teardown: stop(); await surface.destroy({ id: "preview" });
-}
-```
-
-`surface.getCapabilities` requires `surface:read` and the window scope.
-`os.supports("surface.create")` only checks the compiled platform table; use
-`getCapabilities()` and fall back to WebGL2 + WebCodecs when unavailable.
-The full contract, screenshot incompleteness rules and platform matrix are
-in [NATIVE_SURFACES](../../specs/core/NATIVE_SURFACES.md).
