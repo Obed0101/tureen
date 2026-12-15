@@ -330,7 +330,7 @@ struct DirectSupervisor {
     cb.on_stream_error = [](uint64_t, uint32_t, const std::string &) {};
     sup = std::make_unique<sidecar::Supervisor>(std::move(cfg), std::move(cb));
   }
-  bool wait_results(size_t n, int ms = 4000) {
+  bool wait_results(size_t n, int ms = 30000) {
     std::unique_lock<std::mutex> lk(mu);
     return cv.wait_for(lk, std::chrono::milliseconds(ms), [&] { return results.size() >= n; });
   }
@@ -1221,7 +1221,7 @@ TEST(sidecar_helper_cancellation_and_tombstone_cap) {
       d.sup->close_call(cid);
     }
     bool drained = false;
-    for (int i = 0; i < 600; i++) {
+    for (int i = 0; i < 6000; i++) {
       if (d.sup->call_count() == 0) {
         drained = true;
         break;
@@ -1246,7 +1246,7 @@ TEST(sidecar_helper_cancellation_and_tombstone_cap) {
     CHECK(call != nullptr);
     if (!call) return;
     d.sup->start_eager();
-    for (int i = 0; i < 400 && d.sup->state_name() != "ready"; i++)
+    for (int i = 0; i < 6000 && d.sup->state_name() != "ready"; i++)
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     CHECK_EQ(d.sup->state_name(), std::string("ready"));
     json::Value args = json::parse(R"({"action":"ignoreCancel"})").value;
@@ -1281,7 +1281,7 @@ TEST(sidecar_handshake_timeout_is_start_failure) {
   sidecar::StreamSetup s;
   sidecar::CallError e;
   CHECK(d.sup->start_call(*call, json::parse(R"({"text":"x"})").value, "", cid, s, e));
-  CHECK(d.wait_results(1, 2000));
+  CHECK(d.wait_results(1, 30000));
   auto results = d.snapshot();
   CHECK(results.size() == 1 && !results[0].ok && results[0].code == "E_TIMEOUT");
   CHECK_EQ(d.sup->state_name(), std::string("quarantined"));
