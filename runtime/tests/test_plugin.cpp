@@ -1488,6 +1488,10 @@ TEST(input_stream_validation_idle_and_navigation) {
 TEST(input_stream_cancel_and_navigation_credit_race) {
   for (bool navigate : {false, true}) {
     Fixture f;
+    // Start the sidecar first so the upload call dispatches immediately and
+    // the delayed credit really races the cancel/navigation.
+    CHECK(contains(f.call_op("echo.call", R"({"text":"warm"})", 0, 9), R"("value":{"text":"warm"})"));
+    CHECK_EQ(f.rt->plugin_state("echo"), std::string("ready"));
     std::vector<std::string> chunks(4, std::string(4096, 'r'));
     int t = fake::send(f.w, upload_call_msg(1, R"({"mode":"lateCredit"})"));
     UploadPump pump(f, 1, chunks);
@@ -1500,7 +1504,7 @@ TEST(input_stream_cancel_and_navigation_credit_race) {
       fake::send(f.w, R"({"k":"cancel","id":1})");
     CHECK(pump.wait_reply(t, 3000));
     CHECK(contains(fake::reply(t).value_or(""), "E_CANCELLED"));
-    pump.wait_for([&] { return false; }, 300);
+    fake::settle([&] { return f.rt->plugin_state("echo") == "ready"; }, 3000);
     CHECK_EQ(f.rt->plugin_state("echo"), std::string("ready"));
     CHECK(contains(f.call_op("echo.call", R"({"text":"after-race"})", 0, 2),
                    R"("value":{"text":"after-race"})"));
