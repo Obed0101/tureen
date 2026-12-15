@@ -155,13 +155,22 @@ Formats that need vendor tools are delegated to workers
 
 ## Custom native code
 
-Only when a project contains a native plugin:
+Only when a project contains a native extension:
 
-- The plugin is compiled once per target and cached in the global store keyed
-  by the hash of its sources, toolchain version and flags. Other projects using
-  the same plugin version reuse it.
-- The toolchain is downloaded on demand into the store (`tureen toolchain add`)
-  and shares the store's GC.
+- Sidecars are the default native mechanism
+  ([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)). The
+  first version resolves a local `plugins/<name>/` package, validates
+  `tureen-plugin.json` and its ops files, pins the manifest, ops files and
+  per-target binaries in `tureen.lock` version 2, and stages the selected
+  target binary with the app bundle. Tureen does not compile sidecar code in
+  `tureen dev` or `tureen build`; the package author supplies the target
+  binaries. Registry plugin packages and downloads are **not implemented**.
+- For a future in-process native plugin, the plugin is compiled once per
+  target and cached in the global store keyed by the hash of its sources,
+  toolchain version and flags. Other projects using the same plugin version
+  reuse it.
+- A downloaded toolchain would live in the store (`tureen toolchain add`) and
+  share the store's GC.
 - Build outputs live in the store, not in the project. `tureen clean` and
   `tureen cache gc` reclaim them.
 

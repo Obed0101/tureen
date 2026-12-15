@@ -53,6 +53,16 @@ and the [reference docs](../../docs/reference/README.md); CI fails when the
 committed output drifts from the definitions. `llms.txt` sections and CLI or
 MCP schemas for dev operations are **not implemented** yet (Phase 4).
 
+Third-party sidecar operations use the same definition format and generator
+([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md),
+[PLUGIN_SYSTEM](PLUGIN_SYSTEM.md#shared-operation-model)). Plugin definitions
+add top-level `type: "stream"` properties and optional `streamChunkBytes`,
+`streamWindow` and `timeoutMs` fields; core definitions are unchanged. The
+runtime loads plugin operations from a verified canonical registry, applies
+the same policy and validation path, and never registers operations from a
+sidecar message. Plugin packages generate their own TS bindings and docs
+instead of editing the committed core generated files.
+
 ## Naming
 
 | Item | Convention | Example |
@@ -129,6 +139,11 @@ Registry (initial): `E_PERMISSION_DENIED`, `E_INVALID_ARGUMENT`,
 `E_NOT_FOUND`, `E_ALREADY_EXISTS`, `E_UNSUPPORTED`, `E_CANCELLED`, `E_TIMEOUT`,
 `E_LIMIT`, `E_IO`, `E_NETWORK`, `E_BUSY`, `E_INTERNAL`. New codes are additive;
 Phase 6 added `E_SIGNATURE` (an update failed signature or hash checks).
+[ADR 0017](../decisions/0017-sidecar-first-native-extensions.md) proposes two
+more additive codes for the sidecar host (not implemented): `E_PROTOCOL`
+(malformed sidecar frame/control message, handshake/version/ops mismatch or
+invalid result/event) and `E_PLUGIN_CRASHED` (a sidecar exited or crashed while
+a call or stream was in flight).
 
 ## Module catalog
 
@@ -656,8 +671,15 @@ Rules: unknown keys are errors; every key is documented in the schema;
 Phase 3 status: the runtime and `tureen permissions` parse `app`, `windows`,
 `capabilities` and `security.csp` with these rules
 ([`manifest.cpp`](../../runtime/src/core/manifest.cpp)); errors name the key,
-for example `windows[0].label: duplicate "main"`. `plugins` must be an object
-and is loaded by the plugin host.
+for example `windows[0].label: duplicate "main"`. `plugins` must be an object;
+plugin discovery and loading are **not implemented**. [ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)
+defines the sidecar-first shape: an object map from plugin name to
+`{ "path": "<project-relative package dir>", "start": "lazy" | "eager" }`
+with no other keys, where `start` defaults to `lazy`. The package's
+`tureen-plugin.json` and ops files declare operations, permissions and
+targets; `tureen.lock` version 2 pins package files and target binaries. The
+current parser accepts any object for `plugins` and ignores its contents; the
+strict shape is proposed, not implemented.
 
 Windows: each entry of `windows` accepts `label`, `title`, `url`, `width`,
 `height`, `visible` (default `true`), and the chrome and state fields of
@@ -690,7 +712,10 @@ no `..`, is not `.`, and must exist when the build runs; a symbolic link that
 leaves the project is refused. `tureen build` copies `externalBin` next to the
 staged executable with mode `0755`, `resources` under `Contents/Resources` on
 macOS (the app root elsewhere) keeping the project-relative path, and the icon
-into `Contents/Resources`. On macOS the `Info.plist` gets
+into `Contents/Resources`. Sidecar extension binaries are staged separately
+under `sidecars/<plugin>/` from locked plugin packages; see
+[PLUGIN_SYSTEM](PLUGIN_SYSTEM.md#build-staging-and-platform-signing)
+(**not implemented**). On macOS the `Info.plist` gets
 `CFBundleDisplayName`, `CFBundleIconFile`, `LSMinimumSystemVersion`,
 `LSApplicationCategoryType` and `NSHumanReadableCopyright`. `tureen doctor`
 reports missing paths and external binaries without the executable bit. The
@@ -807,7 +832,10 @@ need the setting never grants it. **VERIFIED** by
 - The IPC wire protocol carries a version; a runtime rejects incompatible SDKs
   with a clear error instead of misbehaving.
 - The plugin C ABI has its own version, described in
-  [PLUGIN_SYSTEM](PLUGIN_SYSTEM.md#abi-stability).
+  [PLUGIN_SYSTEM](PLUGIN_SYSTEM.md#abi-stability). Sidecar packages declare
+  their sidecar protocol ABI (`abi`) and minimum runtime version; the
+  handshake rejects mismatches before any call is dispatched
+  ([PLUGIN_SYSTEM](PLUGIN_SYSTEM.md#development-loop-and-version-negotiation)).
 
 ## Documentation generation
 

@@ -97,9 +97,16 @@ tureen dev --all
 
 ## Native components during development
 
-- On desktop, native plugins in dev runtimes are loaded as shared libraries
-  and can be reloaded on change (level 4 without restarting the WebView where
-  the OS and plugin state allow it).
+- Sidecar extensions in dev are supervised processes, not hot-swapped
+  in-flight ([PLUGIN_SYSTEM](../core/PLUGIN_SYSTEM.md#development-loop-and-version-negotiation)).
+  After the author rebuilds a package binary and runs `tureen plugin lock`,
+  the dev runtime verifies the new hashes, stops the old sidecar generation
+  (cancelling its calls) and starts the new one on the next call; the WebView
+  stays open.
+- On desktop, in-process native plugins in dev runtimes are loaded as shared
+  libraries and can be reloaded on change (level 4 without restarting the
+  WebView where the OS and plugin state allow it). The loader is **not
+  implemented**; no native plugin is loaded by the dev runtime today.
 - On iOS, loading new native code at runtime is not allowed for distributed
   apps and is not attempted. Native changes require a rebuild and reinstall
   through Xcode tooling on a macOS worker (level 5).

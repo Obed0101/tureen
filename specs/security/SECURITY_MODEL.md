@@ -22,7 +22,8 @@ satisfy and how it will be verified.
 | XSS in the app's own frontend | Script running with the app's origin | Least-privilege capabilities, scoped permissions, argument validation, CSP |
 | Malicious local process | Same user, tries to talk to the app | No listeners in release builds, no localhost IPC |
 | Tampered package or update | Modified assets or binary on disk or in transit | Signed payload, OS code signing, signed updates, verified runtime downloads |
-| Malicious or buggy plugin | Native code in-process | Explicit trust prompt, hashes in lockfile, sidecars for isolation; **not** a sandbox |
+| Malicious or buggy plugin | Native code in-process or in a sidecar | Explicit trust prompt, hashes in lockfile, sidecars for crash/memory-fault isolation; **not** an OS sandbox; both run with user privileges |
+| Malicious or buggy sidecar protocol peer | Sidecar process writing crafted frames, credit or results | Bounded frame/JSON parsing before allocation, strict state machines, host-side validation, no host operation dispatch |
 | Memory-safety bug in the runtime | Crafted IPC input leading to corruption | Safe language features, bounded parsers, fuzzing, sanitizers, small attack surface |
 
 Out of scope: a compromised OS or user account, WebView engine zero-days
@@ -205,7 +206,61 @@ has **not** had the maintainer security review that this document requires.
   candidates run.
 - Environment is constructed explicitly; the parent environment is not
   inherited unless declared.
-- Sidecars follow the same rule.
+- Sidecars follow the same rule. A sidecar extension is launched by the
+  runtime supervisor from a verified package/staged path, never through a
+  shell, `PATH` lookup or `process.setProgramOverride`, with an explicit
+  minimal environment and no arbitrary arguments from `tureen.json` or the
+  page.
+
+### Sidecar extensions
+
+[ADR 0017](../decisions/0017-sidecar-first-native-extensions.md) proposes
+sidecars as the default native extension mechanism. Security rules for the
+proposed implementation:
+
+- **Trust.** A sidecar runs with the app's/user's OS privileges and is
+  trusted code. Process separation contains crashes and memory-corruption
+  faults in the sidecar; it is **not** a sandbox for files, network or
+  process access. Canonical path validation and capability checks protect the
+  page's authority over what it can ask a plugin to do; they cannot stop a
+  malicious native binary from opening files the user can open.
+- **No listeners.** Sidecar communication uses anonymous inherited pipes on
+  POSIX and explicit inherited pipe handles on Windows. Production opens no
+  TCP/UDP/Unix socket, named pipe listener or loopback endpoint. No shell is
+  involved.
+- **Operation policy.** Sidecar operations are declared in verified package
+  ops files and loaded only from the verified registry (dev package verified
+  against `tureen.lock`; release baked into the app payload). The runtime
+  never registers operations, permissions, scopes or events from a sidecar
+  message. Every call passes the same platform, permission, schema, scope,
+  canonical-path and app-authorizer checks before dispatch, with the sidecar
+  handshake checked against the declared op set. Sidecars cannot invoke
+  arbitrary host operations; host services are limited to results, declared
+  call-scoped events, stream framing/credit/close and bounded stderr logs.
+- **Integrity.** `tureen.lock` version 2 pins the package manifest, ops files
+  and target binaries by size and BLAKE3. Build and dev refuse mismatches;
+  the runtime verifies the staged binary hash before first spawn and after
+  restart. Registry package signatures are future work.
+- **Protocol parsing.** Every frame, control JSON message, result and event
+  is untrusted input: length limits checked before allocation, bounded
+  UTF-8/JSON depth, duplicate/unknown keys rejected, strict stream/credit/
+  call state machines, bounded buffers and tombstones, no recursion without
+  limits. Violations terminate and quarantine the plugin with `E_PROTOCOL`
+  and release resources without crashing the runtime.
+- **Resource limits.** Runtime-enforced caps bound processes, calls, streams,
+  frame sizes, buffered bytes, log rate and timeouts. OS memory limits and
+  sandboxing are **not implemented**; a sidecar can allocate memory within
+  the user's OS limits.
+- **Lifecycle.** One plugin crash fails that plugin's in-flight work with
+  `E_PLUGIN_CRASHED` and leaves other plugins, modules and windows alive.
+  Restart uses bounded backoff and repeated or protocol failures quarantine
+  the plugin. Window close cancels only that window's work; app quit
+  terminates the sidecar process tree/job object after a grace period.
+- **Platform signing.** Sidecar executables travel inside the signed app
+  package and must be covered by macOS codesign/notarization and Windows
+  Authenticode hooks where configured. Linux preserves the executable bit.
+  iOS sidecars are not supported (spawning child processes is not part of the
+  app model); mobile sidecar support is **not implemented**.
 
 ## Integrity
 
@@ -214,7 +269,7 @@ has **not** had the maintainer security review that this document requires.
 | Runtime downloads | Signed manifests + BLAKE3 hashes ([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#download-and-verification)) |
 | App payload | Hash of manifest and assets embedded at build time and verified at startup; OS code signing covers the bundle |
 | Updates | Ed25519-signed update manifests; downgrade protection; staged install with rollback |
-| Plugins | Hashes pinned in `tureen.lock`; signatures for registry packages |
+| Plugins | Hashes pinned in `tureen.lock`; signatures for registry packages; sidecar binaries verified before spawn and ops tables baked into the app payload ([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)) |
 
 Phase 5 status ([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#implementation-status-phase-5)):
 
@@ -239,8 +294,9 @@ Phase 5 status ([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#implement
   (**not implemented**, pending security review).
 - **App updates: implemented** by the `updater` module: minisign-signed
   manifests, BLAKE3 per file, no downgrades, a trial start with rollback
-  ([Ship updates](../../docs/guides/updates.md)). **Plugins: not
-  implemented** (later phases).
+  ([Ship updates](../../docs/guides/updates.md)). **Plugins and sidecars:
+  not implemented**; [ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)
+  proposes the sidecar-first design and lockfile version 2.
 
 ## Memory safety
 

@@ -110,13 +110,18 @@ paths and release artifacts.
 | iOS: package + sign | **No** (Apple tooling is macOS only) → macOS worker | Yes | No → macOS worker |
 | iOS: install on device | USB from Linux documented by pymobiledevice3 and ideviceinstaller (REPORTED, not tested on a device); wireless: no evidence | Yes | Partial (REPORTED) |
 
-Native plugins are prebuilt shared libraries per target
-([ADR 0007](../decisions/0007-module-selection.md)), so apps that only use
-published plugins need no compiler. Plugin authors need a C/C++ toolchain
-per target: Clang cross-compiles for Linux and Windows (MSVC ABI with the
-Windows SDK); Apple and Android targets need the vendor SDKs, in practice on
+Native extensions are sidecar packages first ([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)):
+each package ships prebuilt executables per target and ops definitions, so
+apps that use published packages need no compiler. In-process native plugins
+remain prebuilt shared libraries per target
+([ADR 0007](../decisions/0007-module-selection.md)) for a future loader.
+Plugin authors need a toolchain for each target they ship, in practice on
 vendor hosts or workers
 ([REMOTE_DEVELOPMENT](../devloop/REMOTE_DEVELOPMENT.md#build-workers)).
+Sidecars are designed for desktop targets; iOS cannot spawn child processes
+and Android sidecar support is **not implemented**. The Windows sidecar
+supervisor backend is a required gate before sidecars are called portable or
+1.0.
 
 iOS device install from Linux: pymobiledevice3 (GPL-3.0) documents Linux
 support, app install and iOS 17+ tunnels without root; ideviceinstaller
