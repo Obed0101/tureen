@@ -10,6 +10,14 @@ once releases begin.
 
 ### Added
 
+- Experimental native surface presentation slice (ADR 0017): optional `surface`
+  module operations and PAL interface, core surface manager, fake-PAL tests,
+  DOM rect-tracking helper, dev-only test producer, and dev `snapshot`/
+  `screenshot`/evidence surface metadata plus the `incomplete: true`
+  screenshot contract. No app can supply its own frames until producer
+  integration; macOS S0a public-API transparency failed and reports
+  `available: false`/`E_UNSUPPORTED`; Linux and Windows report pending-spike
+  reasons.
 - `window.setMaximized` and `window.toggleMaximize` expose the native
   zoom/maximize state (not fullscreen); `window.getInfo` and `window.list`
   report it as `maximized`.

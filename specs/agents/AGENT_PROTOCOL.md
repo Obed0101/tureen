@@ -59,12 +59,17 @@ Options: `scope` (ref or selector), `depth`, `mode` (`ax`, `dom`, `ax+dom`),
 `boxes` (bounding boxes), `find` (text/regex search returning only matches).
 
 Native surfaces ([NATIVE_SURFACES](../core/NATIVE_SURFACES.md)) are not DOM
-nodes. The proposed dev-runtime contract adds a `surfaces` list (id, rect,
-visibility) to `ui.snapshot` and requires `ui.screenshot` to either composite
-the surface or return `incomplete: true` with `surfaces`, so an agent does
-not treat a WebView-only image or DOM tree as the complete UI. Apps still
-provide a DOM placeholder over the rect for semantics and input. This is
-design only; no surface operation exists yet.
+nodes. The dev-runtime contract is implemented for the experimental
+presentation-only slice: `ui.snapshot`/`ui.find`/`ui.waitFor` include a
+`surfaces` list (id, clipped rect, visibility, pixel size, z, hasFrame) and
+`visualMasks` rects; `ui.screenshot` returns `incomplete: true` with
+`surfaces` and `visualMasks` whenever surfaces are present and never returns
+an unflagged WebView-only PNG. Evidence bundles record
+`screenshotIncomplete`, `surfaces` and `visualMasks`. Apps still provide a
+DOM placeholder over the rect for semantics and input; `ui.act` targets that
+DOM placeholder. Dev-only frame capture is a later follow-up under existing
+redaction rules. No production platform backend presents yet (macOS S0a
+failed public-API transparency; Linux/Windows spikes pending).
 
 ## Operations exposed to agents
 

@@ -118,6 +118,11 @@ Maybe collect(const SessionInfo &s, const std::string &test, const std::string &
   Maybe png;
   if (masked && masked->as_bool()) png=session_call(s,"ui.screenshot",Value::object(),capture);
   eval(s,"__tureen_evidence.unmask()",capture);
+  Value screenshotMeta=Value::object();
+  if (png) {
+    for (auto k : {"incomplete","surfaces","visualMasks"})
+      if (auto v=png->get(k)) screenshotMeta.set(k,*v);
+  }
   auto bytes = png ? minisign::base64_decode(str(*png,"base64")) : std::nullopt;
   if (bytes && bytes->compare(0,8,"\x89PNG\r\n\x1a\n",8)==0) save(files[5],*bytes);
   else missing.push(Value::string(files[5]));
@@ -152,6 +157,9 @@ Maybe collect(const SessionInfo &s, const std::string &test, const std::string &
   summary.set("device",Value::string("local")); summary.set("durationMs",Value::number(ms));
   summary.set("inputMethod",Value::string("DOM (untrusted events)"));
   summary.set("missing",std::move(missing));
+  if (auto v=screenshotMeta.get("incomplete")) summary.set("screenshotIncomplete",*v);
+  if (auto v=screenshotMeta.get("surfaces")) summary.set("surfaces",*v);
+  if (auto v=screenshotMeta.get("visualMasks")) summary.set("visualMasks",*v);
   for(auto k:{"locator","nearest"}) if(auto v=d.get(k)) summary.set(k,*v);
   summary.set("next",Value::string("Compare the failing locator in steps.ndjson with snapshots/after.json; check IPC denials and console errors."));
   save(files[0],json::write(summary)+"\n");

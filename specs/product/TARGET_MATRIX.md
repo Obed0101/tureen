@@ -177,16 +177,20 @@ versions. Unknown support is reported as unknown, not as supported.
 | Global shortcuts | Yes | Yes | Yes | Portal only, limited | n.a. | n.a. |
 | Window positioning | Yes | Yes | Yes | Restricted by compositor | n.a. | n.a. |
 | Transparent windows | Yes | Yes | Compositor-dependent | Compositor-dependent | n.a. | n.a. |
-| Native surfaces (proposed) | Spike required: public WKWebView transparency over CAMetalLayer | Spike required: WebView2 hosting mode and DComp z-order | Spike required: WebKitGTK RGBA over GtkGLArea | Same, but no-render-node hosts unsupported/CPU | n.a. v1 | n.a. v1 |
+| Native surfaces (experimental first slice) | S0a failed public-API WKWebView transparency (macOS 27.0.1): `available: false`, `E_UNSUPPORTED` | S0c pending: windowed transparent > Window-to-Visual (verify interleaving) > full composition only if unavoidable, or `E_UNSUPPORTED` | S0b pending: WebKitGTK RGBA over GtkGLArea; Wayland/composited X11 only, no-compositor `E_UNSUPPORTED` | Same; explicit dev CPU backend `gpu: false` only if clearly marked | n.a. v1 | n.a. v1 |
 | Multi-window | Yes | Yes | Yes | Yes | Limited | Scenes (iPad) |
 | Autostart | Yes | Yes | XDG autostart | XDG autostart | n.a. | n.a. |
 | Deep links | Yes | Yes | `.desktop` registration | same | Intent filters | Universal links |
 
 `os.supports(feature)` returns `true`, `false` or `"partial"` with a reason.
 
-Native surface presentation is design only
+Native surface presentation is an experimental presentation-only first slice
 ([NATIVE_SURFACES](../core/NATIVE_SURFACES.md), [ADR 0017](../decisions/0017-native-surface-presentation.md)):
-it is proposed for desktop targets after per-platform transparency and
-hosting spikes, and is unsupported on mobile in v1. Check
-`surface.getCapabilities()` rather than inferring support from
-`os.supports`, which only checks the compiled operation platform table.
+the control plane, core manager, PAL interface, fake-PAL tests and dev
+tooling contract exist, but **no app can supply its own frames until
+producer integration** and no production platform backend is available yet.
+macOS failed S0a (public-API transparency) and returns `E_UNSUPPORTED`;
+Linux/Windows report pending-spike reasons; mobile is unsupported in v1.
+Check `surface.getCapabilities()` (requires `surface:read` and window scope)
+rather than inferring support from `os.supports`, which only checks the
+compiled operation platform table.

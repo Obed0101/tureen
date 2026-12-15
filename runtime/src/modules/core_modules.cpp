@@ -261,7 +261,7 @@ void register_core_modules(Runtime &rt, const AppInfo &app, const AppDirs &dirs)
     const std::string &name = r.args.get("name")->text();
     for (const char *native : {"deeplink.open", "dragdrop.enter", "dragdrop.over", "dragdrop.leave", "dragdrop.drop",
                                "fs.change", "process.output", "process.exit", "menu.click", "notification.click",
-                               "tray.click", "tray.menu", "window.close-requested"}) {
+                               "tray.click", "tray.menu", "window.close-requested", "surface.lost"}) {
       if (name == native) return r.responder.respond(Result::error(code::kPermissionDenied, "native event"));
     }
     const json::Value *p = r.args.get("payload");

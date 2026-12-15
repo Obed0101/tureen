@@ -1,13 +1,106 @@
 # Native Surface Presentation
 
-Status: **Proposed** (design exploration, 2026-12-15). Nothing in this
-document is implemented. The decision is in
-[ADR 0017](../decisions/0017-native-surface-presentation.md).
+Status: **Proposed** (design exploration, 2026-12-15; experimental
+presentation-only slice implemented). The decision is in
+[ADR 0017](../decisions/0017-native-surface-presentation.md); the ADR stays
+Proposed until a platform passes its transparency gate.
+
+Implementation status on 2026-12-15:
+
+- The optional `surface` module (`opt`, full profile and dev runtime), its
+  PAL interface, core manager, generated SDK/reference docs and tests exist in
+  [`runtime/ops/surface.json`](../../runtime/ops/surface.json),
+  [`surface.h`](../../runtime/src/core/surface.h),
+  [`surface_module.cpp`](../../runtime/src/modules/surface_module.cpp),
+  [`pal_surface.h`](../../runtime/include/tureen/pal_surface.h) and
+  [`pal_surface.mm`](../../runtime/src/pal/macos/pal_surface.mm).
+- This is an **experimental, presentation-only slice**: **no application can
+  supply its own frames yet**. A trusted in-process CPU sink
+  (`SurfaceManager::submit_cpu()`, installed on `Runtime` by the module) and a dev-runtime-only test pattern
+  producer exist for presentation validation; producer integration has not
+  started and page JavaScript never supplies pixels or handles.
+- **S0a macOS failed** the public-API transparency gate on macOS 27.0.1
+  ([experiment](../../experiments/native-surface/RESULTS.md)), so macOS reports
+  `available: false` with reason `public-api-transparency-unavailable` and
+  returns `E_UNSUPPORTED`. Linux and Windows wait on S0b and S0c and report
+  `available: false` with their pending-spike reason. Only the deterministic
+  fake PAL presents in unit tests.
+- Minimal profile does not register surface operations or link the surface
+  manager/PAL implementation (verified by symbol check: only a generic
+  `shared_ptr` slot remains in the minimal runtime). Signed full runtime
+  manifests for supported targets are not published yet (section 6).
 
 This document explores whether Tureen can present **app-rendered native GPU
 frames inside a window's WebView**, composited with DOM content, and what a
 small, reusable API for it would look like. It is motivated by a video editor
 built with Tureen, but it is not editor-specific.
+
+## Settled decisions (2026-12-15)
+
+These decisions settle the review of PR #63 and govern the implementation:
+
+1. **Product scope:** a bounded optional capability, post-1.0, not a 1.0
+   blocker. Design and S0 spikes may proceed now; the minimal profile stays
+   unchanged. Arbitrary plugin views, games or native widget embedding are
+   explicitly rejected. This is a bounded window-presentation layer for
+   media/editors and similar apps, not an editor-only API.
+2. **macOS transparency:** public APIs only. No `drawsBackground`-style KVC
+   or undocumented internals. S0a failed on macOS 27.0.1, so macOS returns
+   `E_UNSUPPORTED` and WebGL2 + WebCodecs stays the baseline; revisit with a
+   separate ADR/spike.
+3. **Windows hosting:** choose the smallest mode that passes S0c; preference
+   is windowed transparent, then Window-to-Visual, then full composition
+   hosting only if unavoidable. The S0c spike must verify that
+   Window-to-Visual actually allows host-controlled visual interleaving; if
+   it does not, the real choice is windowed transparent versus full
+   composition hosting. Full visual hosting requires forwarding mouse,
+   touch/pen, IME, drag/drop, focus and accessibility with maintainer
+   acceptance and regression tests. If no mode avoids unacceptable
+   regressions, Windows returns `E_UNSUPPORTED`.
+4. **Linux:** support Wayland and composited X11; X11 without a compositor
+   returns `E_UNSUPPORTED`. No silent software fallback. Report
+   `available: false` with a reason when the compositor, RGBA visual or
+   render node is unsupported. An explicit dev/CI-only CPU backend
+   (`gpu: false`) is acceptable only if clearly not production-equivalent.
+   S0b must still prove WebKitGTK transparency/overlay behavior.
+5. **Producer contract:** the first slice is a built-in/trusted in-process
+   sink plus a dev-only test producer; **no app can supply its own frames
+   until producer integration**. Sidecar frames go through the extensions
+   binary data plane (CPU/shared memory first); OS-handle transport belongs
+   to the extensions design and/or a future additive plugin ABI v2, not this
+   module. ABI v1 stays frozen. Coordinate frame header, backpressure and
+   cancellation semantics with extensions early so surface adds an adapter,
+   not a second protocol. GPU handle import is post-1.0.
+6. **API naming/tier:** keep `surface`, tier `opt` (full profile + dev
+   runtime), permissions `surface:read`/`surface:control`, stability
+   `experimental`, and `surface.getCapabilities()`. `surface.getCapabilities`
+   requires `surface:read` and the window scope (it is not always callable).
+   `os.supports("surface.create")` remains the compiled platform-table check
+   only; apps use `getCapabilities()` and fall back on denied/unsupported.
+7. **Tooling:** for v1, `incomplete: true` plus `surfaces` metadata is the
+   hard contract for `ui.screenshot` whenever surfaces are present;
+   compositing screenshots into `ui.screenshot` is an optional platform
+   follow-up. Never return an unflagged WebView-only PNG. Snapshot and
+   evidence bundles include surface metadata and visual-test masks;
+   `ui.act` targets the DOM placeholder; dev-only frame capture is later
+   under existing redaction rules.
+8. **Release profiles:** prototype in the dev runtime and locally built full
+   runtime; before promoting `surface` beyond experimental, publish signed
+   full runtime manifests for supported targets (especially macOS). Minimal
+   stays untouched; measure binary/framework size delta in full. Current
+   release tooling stages an unsigned candidate with origin manifests for
+   `linux-x64` minimal+full and `macos-<arch>` minimal only
+   ([`release_prepare.py`](../../runtime/ci/release_prepare.py)); publishing
+   is manual and no release origin is configured yet.
+9. **SDK helper:** start with the hand-written DOM-element tracking helper
+   in `@tureen/api` ([`core.ts`](../../sdk/api/src/core.ts)); keep the runtime
+   API rect-based. It handles `getBoundingClientRect`, scroll/resize
+   listeners and axis-aligned clipping ancestors; no arbitrary transforms,
+   rounded ancestor clipping or `clip-path` in v1. Revisit declarative
+   binding only if real apps need it.
+10. **Mobile:** no mobile slice in v1; keep mobile on WebGL2 + WebCodecs.
+    Revisit iOS `CAMetalLayer` only after desktop S1/S2 ship and mobile hosts
+    have required scaffolding, as a separate future ADR/spike.
 
 Evidence labels used here:
 
@@ -106,28 +199,53 @@ The minimum viable slice is:
 
 1. one optional built-in `surface` module and one PAL surface interface;
 2. one window, up to a small number of surfaces per window;
-3. CPU frame submission or a runtime test producer for bring-up;
+3. a trusted in-process CPU frame sink plus a dev-only test producer; no app
+   frame source until the later producer-integration phase;
 4. logical rectangle, uniform rounded-corner clip, z-order within the
    surface stack, visibility and destroy;
 5. permission and window scope, destruction on document change, window
    close and quit;
-6. a developer-runtime capability report, snapshot metadata and an explicit
-   screenshot completeness field.
+6. a developer-runtime capability report, snapshot metadata/masks and an
+   explicit screenshot completeness field.
 
-The recommended order is **macOS first**, then **Linux**, then **Windows**.
-macOS has the cleanest layer hierarchy for the motivating use case, but its
-WebView transparency must be proven with a public API. Linux is second
-because its build and GUI tests already run in CI under Xvfb, although
-WebKitGTK transparency is compositor-dependent and the current no-GPU policy
-disables accelerated compositing. Windows is third and gated on a hosting
-spike: windowed WebView2 is an HWND child with airspace limits, while visual
-hosting requires forwarding all spatial input and changes the PAL's input
-model. Every absent platform or backend returns `E_UNSUPPORTED`; there is no
-silent DOM fallback.
+Platform priority and current state:
 
-The baseline remains **WebGL2 + WebCodecs inside the WebView**. An app should
-measure that path before adding a native producer. Tureen should not promise
-native surfaces to replace web rendering generally.
+- **macOS (first spike, failed gate):** S0a found that public APIs do not make
+  `WKWebView` composite transparently over a sibling `CAMetalLayer` on macOS
+  27.0.1 ([experiment](../../experiments/native-surface/RESULTS.md)). Per the
+  settled public-APIs-only decision, macOS returns `E_UNSUPPORTED` and
+  `available: false`; a private KVC is never used. A future public-API path
+  needs a separate ADR and spike.
+- **Linux (second, S0b pending):** Wayland and composited X11 are the
+  supported target paths; X11 without a compositor returns `E_UNSUPPORTED`.
+  No silent software fallback: report `available: false` with a reason when
+  the compositor, RGBA visual or render node is unsupported. An explicit
+  dev/CI-only CPU backend (`gpu: false`) is acceptable if clearly marked as
+  not production-equivalent. S0b must still prove WebKitGTK transparency
+  over the surface layer. Until then the runtime reports
+  `linux-compositor-spike-pending`.
+- **Windows (third, S0c pending):** gate on the smallest hosting mode that
+  passes S0c: windowed transparent first, then Window-to-Visual, then full
+  composition hosting only if unavoidable. The spike must verify whether
+  Window-to-Visual permits host-controlled visual interleaving; if not, the
+  choice is windowed transparent versus full composition hosting. Full
+  visual hosting requires forwarding mouse/touch/pen, IME, drag/drop, focus
+  and accessibility plus maintainer acceptance and regression tests; if no
+  mode avoids unacceptable regressions, Windows returns `E_UNSUPPORTED`.
+  Until then the runtime reports `windows-hosting-spike-pending`.
+- **Mobile:** no slice in v1. Keep mobile apps on WebGL2 + WebCodecs; revisit
+  iOS `CAMetalLayer` only after desktop S1/S2 ship and the mobile hosts have
+  the required scaffolding, as a separate future ADR/spike.
+
+Every absent platform or backend returns `E_UNSUPPORTED`; there is no
+silent DOM fallback. `surface.getCapabilities()` reports `available: false`
+with a stable `reason` so apps fall back deterministically. The baseline
+remains **WebGL2 + WebCodecs inside the WebView**. An app should measure that
+path before adding a native producer. Tureen should not promise native
+surfaces to replace web rendering generally. The current first slice is
+presentation-only validation with a dev-only test producer: **no application
+can supply its own frames until producer integration**, and the module stays
+experimental/dev-first until a concrete producer path exists.
 
 ## 2. Platform feasibility
 
@@ -135,37 +253,49 @@ native surfaces to replace web rendering generally.
 
 | Target | Current PAL structure | Source |
 |---|---|---|
-| macOS | `NSWindow` with a plain `NSView` content view; `TureenWebView` (a `WKWebView`) fills it with autoresizing. `underPageBackgroundColor` is set only when `backgroundColor` is given. No transparency switch, Metal, `CAMetalLayer`, or native surface code exists. | [`pal_cocoa.mm`](../../runtime/src/pal/macos/pal_cocoa.mm) |
-| Linux | `GtkWindow` contains a vertical `GtkBox` with optional menu bar above a `WebKitWebView`. `webkit_web_view_set_background_color` is called only when `backgroundColor` is given; the PAL does not set an RGBA visual or `app-paintable`. Without a usable DRM render node, the PAL sets WebKit's hardware acceleration policy to `NEVER` and, on X11, `WEBKIT_DISABLE_DMABUF_RENDERER=1`. | [`pal_gtk.cpp`](../../runtime/src/pal/linux/pal_gtk.cpp), [`pal_gtk_memory.cpp`](../../runtime/src/pal/linux/pal_gtk_memory.cpp) |
-| Windows | Win32 `TureenWindow` with a windowed WebView2 controller (`CreateCoreWebView2Controller`). `WM_SIZE` sets controller bounds to the full client rectangle. `DefaultBackgroundColor` is set only when `backgroundColor` is given. No composition controller, DirectComposition, D3D or DXGI code exists. `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` is set; there is no `WM_DPICHANGED` handler. | [`pal_win.cpp`](../../runtime/src/pal/windows/pal_win.cpp) |
+| macOS | `NSWindow` with a plain `NSView` content view; `TureenWebView` (a `WKWebView`) fills it with autoresizing. `underPageBackgroundColor` is set only when `backgroundColor` is given. No transparency switch, Metal or `CAMetalLayer` exists; `pal_surface.mm` reports unavailable after S0a failed. | [`pal_cocoa.mm`](../../runtime/src/pal/macos/pal_cocoa.mm), [`pal_surface.mm`](../../runtime/src/pal/macos/pal_surface.mm) |
+| Linux | `GtkWindow` contains a vertical `GtkBox` with optional menu bar above a `WebKitWebView`. `webkit_web_view_set_background_color` is called only when `backgroundColor` is given; the PAL does not set an RGBA visual or `app-paintable`. Without a usable DRM render node, the PAL sets WebKit's hardware acceleration policy to `NEVER` and, on X11, `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Surface support is a reporting stub until S0b passes. | [`pal_gtk.cpp`](../../runtime/src/pal/linux/pal_gtk.cpp), [`pal_gtk_memory.cpp`](../../runtime/src/pal/linux/pal_gtk_memory.cpp) |
+| Windows | Win32 `TureenWindow` with a windowed WebView2 controller (`CreateCoreWebView2Controller`). `WM_SIZE` sets controller bounds to the full client rectangle. `DefaultBackgroundColor` is set only when `backgroundColor` is given. No composition controller, DirectComposition, D3D or DXGI code exists. `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` is set; there is no `WM_DPICHANGED` handler. Surface support is a reporting stub until S0c passes. | [`pal_win.cpp`](../../runtime/src/pal/windows/pal_win.cpp) |
 | iOS | One full-screen `UIWindow`; a `UIViewController` whose view is the `WKWebView`. Desktop window operations and snapshots return `E_UNSUPPORTED`. | [`pal_ios.mm`](../../runtime/src/pal/ios/pal_ios.mm) |
 | Android | One Activity; `setContentView(view)` with one full-screen `WebView`; AndroidX WebKit bridge; no byte channel; modules are core only and `modules` settings must be null. Snapshot and eval are unsupported. | [`Host.java`](../../runtime/android/src/main/java/dev/tureen/host/Host.java), [`host.cpp`](../../runtime/src/pal/android/host.cpp) |
 
-The PAL currently exposes windows/WebViews, scheme requests, messages,
-snapshots and standard-module services only (**VERIFIED (source)**:
-[`pal.h`](../../runtime/include/tureen/pal.h),
-[`pal_modules.h`](../../runtime/include/tureen/pal_modules.h)). There is no
-surface, texture, view-embedding or frame-presentation hook.
+The PAL exposes windows/WebViews, scheme requests, messages, snapshots and
+standard-module services ([`pal.h`](../../runtime/include/tureen/pal.h),
+[`pal_modules.h`](../../runtime/include/tureen/pal_modules.h)), plus the new
+internal surface interface ([`pal_surface.h`](../../runtime/include/tureen/pal_surface.h)).
+Only the fake test PAL currently implements it as available; macOS, Linux and
+Windows report `available: false` with a stable reason until their gates pass
+(**VERIFIED (source)**). There is no texture, view-embedding or OS-handle
+frame-sharing ABI.
 
 ### 2.2 Transparency, z-order, clipping, input and DPI
 
 | Target | Proposed mechanism and known constraints | Evidence |
 |---|---|---|
-| macOS | Insert a layer-backed `NSView` with a `CAMetalLayer` below the `WKWebView` in the existing content view. AppKit view order gives the surface below DOM. `CALayer.cornerRadius` and `masksToBounds` provide rounded clipping. Convert CSS/logical points to backing pixels with the view's backing scale and update on `viewDidChangeBackingProperties`. Input stays with the `WKWebView`. **Hard gate:** the repository uses `underPageBackgroundColor`, which Apple documents as the color *behind the active page for overscroll*, not as a page-transparency control. Whether transparent CSS plus public API makes the whole `WKWebView` composite transparently onto a sibling view is **UNVERIFIED**. Private KVC such as `drawsBackground` is not an acceptable basis for a Tureen runtime. | **VERIFIED (source)** [`pal_cocoa.mm`](../../runtime/src/pal/macos/pal_cocoa.mm); **VERIFIED (doc)** [underPageBackgroundColor](https://developer.apple.com/documentation/webkit/wkwebview/underpagebackgroundcolor), [CAMetalLayer](https://developer.apple.com/documentation/quartzcore/cametallayer) |
+| macOS | Would insert a layer-backed `NSView` with a `CAMetalLayer` below the `WKWebView`; AppKit view order gives surfaces below DOM and `CALayer.cornerRadius`/`masksToBounds` provide clipping. **Gate result: FAILED.** S0a showed that public CSS transparency plus `underPageBackgroundColor = clearColor` (and public layer/window knobs) still draws an opaque white `WKWebView` backing over the sibling `CAMetalLayer` on macOS 27.0.1; a private `drawsBackground` KVC is not acceptable and is not used ([experiment](../../experiments/native-surface/RESULTS.md)). macOS returns `available: false` (`public-api-transparency-unavailable`) and `E_UNSUPPORTED`; revisit only with a separate ADR. | **VERIFIED (source)** [`pal_cocoa.mm`](../../runtime/src/pal/macos/pal_cocoa.mm), [`pal_surface.mm`](../../runtime/src/pal/macos/pal_surface.mm); **VERIFIED (experiment)** [S0a RESULTS](../../experiments/native-surface/RESULTS.md); **VERIFIED (doc)** [underPageBackgroundColor](https://developer.apple.com/documentation/webkit/wkwebview/underpagebackgroundcolor), [CAMetalLayer](https://developer.apple.com/documentation/quartzcore/cametallayer) |
 | Linux | Replace the box layout with a `GtkOverlay` or equivalent: a `GtkGLArea` as the main child and the `WebKitWebView` as the overlay child on top. GTK 3 overlay children can be positioned per child; `GtkGLArea` has an alpha framebuffer (`has-alpha`) and its own `GdkGLContext`. WebKitGTK documents that `webkit_web_view_set_background_color` only works when the parent window has an RGBA visual and `app-paintable`, and that page CSS background takes precedence. X11 without a compositor has no RGBA visual; Wayland is normally composited; whether `WebKitWebView`'s own `GdkWindow` composites transparently over the GL child is **UNVERIFIED**. With no render node the current PAL disables WebKit acceleration; a native GL surface would also be software or must report unavailable. Input stays with the overlaid WebView. | **VERIFIED (source)** [`pal_gtk.cpp`](../../runtime/src/pal/linux/pal_gtk.cpp), [`pal_gtk_memory.cpp`](../../runtime/src/pal/linux/pal_gtk_memory.cpp); **VERIFIED (doc)** [WebKitGTK background color](https://webkitgtk.org/reference/webkit2gtk/stable/method.WebView.set_background_color.html), [GtkOverlay](https://docs.gtk.org/gtk3/class.Overlay.html), [GtkGLArea](https://docs.gtk.org/gtk3/class.GLArea.html) |
-| Windows | Windowed WebView2 is a child HWND and cannot be interleaved with native visuals in the same window. `ICoreWebView2Controller2::DefaultBackgroundColor` supports only alpha 0 or 255 and uses the hosting app's content as background; whether a native DirectComposition visual or child window beneath a windowed controller shows through correctly is **UNVERIFIED**. Microsoft documents Window-to-Visual hosting (WebView2 output goes to a visual hosted in an HWND while keeping windowed APIs) and full visual hosting (`ICoreWebView2CompositionController::put_RootVisualTarget` into an `IDCompositionVisual` tree). Full visual hosting requires the host to forward mouse, touch and pen input (`SendMouseInput`, `SendPointerInput`), changing the PAL's input, IME, drag-drop and accessibility plumbing. Choose the smallest mode that passes the spike. | **VERIFIED (source)** [`pal_win.cpp`](../../runtime/src/pal/windows/pal_win.cpp); **VERIFIED (doc)** [Windowed vs visual hosting](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/windowed-vs-visual-hosting), [DefaultBackgroundColor](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller2), [CompositionController](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2compositioncontroller), [DirectComposition](https://learn.microsoft.com/en-us/windows/win32/directcomp/directcomposition-portal) |
+| Windows | Gate pending S0c. Preference: windowed transparent, then Window-to-Visual, then full composition hosting only if unavoidable. Windowed WebView2 is a child HWND and cannot be interleaved with native visuals in the same window; `DefaultBackgroundColor` supports only alpha 0 or 255 and whether a native DirectComposition visual or child window beneath a windowed controller shows through is **UNVERIFIED**. The spike must verify whether Window-to-Visual (output hosted in a visual inside an HWND with windowed APIs) actually permits host-controlled visual interleaving; if not, the real choice is windowed transparent versus full composition hosting. Full visual hosting (`ICoreWebView2CompositionController::put_RootVisualTarget`) requires forwarding mouse, touch/pen, IME, drag/drop, focus and accessibility (`SendMouseInput`, `SendPointerInput`), changing PAL plumbing and needing maintainer acceptance plus regression tests; if no mode avoids unacceptable regressions, Windows returns `E_UNSUPPORTED`. | **VERIFIED (source)** [`pal_win.cpp`](../../runtime/src/pal/windows/pal_win.cpp); **VERIFIED (doc)** [Windowed vs visual hosting](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/windowed-vs-visual-hosting), [DefaultBackgroundColor](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller2), [CompositionController](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2compositioncontroller), [DirectComposition](https://learn.microsoft.com/en-us/windows/win32/directcomp/directcomposition-portal) |
 | iOS | Put a `UIView`/`CAMetalLayer` beneath the `WKWebView` in a container view controller. `UIView.isOpaque`, `backgroundColor` and `scrollView.backgroundColor` are public knobs, but transparent `WKWebView` over a Metal layer is **UNVERIFIED**. Input stays with `WKWebView`. Layers clip with corner radius and masks. Not in v1. | **VERIFIED (source)** [`pal_ios.mm`](../../runtime/src/pal/ios/pal_ios.mm); **UNVERIFIED** transparency |
 | Android | A `FrameLayout` with `TextureView` or `SurfaceView` beneath a transparent `WebView`. Android documents that `TextureView` supports alpha, rotation and clipping but copies internally and is slower; `SurfaceView` punches a hole and is more efficient but has composition-order and alpha constraints (arbitrary alpha only from API 34). WebView transparency under hardware acceleration is **UNVERIFIED**. Not in v1. | **VERIFIED (source)** [`Host.java`](../../runtime/android/src/main/java/dev/tureen/host/Host.java); **VERIFIED (doc)** [TextureView](https://developer.android.com/reference/android/view/TextureView), [SurfaceView](https://developer.android.com/reference/android/view/SurfaceView) |
 
 Common geometry rules for the desktop implementation:
 
 - **Coordinates:** `rect` is in CSS logical pixels relative to the WebView
-  viewport's top-left corner, which equals the window content area when page
-  zoom is 100% (Tureen does not expose page zoom). The PAL converts to backing
+  viewport's top-left corner. On macOS and Windows the WebView fills the
+  content area when page zoom is 100% (Tureen does not expose page zoom). On
+  **Linux** the WebView viewport sits below the GTK menu bar when a menu bar
+  exists, so `rect` is **not** simply the window content area without an
+  offset: the surface container must share the WebView region and coordinate
+  space (or subtract the menu-bar allocation and clip to the remaining
+  area), and a `GtkOverlay` needs explicit positioning through
+  `get-child-position`/container layout rather than relying on margins or
+  alignment assumptions. The PAL converts logical coordinates to backing
   pixels using the window's current scale factor; the producer's frame size is
   independent and is stretched to the rect. The runtime clips the rect to the
   window content bounds, never an error for partial off-screen or scrolled
-  positions.
+  positions. The implemented core manager stores the requested rectangle and
+  recomputes the clipped effective rectangle on create, `surface.setRect` and
+  window geometry changes; the fake PAL records the effective rectangle.
 - **Rounded corners:** uniform `cornerRadius` in logical pixels, clamped by
   the runtime to `min(rect.width, rect.height) / 2`. DOM borders painted over
   the rect should use the same radius. Per-corner radii and arbitrary masks
@@ -192,16 +322,22 @@ Common geometry rules for the desktop implementation:
   `webkit_web_view_get_snapshot`, which captures the WebView, not sibling GL
   widgets; macOS, Windows, iOS and Android snapshots return
   `E_UNSUPPORTED` (**VERIFIED (source)**). A native surface is outside the
-  DOM accessibility tree and the existing DOM snapshot. Section 8 defines the
-  tooling contract.
+  DOM accessibility tree and the existing DOM snapshot. The v1 hard contract
+  is implemented in `tureen-dev-runtime`: whenever surfaces are present,
+  `ui.screenshot` returns `incomplete: true` with `surfaces` metadata and
+  `visualMasks`; it never returns an unflagged WebView-only PNG. Snapshots
+  include the same metadata and masks, and evidence bundles record them.
+  `ui.act` continues to target the DOM placeholder. Dev-only frame capture is
+  a later follow-up under existing redaction rules. Compositing surface
+  pixels into `ui.screenshot` is an optional platform follow-up.
 
 Lifecycle, fullscreen and tooling status per target:
 
 | Target | Window/fullscreen and lifecycle | Snapshot and test tooling | GPU sharing |
 |---|---|---|---|
-| macOS | `NSWindow` fullscreen supported and queried; `on_close`/`on_document` callbacks exist; no surface cleanup hook yet. | PAL snapshot `E_UNSUPPORTED`; dev loop exists on macOS CLI tests but screenshots are Linux-only in this phase (**VERIFIED (source)**). | Metal/`CAMetalLayer`; IOSurface cross-process documented, no handle channel in Tureen. |
-| Linux | GTK fullscreen state query; destroy/configure callbacks; no surface cleanup hook yet. | WebView-only snapshot implemented; dev bridge/semantic UI/screenshots work (Linux **VERIFIED**). | GL/EGL/`GtkGLArea`; DMA-BUF cross-process fd requires a handle channel; no-render-node hosts disable acceleration. |
-| Windows | `WM_SIZE`/`WM_MOVE`/`WM_CLOSE` exist; no fullscreen query and no `WM_DPICHANGED`; no surface cleanup hook yet. | PAL snapshot and dev screenshots `E_UNSUPPORTED`; dev loop exists on hosted runner with limitations (**VERIFIED (source)**). | DXGI shared textures/DirectComposition; NT handle requires a handle channel; hosting mode unverified. |
+| macOS | `NSWindow` fullscreen supported and queried; `on_close`/`on_document` callbacks exist and core destroys surfaces on document change/close/geometry. S0a failed public-API transparency; PAL reports unavailable and creates nothing. | PAL snapshot `E_UNSUPPORTED`; dev loop exists on macOS CLI tests but screenshots are Linux-only in this phase (**VERIFIED (source)**). | Metal/`CAMetalLayer`; IOSurface cross-process documented, no handle channel in Tureen. Not enabled on macOS. |
+| Linux | GTK fullscreen state query; destroy/configure callbacks; core cleanup hooks exist; S0b pending, PAL reports unavailable. | WebView-only snapshot implemented; dev bridge/semantic UI/screenshots work (Linux **VERIFIED**); `ui.screenshot` adds `incomplete: true` when surfaces are present. | GL/EGL/`GtkGLArea`; DMA-BUF cross-process fd requires a handle channel; no-render-node hosts disable acceleration. |
+| Windows | `WM_SIZE`/`WM_MOVE`/`WM_CLOSE` exist; no fullscreen query and no `WM_DPICHANGED`; core cleanup hooks exist; S0c pending, PAL reports unavailable. | PAL snapshot and dev screenshots `E_UNSUPPORTED`; dev loop exists on hosted runner with limitations (**VERIFIED (source)**). | DXGI shared textures/DirectComposition; NT handle requires a handle channel; hosting mode unverified. |
 | iOS | Single full-screen scene; close/detach on scene disconnect; desktop window/fullscreen operations return `E_UNSUPPORTED`. | Snapshot `E_UNSUPPORTED`; minimal host fixtures only; no inspector/integration test harness. | Metal/IOSurface in-process; no sidecars or process spawn. |
 | Android | Single full-screen Activity; `onDestroy` stops host; desktop window ops `E_UNSUPPORTED`. | Snapshot/eval/byte channel not implemented; host smoke tests only; no surface APIs or modules. | SurfaceView/TextureView/HardwareBuffer via JNI/NDK, not built; no sidecar path. |
 
@@ -302,21 +438,27 @@ Choose **Option A** as the presentation capability, keep **Option D** as the
 app-facing baseline, integrate sidecar frame producers through the **sidecar
 binary data plane** rather than a second protocol (Option C), and defer
 direct plugin drawables to an additive ABI v2 (Option B). The first
-implementation should not depend on the plugin loader or the extensions
-binary plane: a built-in producer or a dev-only test producer plus CPU frame
-submission is enough to validate compositing, geometry, clipping, input and
-lifecycle.
+implementation does not depend on the plugin loader or the extensions binary
+plane: the trusted in-process CPU sink plus a dev-only test producer is the
+presentation-only validation slice. **No app can supply its own frames until
+producer integration**; the surface module stays experimental/dev-first and
+is not positioned as ready for app frame use. GPU handle import is post-1.0.
 
-## 4. API and protocol sketch
+## 4. API and protocol
 
-The examples and schemas below are **proposals**; they are not in
-`runtime/ops/` and do not generate SDK code yet. Names follow
-[API_DESIGN](API_DESIGN.md#naming).
+The definitions are in [`runtime/ops/surface.json`](../../runtime/ops/surface.json)
+and generate the native tables, [`sdk/api/src/surface.ts`](../../sdk/api/src/surface.ts),
+[`docs/reference/surface.md`](../../docs/reference/surface.md) and
+`docs/reference/operations.json`. Names follow
+[API_DESIGN](API_DESIGN.md#naming). This is an experimental,
+presentation-only first slice: **no app can supply frames until producer
+integration**, and the module stays experimental/dev-first until a concrete
+producer path exists.
 
 ### Module and permissions
 
-Module `surface`, tier `opt` (available in `full` profile and the dev runtime
-when implemented), desktop platforms only, `stability: experimental`.
+Module `surface`, tier `opt` (full profile and dev runtime), desktop
+platforms only (`linux`, `windows`, `macos`), `stability: experimental`.
 
 | Permission | Meaning |
 |---|---|
@@ -326,19 +468,21 @@ when implemented), desktop platforms only, `stability: experimental`.
 No default capability grants either permission. Operations accept the
 optional target `window` label like `window.*`, defaulting to the calling
 window, and use the `window` value scope so capabilities constrain labels
-and origins. A surface belongs to the calling window and document; there is
-no cross-window attach or surface transfer in v1.
+and origins. `surface.getCapabilities` requires `surface:read` and the
+window scope; it is **not** always callable. A surface belongs to the calling
+window and document; there is no cross-window attach or surface transfer in
+v1.
 
 ### Operations
 
-| Operation | Parameters (proposed) | Result | Notes |
+| Operation | Parameters | Result | Notes |
 |---|---|---|---|
-| `surface.getCapabilities` | `{}` | `{ available, reason?, backends, formats, colorSpaces, maxSurfaces, maxWidth, maxHeight, cornerRadius }` | Always callable to decide fallback; needs `surface:read` and window scope. `available` is false when the platform, compositor or build profile cannot present. `backends` includes `name`, `gpu`, `cpuFrames`, `gpuImport` (future), `transparent`. |
-| `surface.list` | `{ window? }` | array of `{ id, rect, pixelWidth, pixelHeight, visible, z, cornerRadius, hasFrame }` | Only surfaces of the target window. No pixels are returned. |
-| `surface.create` | `{ id, window?, width, height, rect, cornerRadius?, pixelFormat?, colorSpace?, visible?, z? }` | `{ id }` | `id` is a per-window label (`[a-z0-9_-]{1,64}`); duplicate is `E_ALREADY_EXISTS`. `width`/`height` are frame pixels (1–16384, bounded total area); `rect` is `{x,y,width,height}` in logical CSS pixels; `cornerRadius` defaults to 0; `pixelFormat` is `bgra8` or `rgba8` (premultiplied alpha); `colorSpace` is `srgb`; `z` defaults to 0; `visible` defaults to true. Returns `E_UNSUPPORTED` when capabilities are unavailable. |
-| `surface.setRect` | `{ id, window?, rect, cornerRadius? }` | `null` | Replaces logical rectangle and optionally radius. The runtime clamps to the window content bounds; it does not know DOM layout. |
+| `surface.getCapabilities` | `{ window? }` | `{ available, reason?, backends, formats, colorSpaces, maxSurfaces, maxWidth, maxHeight, cornerRadius }` | Requires `surface:read` and window scope. `available` is false when the platform, compositor or build profile cannot present; `reason` names the stable reason. `backends` entries have `name`, `gpu`, `cpuFrames`, `gpuImport` (0 in v1), `transparent`. `cornerRadius` is a boolean for uniform rounded clipping support. |
+| `surface.list` | `{ window? }` | array of `{ id, rect, pixelWidth, pixelHeight, visible, z, cornerRadius, hasFrame }` | Only surfaces of the target window. No pixels are returned. `rect` is the effective clipped logical rectangle. |
+| `surface.create` | `{ id, window?, width, height, rect, cornerRadius?, pixelFormat?, colorSpace?, visible?, z? }` | `{ id }` | `id` is a per-window label (`[a-z0-9_-]{1,64}`); duplicate is `E_ALREADY_EXISTS`. `width`/`height` are frame pixels (1–16384, total area at most 33,554,432 pixels); `rect` is `{x,y,width,height}` in logical CSS pixels; `cornerRadius` defaults to 0; `pixelFormat` is `bgra8` or `rgba8` (premultiplied alpha); `colorSpace` is `srgb`; `z` is -64..64 and defaults to 0; `visible` defaults to true. Returns `E_UNSUPPORTED` when capabilities are unavailable. |
+| `surface.setRect` | `{ id, window?, rect, cornerRadius? }` | `null` | Replaces logical rectangle and optionally radius. The runtime clips to the window content bounds; it does not know DOM layout. |
 | `surface.setVisible` | `{ id, window?, visible }` | `null` | Hiding releases no producer; it stops presentation and pauses frame consumption. |
-| `surface.setZOrder` | `{ id, window?, z }` | `null` | `z` in a bounded integer range; order is among surfaces only, never relative to DOM. |
+| `surface.setZOrder` | `{ id, window?, z }` | `null` | `z` in -64..64; order is among surfaces only, never relative to DOM. |
 | `surface.destroy` | `{ id, window? }` | `null` | Detaches and releases all native resources. Unknown id returns `E_NOT_FOUND`. Also called implicitly on navigation, window close and quit. |
 
 `surface.create` attaches the surface to the window; `surface.destroy`
@@ -350,20 +494,22 @@ future work.
 
 Events:
 
-- `surface:lost` with `{ id, reason }` (`"producer-ended"`,
+- `surface.lost` with `{ id, reason }` (`"producer-ended"`,
   `"producer-failed"`, `"gpu-reset"`, `"window-backend-lost"`), emitted to
-  the owning window. It is lossless: it is not coalesced, and a second loss
-  for the same surface is not emitted. The page should fall back to its DOM
-  or WebGL path on this event.
-- `surface:scale-changed` with `{ dpr }` if the window backing scale changes
-  in a way the page cannot infer from `window.devicePixelRatio` (a spike
-  decides whether this is needed; macOS backing changes are normally visible
-  to the page as a resize or media-query change).
+  the owning window. The event name follows the registry event format
+  (`module.name`). It is lossless: it is not coalesced, a second loss for
+  the same surface is not emitted, and a page cannot spoof it through
+  `event.emit`. The page should fall back to its DOM or WebGL path on this
+  event. The first slice implements the internal `mark_lost` path and tests
+  it; no producer path emits it in production yet.
+- No `scale-changed` event is defined in v1; normal DOM resize/media queries
+  notify the page, and the runtime recomputes clipped geometry on window
+  geometry changes.
 
-### TypeScript shape (sketch)
+### TypeScript shape
 
 ```ts
-import { surface } from "@tureen/api";
+import { surface, trackSurfaceElement } from "@tureen/api";
 
 const caps = await surface.getCapabilities();
 if (caps.available) {
@@ -377,18 +523,21 @@ if (caps.available) {
   const off = surface.onLost((e) => {
     void e; // switch to WebGL2 fallback
   });
-  // On layout, scroll or resize (sketched as SDK helper):
-  // elementRect = intersect(getBoundingClientRect(), ancestors' clip rects)
-  await surface.setRect({ id: "preview", rect: elementRect, cornerRadius: 8 });
-  // Later: await surface.destroy({ id: "preview" }); off();
+  // Hand-written DOM helper in @tureen/api (rect-based runtime API):
+  const stop = trackSurfaceElement("preview", document.querySelector("#preview")!, { cornerRadius: 8 });
+  // Later: stop(); await surface.destroy({ id: "preview" }); off();
 }
 ```
 
-The generated SDK calls are typed from the operation definitions; a
-hand-written helper in [`sdk/api/src/core.ts`](../../sdk/api/src/core.ts) can
-track an element with `ResizeObserver`, `IntersectionObserver`, scroll and
-window resize listeners, and intersect clipping ancestors. The helper
-formats rectangles and emits runtime calls; it has no security role.
+The generated SDK calls are typed from the operation definitions. The
+hand-written helpers `measureSurfaceRect`, `intersectSurfaceRects` and
+`trackSurfaceElement` in [`sdk/api/src/core.ts`](../../sdk/api/src/core.ts)
+handle `getBoundingClientRect`, viewport clipping, axis-aligned clipping
+ancestors, scroll/resize listeners and `ResizeObserver`, and emit
+`surface.setRect`/`surface.setVisible` calls. They do not handle arbitrary
+CSS transforms, rounded ancestor clipping or `clip-path`; that is documented
+for v1. A declarative binding is revisited only if real apps need it. The
+helper has no security role.
 
 ### Error and unsupported behavior
 
@@ -410,40 +559,48 @@ formats rectangles and emits runtime calls; it has no security role.
   `surface.getCapabilities()`. This limitation is documented rather than
   changing `os.supports` semantics.
 
-### Producer-side (native) interface sketch
+### Producer-side (native) interface
 
 This interface is internal to the runtime and trusted native producers; it
-is not exposed to page JavaScript.
+is not exposed to page JavaScript and no application can supply frames until
+producer integration. The first slice implements the PAL contract in
+[`pal_surface.h`](../../runtime/include/tureen/pal_surface.h) and the core
+sink (`Runtime::surface_manager()->submit_cpu(...)` in full/dev builds)
+in [`surface.h`](../../runtime/src/core/surface.h):
 
 ```c
-/* Runtime-owned descriptor; values validated before reaching the PAL. */
-typedef struct tureen_surface_desc {
-  int32_t pixel_width, pixel_height;
-  int32_t format;        /* BGRA8 or RGBA8, premultiplied */
-  int32_t color_space;   /* sRGB */
-  double rect_x, rect_y, rect_w, rect_h; /* logical CSS pixels */
-  double corner_radius;
-  int32_t z;
-  int32_t visible;
-} tureen_surface_desc;
+typedef struct tureen_surface_rect {
+  double x, y;          /* logical CSS pixels from the WebView viewport */
+  double width, height;
+} tureen_surface_rect;
 
-typedef struct tureen_frame_desc {
-  int32_t width, height, stride, format, color_space;
-  uint64_t sequence;      /* monotonically increasing per producer */
-  uint64_t timestamp_ns;  /* presentation time hint; 0 = now */
-} tureen_frame_desc;
+typedef struct tureen_surface_frame_desc {
+  int width, height, stride, format, color_space;
+  uint64_t sequence;     /* monotonically increasing per producer */
+  uint64_t timestamp_ns; /* presentation time hint; 0 = now */
+} tureen_surface_frame_desc;
 
-/* Presented by a trusted in-process producer; latest-wins, bounded queue. */
-tureen_status surface_sink_submit_cpu(uint64_t window_id, const char *surface_id,
-                                     const tureen_frame_desc *frame,
-                                     const uint8_t *pixels, size_t len);
+/* Trusted in-process producer, main thread in the first slice. Validates
+ * dimensions/stride/format/byte length before the PAL call; pixels are only
+ * valid during the call and must be copied/uploaded by the PAL. */
+tureen_status tureen_pal_surface_submit_cpu(tureen_surface *s,
+                                            const tureen_surface_frame_desc *f,
+                                            const uint8_t *pixels, size_t len);
 ```
 
+The core validates `width`/`height` against the surface, `format`/`color_space`
+against the surface, `stride >= width * 4`, exact `stride * height` byte
+length and overflow before calling the PAL. The dev-runtime-only
+[`surface_test_producer.cpp`](../../runtime/apps/devruntime/surface_test_producer.cpp)
+fills visible surfaces with an animated CPU test pattern when
+`TUREEN_DEV_SURFACE_TEST` is set; it is not linked into release runtimes.
+
 A future GPU-handle submission has a platform-tagged descriptor (IOSurface
-reference, DMA-BUF fd plus modifier and fence, DXGI shared handle plus
-keyed mutex/fence) and is available only behind a trusted handle channel. The
-runtime owns frame queues, limits, pacing and destruction. Page operations
-never reach this interface.
+reference, DMA-BUF fd plus modifier and fence, DXGI shared handle plus keyed
+mutex/fence) and is available only behind a trusted handle channel. The
+latest-wins bounded queue, presentation threading and pacing policy in section
+5 belong to producer integration; the first slice is a synchronous main-thread
+sink for presentation validation. Page operations never reach this interface.
 
 ## 5. Native data plane and GPU sharing
 
@@ -453,7 +610,8 @@ These are separate contracts:
 
 - **Control plane:** JSON operations in the registry, validated and
   authorized by the policy engine; events back to the page. Only geometry,
-  visibility and lifecycle, no pixels.
+  visibility and lifecycle, no pixels. First slice: implemented in
+  `surface_module.cpp`; page JavaScript never supplies frames.
 - **Frame data plane:** trusted native frames: CPU buffers, shared memory or
   platform GPU handles with metadata and synchronization. It is not the
   JSON IPC bridge and not the custom-scheme byte channel.
@@ -505,12 +663,16 @@ The runtime frame sink policy:
   outruns presentation, the oldest queued frame is dropped and the newest
   shown; the producer can observe drops through counters or a return code.
   This avoids input and seek latency growing behind stale frames.
-- **Presentation threaded:** CPU copies and GPU uploads happen off the main
-  thread where the platform allows; only layer/present calls that require the
-  UI thread run there. A slow producer never blocks the UI thread.
+- **Presentation threaded (producer integration phase):** CPU copies and GPU
+  uploads happen off the main thread where the platform allows; only
+  layer/present calls that require the UI thread run there. The first slice's
+  CPU sink is main-thread only so tests and the dev-only test producer stay
+  deterministic; this is not the final producer/thread contract.
 - **Visibility/occlusion:** hidden, minimized or fully occluded windows pause
   consumption; the producer sees backpressure (`E_BUSY`/paused) instead of
-  queue growth. `surface:lost` is not emitted for a paused window.
+  queue growth. `surface.lost` is not emitted for a paused window. In the
+  first slice the dev test producer skips hidden surfaces; the queue and
+  backpressure path arrives with producer integration.
 - **Cancellation:** destroy, navigation, window close and quit cancel queued
   frames, release handles and drop late submissions. A producer callback
   racing with destroy must observe a closed handle and return cleanly.
@@ -541,11 +703,12 @@ The runtime is the sole owner of the native resource.
   document navigation do it; there is no implicit project state in the
   runtime.
 - **Producer end/failure:** a producer that finishes normally or crashes
-  causes `surface:lost`, clears the last frame to transparent/window
+  causes `surface.lost`, clears the last frame to transparent/window
   background, and keeps the window and page alive if it was a sidecar.
 - **GPU reset/backend loss:** recreate where the platform supports it, or
-  emit `surface:lost` with `gpu-reset`/`window-backend-lost`; never return
-  stale GPU resources.
+  emit `surface.lost` with `gpu-reset`/`window-backend-lost`; never return
+  stale GPU resources. The first slice tests `mark_lost` against the fake PAL;
+  platform loss signals arrive with each platform backend.
 - **Cleanup order:** remove from the layer hierarchy, stop presentation,
   cancel pending frames, release GPU textures/handles, close OS handles, then
   free the surface record. Destruction is idempotent internally; a second
@@ -555,53 +718,75 @@ The runtime is the sole owner of the native resource.
 
 - **Capability gate:** `surface:read`/`surface:control` are ordinary
   permissions with window and origin scopes; deny rules win; sub-frames get
-  no IPC as today. Creating a surface for another window needs that window
-  label in scope and the same origin/capability rules.
+  no IPC as today. `surface.getCapabilities` requires `surface:read` and the
+  window scope; it is not always callable, and `os.supports` remains the
+  compiled platform-table check only. Creating a surface for another window
+  needs that window label in scope and the same origin/capability rules.
 - **No page handles or pixels:** the page can only set geometry and
   visibility of surfaces in its own window. It cannot pass pointers, file
-  descriptors, shared handles or arbitrary buffers. Frame submission is only
-  callable from trusted native code with a runtime-issued handle.
+  descriptors, shared handles or arbitrary buffers. **No app can supply its
+  own frames until producer integration**; the first slice has only a
+  trusted in-process CPU sink and a dev-runtime-only test producer. Page
+  operations never reach the sink.
 - **Producer trust:** built-in producers and in-process plugins run with the
   app's privileges, like plugins today. Sidecar producers are the isolation
   boundary; their frames are untrusted data and must pass descriptor,
   dimension, stride, format, size and handle-type validation before upload or
-  import. Never accept a path or handle value from JSON.
+  import. Never accept a path or handle value from JSON. Sidecar frames go
+  through the extensions binary data plane, not a second surface protocol;
+  OS-handle transport belongs to that design and future plugin ABI v2.
 - **No pixel exfiltration:** existing DOM APIs cannot read the native layer.
   The WebView snapshot does not read it. Developer-only frame capture, if
   added, is restricted to the dev runtime and subject to the same redaction
   rules as screenshots.
-- **Resource limits:** per-window surface cap (proposed 8), per-surface
-  dimension and total pixel/byte cap, bounded z and corner values, bounded
-  frame queue, bounded event rate (lifecycle events are lossless but
-  per-surface). Failures return `E_LIMIT`, never allocate unbounded memory.
+- **Resource limits:** per-window surface cap 8, dimension cap 16384,
+  total pixel area cap 33,554,432, z range -64..64, clamped corner radius
+  and exact frame stride/byte-length/overflow validation; lifecycle events
+  are lossless and at most once per surface loss. Failures return `E_LIMIT`
+  or `E_INVALID_ARGUMENT`, never allocate unbounded memory. A bounded frame
+  queue and backpressure counters arrive with producer integration; the
+  first slice copies/validates a single synchronous CPU frame.
 - **C++ boundary:** frame descriptors and PAL calls are validated in core;
-  PAL implementations validate again before platform calls. Add ASan/UBSan
-  and fuzz targets for frame descriptors and surface state transitions. A
-  malicious page can hide or move a surface but cannot make the runtime read
-  or write memory outside the surface's own resources.
+  PAL implementations validate again before platform calls. A malicious page
+  can hide or move a surface but cannot make the runtime read or write memory
+  outside the surface's own resources. Frame-descriptor fuzzing, ASan/UBSan
+  runs and platform state-transition tests remain follow-up work; the
+  present unit tests cover validation and fake-PAL transitions.
 
 ### Failure isolation
 
 - A sidecar crash cannot crash the runtime; the surface is detached and the
-  page gets `surface:lost`.
+  page gets `surface.lost`.
 - An in-process plugin or runtime bug is not sandboxed; the whole app can
   crash, as with native plugins today. This is documented, not hidden.
 - A hung producer stops advancing frames; presentation keeps the last frame
-  or clears if none, input and DOM remain responsive. Frame submission never
-  blocks the UI thread indefinitely.
+  or clears if none, input and DOM remain responsive. Frame submission must
+  never block the UI thread indefinitely in the producer integration phase;
+  the first slice's synchronous main-thread test sink is not the final
+  producer contract.
 - A renderer GPU process crash on the WebView side is handled by the WebView
   engine today; surface resources are independent and must be revalidated or
   marked lost if the window's WebView is replaced.
 
 ### Packaging, signing and platform limits
 
-- The module is built into optional runtime profiles (proposed `full`; the
-  release runtime defaults to `minimal` today and optional-profile release
-  artifacts are not yet published, [ADR 0010](../decisions/0010-module-settings-and-session-grants.md)).
-  It adds no bundled third-party graphics library: platform frameworks
-  (`Metal`/`QuartzCore` on macOS; `d3d11`/`dxgi`/`dcomp` on Windows; system
-  GTK/GL/EGL on Linux) are linked or loaded from the OS (**UNVERIFIED** binary
-  size impact; measure).
+- The module is built into the optional `opt` tier (full profile and dev
+  runtime). The **minimal profile is untouched**: it registers no surface
+  operations and does not link `surface.cpp`/the PAL backend
+  ([ADR 0010](../decisions/0010-module-settings-and-session-grants.md)). It
+  adds no bundled third-party graphics library. Current release tooling is
+  honest about the gap: `.github/workflows/release.yml` only stages an
+  unsigned release candidate plus draft packaging, and
+  [`runtime/ci/release_prepare.py`](../../runtime/ci/release_prepare.py)
+  builds origin manifests for `linux-x64` minimal+full and
+  `macos-<arch>` minimal only; publishing is manual and no release origin is
+  configured. Before promoting `surface` beyond experimental, publish signed
+  full runtime manifests for every supported target (especially macOS); the
+  minimal profile stays untouched. Current backends link no new framework
+  because macOS/Linux/Windows report unavailable; future accepted backends
+  add `Metal`/`QuartzCore` on macOS, `d3d11`/`dxgi`/`dcomp` on Windows or
+  system GTK/GL/EGL on Linux (**UNVERIFIED** binary size impact; measure the
+  full-profile delta).
 - No new plugin files or lockfile entries are needed for the built-in
   module. A future producer plugin follows the existing plugin hash,
   manifest and signing rules; a sidecar follows `bundle.externalBin` and
@@ -621,12 +806,16 @@ The runtime is the sole owner of the native resource.
 ## 7. Relationship to sidecar-first native extensions
 
 This capability is **independent enough to proceed as a built-in module**
-but should share the extensions operation model and binary data plane.
+but shares the extensions operation model and should use its binary data
+plane for sidecar frames. The control plane, core manager, PAL interface,
+lifecycle, policy and tooling contract are already implemented as a built-in
+module without waiting for extensions; **producer integration** (sidecar or
+third-party frames) waits for the extensions data-plane contract.
 
 - **Do not wait for extensions to build the control plane or run the
   compositing spike.** Surface operations are normal registry operations.
-  The PAL compositing work, geometry, lifecycle, permissions and tooling
-  contract do not need a plugin loader or a sidecar protocol.
+  Geometry, lifecycle, permissions and the tooling contract do not need a
+  plugin loader or a sidecar protocol.
 - **Do wait for the extensions design before defining the public frame
   source API for sidecars or third-party native code.** The sidecar-first
   design owns the extension manifest/loader, operation dispatch for
@@ -634,9 +823,11 @@ but should share the extensions operation model and binary data plane.
   sink's needs: frame header (width, height, stride, format, color space,
   sequence, timestamp), latest-wins flow control, cancellation, bounded
   queues, and optional platform handle transfer. The extensions data plane
-  should carry CPU/shared-memory frames and, if adopted, a negotiated
+  should carry CPU/shared-memory frames first and, if adopted, a negotiated
   OS-handle transport; surface code should implement an adapter, not a
-  competing transport.
+  competing transport. Coordinate frame header, backpressure and
+  cancellation semantics with extensions early. **No app can supply frames
+  until this integration.**
 - **Boundary:** control plane = registry operations; frame data plane =
   extensions binary plane or trusted in-process calls; presentation =
   runtime-owned surface module/PAL. Sidecars never own Tureen windows or
@@ -654,145 +845,142 @@ but should share the extensions operation model and binary data plane.
 
 ## 8. Implementation shape
 
-Where the code belongs if this is approved (all of this is **not
-implemented**):
+Current status after the first presentation-only slice (macOS S0a gate
+failed; Linux S0b/Windows S0c pending):
 
-1. **Platform interface:** a new internal header
-   `runtime/include/tureen/pal_surface.h` (included alongside `pal.h`),
-   keeping the same rules: UI calls on the main thread, `TUREEN_UNSUPPORTED`
-   for unavailable platforms, opaque handles and callbacks that always
-   complete once. Sketch:
-
-   ```c
-   typedef struct tureen_surface tureen_surface;
-
-   tureen_status tureen_pal_surface_capabilities(const tureen_window *w,
-                                                 tureen_surface_caps *out);
-   tureen_status tureen_pal_surface_create(tureen_window *w,
-                                           const tureen_surface_desc *d,
-                                           tureen_surface **out);
-   tureen_status tureen_pal_surface_set_rect(tureen_surface *s, const tureen_rect_f *r,
-                                             double corner_radius);
-   tureen_status tureen_pal_surface_set_visible(tureen_surface *s, int visible);
-   tureen_status tureen_pal_surface_set_z(tureen_surface *s, int z);
-   tureen_status tureen_pal_surface_submit_cpu(tureen_surface *s,
-                                               const tureen_frame_desc *f,
-                                               const uint8_t *pixels, size_t len);
-   /* Future: tureen_pal_surface_import_handle(...). */
-   tureen_status tureen_pal_surface_destroy(tureen_surface *s);
-   ```
-
-   PAL callbacks into core are limited to a presentation-state change (for
-   example occlusion/scale/backend loss) delivered on the main thread. The
-   PAL owns native resource creation and destruction; core never touches an
-   `NSView`, `GtkWidget` or `HWND`.
-
-2. **Core surface manager:** `runtime/src/core/surface.h/.cpp` owns the
-   per-window surface map, limits, producer handles and frame queues. It is
-   wired into existing lifecycle points in
-   [`runtime.cpp`](../../runtime/src/core/runtime.cpp): `handle_document`,
-   `handle_close`, `quit`, `window close` and geometry callbacks. It exposes a
-   C++ sink to in-process modules/producers and an adapter point for the
-   future extensions bridge. No new IPC message kind is needed.
-
-3. **Module and ops:** `runtime/ops/surface.json` defines operations,
-   permissions, platforms and events; generated tables, SDK, docs and
-   `operations.json` come from `tureen-opgen` (change definitions, run
-   `generate`, never edit generated files). Handlers live in
-   `runtime/src/modules/surface_module.cpp`, registered only for the
-   appropriate profile. `surface:read`/`surface:control` flow through the
-   existing policy engine without a special case.
-
-4. **WebView transparency and window changes:**
-   - macOS: add a runtime-owned surface view below `w->view` in the content
-     view; make the WebView transparent only while at least one surface
-     exists, and restore the previous state when the last one is destroyed.
-     Add `QuartzCore`/`Metal` to the link list only if required by the
-     implementation.
-   - Linux: change the window container to an overlay-like layout with a GL
-     surface child and the WebView above; set RGBA visual and `app-paintable`
-     only when surfaces exist; report `available: false` when no GPU/visual
-     support, and keep the current box layout for all other windows.
-   - Windows: implement the hosting mode chosen by the spike; add D3D11/DXGI/
-     DirectComposition libraries, `WM_DPICHANGED`, and per-controller surface
-     setup. If visual hosting is chosen, forward mouse/touch/pen, IME,
-     focus, drag-drop and accessibility events and add regression tests for
-     existing menus, drag regions and drop phases.
-   - Mobile: no changes; operations remain desktop-only.
-
-5. **Window geometry and events:** reuse `on_window_geometry` and the
-   existing `window` APIs; add a PAL scale/occlusion callback only if the
-   existing scale-factor queries are insufficient. Surface rects are stored
-   in core in logical CSS pixels and passed to the PAL; PAL converts to
-   backing pixels. Clipping and z-order are applied by the PAL.
-
-6. **SDK and docs:** generated `surface` module plus a hand-written
-   rect-tracking helper in `sdk/api/src/core.ts`; reference docs generated
-   from `runtime/ops/surface.json`; update `docs/guides/modules.md` and
-   `docs/reference/README.md` through the generator where applicable. Add a
-   new reference sample app or extend existing apps only when implementation
-   starts.
-
-7. **Dev runtime and tooling:** the dev runtime injects the page bridge
-   anyway. Surface metadata (ids, rects, visibility, backend, frame counters)
-   is exposed to dev-only operations; no surface data enters release code.
-   The inspector can show a surfaces list and the tests/evidence can record
-   it.
+1. **Platform interface (implemented):**
+   `runtime/include/tureen/pal_surface.h` defines capabilities, create,
+   set_rect/set_visible/set_z, submit_cpu and destroy with the same rules as
+   `pal.h`: main thread, `TUREEN_UNSUPPORTED` for unavailable platforms,
+   opaque handles and validated descriptors. `pal_surface.mm` on macOS
+   reports `available: false` (`public-api-transparency-unavailable`) and
+   creates nothing; `pal_surface_unsupported.cpp` reports
+   `linux-compositor-spike-pending`, `windows-hosting-spike-pending` or
+   `mobile-unsupported`; `tests/fake_pal_surface.cpp` is the available test
+   backend. Platform PAL callbacks for occlusion/scale/backend loss are not
+   defined yet.
+2. **Core surface manager (implemented):**
+   `runtime/src/core/surface.h/.cpp` owns the per-window map, limits
+   (8 surfaces, 16384 max dimension, 33,554,432 pixel area, z -64..64),
+   clipped effective rectangles, rounded-radius clamping, frame descriptor
+   validation, `submit_cpu` and `mark_lost`. It is wired into
+   [`runtime.cpp`](../../runtime/src/core/runtime.cpp) at `handle_document`,
+   `handle_close`, `handle_window_geometry`, `set_window_size` and runtime
+   teardown; no new IPC message kind is needed. Frame queues/threaded
+   producer uploads and the extensions adapter are future producer
+   integration work.
+3. **Module and ops (implemented):**
+   [`runtime/ops/surface.json`](../../runtime/ops/surface.json) defines
+   operations, permissions, platforms and `surface.lost`; `tureen-opgen`
+   generates the native tables, SDK module, reference docs and
+   `operations.json`. Handlers live in
+   [`surface_module.cpp`](../../runtime/src/modules/surface_module.cpp),
+   registered only for `Profile::Full`; `surface:read`/`surface:control`
+   flow through the existing policy engine, and `getCapabilities` requires
+   `surface:read` plus the window scope.
+4. **WebView transparency and window changes (pending platform gates):**
+   - macOS: implementing a runtime-owned surface view below `w->view` is
+     blocked until a public-API transparency path exists; S0a failed and the
+     private KVC route is rejected. Keep `E_UNSUPPORTED` until a separate
+     ADR/spike.
+   - Linux: change the container to `GtkOverlay` with a GL surface child
+     and the WebView above, sharing the WebView region/coordinate space
+     (menu bar offset handled explicitly; `get-child-position`/container
+     layout, not margin assumptions), set RGBA visual/`app-paintable` only
+     when needed, and report `available: false` with a reason when the
+     compositor, RGBA visual or render node is unsupported. S0b must prove
+     it first; an explicit dev/CI CPU backend must be marked
+     `gpu: false`/not production-equivalent.
+   - Windows: implement the S0c-chosen hosting mode only after the spike
+     verifies its interleaving/input/accessibility behavior; full visual
+     hosting requires mouse/touch/pen, IME, drag/drop, focus and
+     accessibility forwarding plus maintainer acceptance and regression
+     tests.
+   - Mobile: no changes; operations remain desktop-only and mobile stays on
+     WebGL2/WebCodecs.
+5. **Window geometry and events (implemented core side):** core clips and
+   updates surfaces on `handle_window_geometry` and `set_window_size`; PAL
+   converts logical CSS pixels to backing pixels. Platform scale/occlusion
+   notifications and hidden-window backpressure remain with each platform
+   backend.
+6. **SDK and docs (implemented):** generated
+   [`sdk/api/src/surface.ts`](../../sdk/api/src/surface.ts) plus hand-written
+   `measureSurfaceRect`, `intersectSurfaceRects` and `trackSurfaceElement`
+   in [`sdk/api/src/core.ts`](../../sdk/api/src/core.ts); reference docs
+   generated from `runtime/ops/surface.json`. A declarative binding is not
+   added; revisit only if real apps need it.
+7. **Dev runtime and tooling (implemented contract):** `tureen-dev-runtime`
+   adds `surfaces` and `visualMasks` to `ui.snapshot`/`ui.find`/`ui.waitFor`,
+   adds `incomplete`/`surfaces`/`visualMasks` to `ui.screenshot` (hard
+   contract: never an unflagged WebView-only PNG when surfaces exist), and
+   CLI/MCP/evidence preserve them; `TUREEN_DEV_SURFACE_TEST=1` starts the
+   dev-only CPU test producer
+   ([`surface_test_producer.cpp`](../../runtime/apps/devruntime/surface_test_producer.cpp)).
+   The inspector surfaces panel and dev-only frame capture are follow-ups.
+   No surface pixels enter release code.
 
 ## 9. Testing, observability and benchmarks
 
-### Tests
+### Tests implemented in the first slice
 
-- **Unit tests against the fake PAL:**
-  - policy: permission denied, origin/window scope, deny wins, cross-window
-    target denied, desktop-only platform behavior, no module in minimal
-    profile;
-  - lifecycle: destroy on document navigation, window close, quit and
-    explicit destroy; late frame submissions after destroy dropped; double
-    destroy policy; duplicate id and limits;
-  - geometry: clamp to window, corner radius clamp, valid rect updates,
-    hidden-window pause, z order validation;
-  - frame descriptor validation and fuzzing: overflow, stride, mismatched
-    dimensions, byte length, unknown formats/color spaces;
-  - events: `surface:lost` lossless and at most once, no events to a new
-    document after navigation.
-- **PAL integration tests:**
-  - macOS (`test_pal_cocoa.mm` plus a new native surface test): view order
-    (surface below WebView), transparency over a `CAMetalLayer`, DOM overlay
-    visible above, rounded corner clipping, resize/backing change/fullscreen,
-    input hits a DOM placeholder, destroy removes the view and resources.
+- **Unit tests against the fake PAL:** [`test_surface.cpp`](../../runtime/tests/test_surface.cpp)
+  covers `surface:read`/`surface:control` permission denials (including the
+  `getCapabilities` requirement), window-scope targeting, duplicate ids,
+  invalid dimensions/rects/radius/formats/color spaces, pixel-area and
+  surface-count limits, clipping and corner-radius clamping, visibility,
+  z-order, double destroy, navigation and window-close cleanup, CPU frame
+  validation (dimensions, format, stride, byte length, overflow, NULL
+  buffer), `mark_lost` lossless-once event and rejection of page spoofing of
+  `surface.lost`, unavailable-backend reporting/`E_UNSUPPORTED`, missing
+  module in minimal/standard profiles, and tooling metadata. **VERIFIED** by
+  `ctest` `surface` on macOS 27.0.1.
+- **SDK helper tests:** [`surface_tracker.mjs`](../../runtime/tests/surface_tracker.mjs)
+  tests viewport clipping, axis-aligned overflow ancestors, horizontal-only
+  clipping, fully clipped null results, and `trackSurfaceElement` setRect/hide
+  emission and disposal through the real `sdk/api/src/core.ts` source.
+- **macOS PAL test:** [`test_pal_cocoa.mm`](../../runtime/tests/test_pal_cocoa.mm)
+  checks `tureen_pal_surface_capabilities` reports `available = 0` with
+  `public-api-transparency-unavailable` and create returns
+  `TUREEN_UNSUPPORTED`; it creates no surface view. The S0a spike evidence is
+  in [`experiments/native-surface/RESULTS.md`](../../experiments/native-surface/RESULTS.md).
+- **Tooling contract code:** the dev runtime adds `surfaces` and
+  `visualMasks` to snapshot results and `incomplete`/`surfaces`/`visualMasks`
+  to screenshot results; the CLI and MCP preserve them and evidence bundles
+  record `screenshotIncomplete`, `surfaces` and `visualMasks`. `ui.act`
+  continues to target DOM placeholders and has no native-input path.
+  End-to-end tooling tests with real presented surfaces wait for a platform
+  backend; the no-surface behavior remains covered by existing tests.
+
+### Tests still required
+
+- **PAL integration tests (after gates pass):**
   - Linux under Xvfb and a composited Wayland/X11 session: WebKitGTK
-    transparent over `GtkGLArea` (or CPU fallback), corner clipping, resize,
-    fullscreen, no-GPU capability report; existing menus and snapshots unaffected
-    when no surface is used.
-  - Windows hosted runner: chosen hosting mode, DComp swap chain below
-    WebView2, input forwarding (mouse, touch, pen, wheel, keyboard, IME),
-    drag/drop phases, accessibility, DPI/monitor move, fullscreen, menus,
-    close and destroy; compare with existing tests so no regressions slip in.
-- **Tooling tests:**
-  - `ui.snapshot` includes a `surfaces` list with id, rect and visibility
-    (dev runtime only) without pretending native pixels are DOM nodes.
-  - `ui.act` works against the DOM placeholder over the surface; clicks,
-    typing and drags through the placeholder do not move input to native.
-  - `ui.screenshot` either composites the last presented frame with DOM
-    overlays on top or returns `incomplete: true` and `surfaces: [...]` so an
-    agent or visual test cannot mistake a surface-less screenshot for a
-    complete one. This contract must be tested.
-  - Test driver mask/recording: recording surfaces is not silently replayed
-    as pixels; surface operations are mocked in hermetic mode or the run is
-    marked unsupported; evidence bundles include the surface metadata and
-    screenshot completeness.
-- **Negative and security tests:** permission missing, remote origin and
-  subframes, malformed JSON and frame headers, huge allocations, invalid
-  handles, producer crash/end, GPU reset simulation, navigation race,
-  close-while-presenting, window hide/show, repeated create/destroy leak
-  checks under ASan/LSan, fuzz corpora for frame descriptors. Verify the
-  plugin v1 baseline fixture and ABI test still pass unchanged.
+    transparent over `GtkGLArea` (or explicit dev CPU backend), corner
+    clipping, resize, fullscreen, no-GPU/no-compositor capability reasons;
+    existing menus and snapshots unaffected when no surface is used;
+    coordinate-space tests with a GTK menu bar present.
+  - Windows hosted runner: chosen hosting mode after S0c, DComp swap chain
+    below WebView2, input forwarding (mouse, touch, pen, wheel, keyboard,
+    IME), drag/drop phases, accessibility, DPI/monitor move, fullscreen,
+    menus, close and destroy; compare with existing tests so no regressions
+    slip in. Full visual hosting needs maintainer acceptance.
+  - macOS only if a separate public-API ADR/spike passes.
+- **Negative/security tests:** remote origin and subframe attempts, malformed
+  JSON/frame headers beyond the current unit cases, huge allocations, handle
+  validation once handle transport exists, producer crash/end, GPU reset
+  simulation, close-while-presenting, hide/show, repeated create/destroy leak
+  checks under ASan/LSan, fuzz corpora for frame descriptors and surface state
+  transitions. The plugin v1 baseline/ABI tests pass unchanged.
+- **Tooling tests:** hermetic recording/replay handling of surface operations
+  (mocked or marked unsupported), evidence bundle metadata fields, and
+  visual-test masking of `visualMasks` rects.
 
 ### Benchmarks and observability
 
-Add measurement cases to [BENCHMARK_METHODOLOGY](../BENCHMARK_METHODOLOGY.md)
-when there is an implementation, not claims now:
+No performance claim is made for the first slice because no real backend is
+enabled. Add measurement cases to
+[BENCHMARK_METHODOLOGY](../BENCHMARK_METHODOLOGY.md) with the first working
+platform backend:
 
 - 1080p60 single-layer CPU upload vs shared-memory/zero-copy; 4K60 and
   four-layer 1080p60 with GPU effects (producer plus presentation).
@@ -803,12 +991,13 @@ when there is an implementation, not claims now:
 - Side-by-side with the WebGL2/WebCodecs baseline and with Tauri/Electron
   where comparable, following the methodology rules.
 
-Observability: dev runtime counters (frames submitted/presented/dropped,
-queue depth, backend, last error), inspector surfaces panel, log records
-without pixel data, and test/evidence metadata. Release runtimes expose no
-dev counters or capture endpoints.
+Observability follow-up: dev runtime counters (frames submitted/presented/
+dropped, queue depth, backend, last error), inspector surfaces panel, log
+records without pixel data, and test/evidence metadata. Release runtimes
+expose no dev counters or capture endpoints. The first slice already exposes
+`hasFrame` metadata and the `TUREEN_DEV_SURFACE_TEST` dev-only producer.
 
-## 10. Phased plan, gates and open decisions
+## 10. Phased plan, gates and remaining questions
 
 ### Phase S0 — platform spikes (throwaway prototypes, no public API)
 
@@ -816,115 +1005,122 @@ Each spike is recorded as an experiment with raw results under
 `experiments/` following the repository experiment rules. The spike does not
 need the operation registry or module.
 
-1. **S0a macOS (first):** prove transparent `WKWebView` over a
-   `CAMetalLayer` using public APIs only (CSS transparent page, public
-   properties), DOM overlay above, pointer events through the DOM placeholder,
-   rounded clipping, resize/DPI/fullscreen, and a 1080p60 Metal producer;
-   verify `underPageBackgroundColor` alone is or is not sufficient.
-   **Gate:** public-API transparency; if it fails, macOS needs a different
-   approach or is documented as unavailable before any API work.
-2. **S0b Linux (parallel where a GPU/Xvfb host exists):** prove
-   `GtkOverlay` with `GtkGLArea` below `WebKitWebView`, RGBA visual and
-   `app-paintable`, X11 composited and Wayland behavior, no-render-node
-   behavior, clipping, input and `webkit_web_view_get_snapshot` limitation.
-   **Gate:** a supported compositor path and honest `available` reporting;
-   CPU fallback may be acceptable for CI only.
-3. **S0c Windows:** compare windowed transparency, Window-to-Visual hosting
-   and full composition hosting with a DirectComposition visual below
-   WebView2; measure impact on input, IME, drag-drop, accessibility, DPI,
-   menus and existing PAL tests.
-   **Gate:** a hosting mode with acceptable input/regression risk; full
-   visual hosting is a larger PAL change and needs maintainer acceptance.
-4. **S0d data plane:** agree with the Native Extensions Design on CPU frame
-   supply and, if pursued, an OS handle transport; collect copy/latency
-   numbers for CPU upload and in-process zero-copy.
-   **Gate:** no duplicate sidecar protocol; v1 plugin ABI unchanged.
+1. **S0a macOS — RUN, GATE FAILED (2026-12-15):** transparent `WKWebView`
+   over a `CAMetalLayer` using public APIs only failed on macOS 27.0.1;
+   `underPageBackgroundColor` and public layer/window knobs still left an
+   opaque white backing. The private `drawsBackground` KVC control proved the
+   setup but is rejected. macOS returns `available: false` /
+   `public-api-transparency-unavailable` and `E_UNSUPPORTED`; a future
+   public-API path needs a separate ADR/spike.
+2. **S0b Linux — NOT RUN:** prove `GtkOverlay` with `GtkGLArea` below
+   `WebKitWebView`, RGBA visual and `app-paintable`, Wayland and composited
+   X11 behavior, X11-no-compositor behavior, no-render-node behavior,
+   explicit dev/CI CPU backend (`gpu: false`) if adopted, clipping, input,
+   menu-bar coordinate space and `webkit_web_view_get_snapshot` limitation.
+   **Gate:** a supported compositor path and honest `available: false` reason
+   reporting; no silent software fallback. Until then the PAL reports
+   `linux-compositor-spike-pending`.
+3. **S0c Windows — NOT RUN:** compare windowed transparency,
+   Window-to-Visual hosting (including whether host-controlled visual
+   interleaving actually works) and full composition hosting with a
+   DirectComposition visual below WebView2; measure impact on mouse,
+   touch/pen, IME, drag/drop, focus, accessibility, DPI, menus and existing
+   PAL tests. **Gate:** smallest acceptable mode; full visual hosting needs
+   maintainer acceptance and regression tests; if no mode avoids unacceptable
+   regressions, Windows returns `E_UNSUPPORTED`. Until then the PAL reports
+   `windows-hosting-spike-pending`.
+4. **S0d data plane — NOT RUN:** agree with the Native Extensions Design on
+   CPU frame supply and, if pursued, an OS handle transport; collect
+   copy/latency numbers for CPU upload and in-process zero-copy. **Gate:** no
+   duplicate sidecar protocol; v1 plugin ABI unchanged; surface becomes an
+   adapter.
 
-### Phase S1 — macOS minimum slice
+### Phase S1 — minimum slice (partially implemented; macOS blocked)
 
-Implement the `surface` PAL + core manager + `surface` ops with
-`surface:read`/`surface:control`, CPU frame sink and a dev-only test
-producer; create/setRect/setVisible/setZOrder/destroy; rounded clipping;
-lifecycle cleanup on navigation/window close/quit; SDK rect helper; dev
-snapshot metadata and screenshot completeness; unit and native tests.
+Implemented in this slice: `surface` ops and generated SDK/docs; core
+manager with permissions/scopes, limits, clipping, geometry updates and
+lifecycle cleanup; PAL interface; fake PAL tests; macOS/other PAL unavailable
+reporting; trusted in-process CPU sink validation; dev-runtime-only test
+producer and `TUREEN_DEV_SURFACE_TEST`; DOM helper in `@tureen/api`; dev
+snapshot/screenshot/evidence metadata and masks; `surface.lost` internal loss
+path. **No app can supply its own frames until producer integration.**
 
-**Acceptance:** all S0a gates pass with public APIs; 1080p60 CPU upload
-benchmark recorded; no effect on windows without surfaces; no dev code or
-test producer in release profiles; `tureen doctor`/capability report; docs
-and generated operation reference in sync.
+Not met yet: a production presentation backend (S0a failed on macOS; S0b/S0c
+pending Linux/Windows), 1080p60 CPU upload benchmark, `tureen doctor`
+capability report, and platform integration tests. Minimal/test-producer
+isolation is satisfied: the test producer is linked only into the dev and
+preview runtimes, not release profiles.
 
 ### Phase S2 — Linux and Windows parity
 
 Implement the S0b/S0c accepted paths with the same opaque PAL contract;
 platform capability reporting; platform integration tests in CI; packaging
 size and profile measurement. Windows work is explicitly gated on S0c.
-
-**Acceptance:** macOS/Linux/Windows integration tests pass on their hosts;
-Linux no-GPU reports unavailable/CPU as designed; Windows existing window,
-menu, drop and input tests remain green; `os.supports`/`surface.getCapabilities`
-documented difference.
+**Acceptance:** Linux/Windows integration tests pass on their hosts; Linux
+no-GPU/no-compositor reports unavailable or explicit dev CPU backend as
+designed; Windows existing window, menu, drop and input tests remain green;
+`os.supports`/`surface.getCapabilities` documented difference.
 
 ### Phase S3 — producer integration and performance
 
 Adapt the sidecar binary data plane for CPU/shared-memory frames; add
-sidecar crash isolation and `surface:lost`; add benchmark cases and a
+sidecar crash isolation and `surface.lost`; add benchmark cases and a
 reference multi-layer producer; evaluate GPU handle import per platform only
-after a handle channel exists; keep the control plane unchanged.
-
-**Gate:** benchmark evidence that native surfaces meet the motivating goals
-where WebGL2/WebCodecs do not; sidecar frames are bounded and crash-safe;
-ABI v1 test baseline unchanged.
+after a handle channel exists; keep the control plane unchanged. Coordinate
+frame header, backpressure, cancellation and threaded presentation with the
+extensions design first. **Gate:** benchmark evidence that native surfaces
+meet the motivating goals where WebGL2/WebCodecs do not; sidecar frames are
+bounded and crash-safe; ABI v1 test baseline unchanged. **No app frame
+source exists before this phase.**
 
 ### Phase S4 — optional GPU and future work
 
 Additive plugin ABI v2 drawable handoff after the plugin loader exists; GPU
 handle import where a trusted channel is available; mobile evaluation
-(iOS first, then Android with its host gaps); arbitrary transforms/clip
-paths, per-corner radius, HDR/wide color, native input routing and multiple
-textures are separate proposals.
+(iOS `CAMetalLayer` first, after desktop S1/S2 ship and with required host
+scaffolding, as a separate future ADR/spike; then Android with its host
+gaps); arbitrary transforms/clip paths, per-corner radius, HDR/wide color,
+native input routing and multiple textures are separate proposals.
 
 ### Out of scope for v1
 
 Mobile, native input routing, surfaces above DOM, multiple WebViews or
-per-window multi-document surfaces, native widget embedding for arbitrary
-plugins, arbitrary CSS transforms/clip paths, video decode/encode/effects in
-the runtime, HDR/wide-gamut, cross-window surface moving, and guaranteed
+per-window multi-document surfaces, arbitrary plugin views or native widget
+embedding, games needing custom native pipelines, arbitrary CSS
+transforms/clip paths, rounded-corner ancestor clipping in the helper,
+video decode/encode/effects in the runtime, HDR/wide-gamut, cross-window
+surface moving, OS-handle frame transport in this module, and guaranteed
 composited screenshots on every platform.
 
-### Open questions and decisions needed from maintainers
+### Remaining open questions and spikes
 
-1. **Product scope:** [PRODUCT](../product/PRODUCT.md) currently lists games
-   needing native GPU pipelines and apps whose core value is heavy native
-   code as non-targets before 1.0. Is a bounded presentation API for media
-   and editor apps in scope, and at what priority (after 1.0? P2?), or should
-   Tureen explicitly leave native rendering to plugins/sidecars and the web
-   baseline? This is the first decision.
-2. **macOS transparency API:** accept only public APIs; if S0a finds no
-   public way to composite transparent `WKWebView` over a Metal layer,
-   should macOS surfaces be unsupported rather than use private KVC?
-3. **Windows hosting:** choose windowed transparent, Window-to-Visual, or
-   full composition hosting after S0c; is migrating input/accessibility to
-   visual hosting acceptable if needed?
-4. **Linux support policy:** which compositor/session paths are supported
-   (Wayland and/or composited X11), and is CPU/software fallback supported on
-   machines without a render node or is it `E_UNSUPPORTED`?
-5. **Producer contract:** should the first producer be a built-in frame sink
-   only, or should sidecar CPU frames ship with the extensions binary data
-   plane? Who owns the OS handle transport, and is GPU handle import part of
-   1.0 or later?
-6. **API naming/tier:** `surface` module name, `opt`/full tier, permissions
-   `surface:read`/`surface:control`, and whether a new `supports`-style
-   capability query should supersede `surface.getCapabilities`.
-7. **Tooling contract:** must `ui.screenshot` composite surfaces (and how on
-   each platform), or is an explicit `incomplete` flag with surface metadata
-   acceptable? What can dev-only frame capture expose, and how is it
-   redacted?
-8. **Release profiles:** optional-module release runtime variants are not
-   implemented; when should a `full` runtime with `surface` be published and
-   signed per target?
-9. **SDK helper scope:** is a DOM-element tracking helper in `@tureen/api`
-   enough for scrolling/clipping, or should the runtime later accept a
-   declarative element binding?
-10. **Mobile:** leave mobile permanently on WebGL2/WebCodecs until the
-    single-Activity/scene hosts gain capabilities and binary transport, or
-    plan an iOS `CAMetalLayer` slice after desktop?
+The ten review decisions are settled above (product scope; public-API-only
+macOS; Windows hosting preference; Linux support policy; producer contract;
+naming/tier/permissions; tooling incomplete contract; release profiles; SDK
+helper; mobile). The open items are execution spikes, not scope questions:
+
+1. **macOS:** is there a public-API path to transparent WKWebView over a
+   sibling layer on any supported macOS version? If yes, open a separate ADR
+   and spike; if not, keep macOS `E_UNSUPPORTED`.
+2. **Linux S0b:** prove the Wayland/composited X11 path, explicit CPU
+   dev/CI backend contract, compositor/RGBA/render-node detection and
+   menu-bar coordinate handling before enabling any Linux backend.
+3. **Windows S0c:** run the hosting comparison; determine whether
+   Window-to-Visual permits host-controlled interleaving; obtain maintainer
+   acceptance and regression coverage if full visual hosting is required;
+   otherwise keep Windows `E_UNSUPPORTED`.
+4. **Producer integration:** agree frame header/backpressure/cancellation
+   and shared-memory/CPU frame semantics with the Native Extensions Design;
+   decide OS-handle transport ownership and future plugin ABI v2; publish the
+   first concrete producer path before making `surface` app-ready.
+5. **Release:** publish signed full runtime manifests for supported targets
+   and measure the full-profile binary/framework size delta; keep minimal
+   untouched and current release tooling honest (Linux minimal+full and macOS
+   minimal origin manifests staged unsigned today).
+6. **Tooling follow-up:** optional screenshot compositing per platform,
+   dev-only frame capture under redaction rules, inspector surfaces panel,
+   and end-to-end surface metadata/tooling tests once a backend presents.
+7. **SDK helper:** revisit declarative DOM binding only if real apps need it
+   beyond `trackSurfaceElement`; keep runtime API rect-based.
+8. **Mobile:** separate future ADR/spike for iOS after desktop S1/S2 ship;
+   no mobile slice in v1.

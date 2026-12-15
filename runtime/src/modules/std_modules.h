@@ -111,6 +111,7 @@ void register_process(Runtime &rt, StdContext &ctx);
 void register_desktop(Runtime &rt, StdContext &ctx, Profile profile);
 void register_http(Runtime &rt, StdContext &ctx);
 void register_updater(Runtime &rt, StdContext &ctx);
+void register_surface(Runtime &rt);
 #ifdef TUREEN_HAVE_UPDATER
 bool valid_update_manifest(const std::string &text, const StdContext &ctx);
 #endif

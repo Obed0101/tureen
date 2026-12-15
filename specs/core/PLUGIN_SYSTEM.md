@@ -148,9 +148,12 @@ allows it.
 
 ## Native surfaces and frame producers
 
-[NATIVE_SURFACES](NATIVE_SURFACES.md) proposes a built-in optional
-`surface` module for presenting native GPU frames inside a window below its
-WebView document layer. Keep the boundaries separate:
+[NATIVE_SURFACES](NATIVE_SURFACES.md) defines a built-in optional
+`surface` module for presenting native frames inside a window below its
+WebView document layer. The control plane, PAL interface and core manager
+are implemented as an experimental presentation-only slice; **no app can
+supply its own frames until producer integration**. Keep the boundaries
+separate:
 
 - **Presentation is runtime-owned.** The built-in module and PAL own the
   native view/layer, geometry, clipping, z-order, input invariant (DOM stays
@@ -158,12 +161,14 @@ WebView document layer. Keep the boundaries separate:
   to Tureen windows.
 - **Control plane.** Surface operations are ordinary registry operations
   with permissions and window scopes, not plugin ABI calls.
-- **Frame data plane.** Trusted in-process producers submit frames to a
-  runtime sink. Sidecars cannot own window views; they feed frames through
-  the sidecar binary data plane (CPU or shared-memory frames first; OS handle
-  transport only if the extensions design adds one), or send encoded streams
-  to WebCodecs for the DOM baseline. Do not define a second sidecar
-  transport in the surface module.
+- **Frame data plane.** The first slice has a trusted in-process CPU sink
+  and a dev-only test producer only. Sidecars cannot own window views; after
+  producer integration they feed frames through the sidecar binary data
+  plane (CPU or shared-memory frames first; OS-handle transport only if the
+  extensions design adds one), or send encoded streams to WebCodecs for the
+  DOM baseline. Do not define a second sidecar transport in the surface
+  module; coordinate frame header/backpressure/cancellation semantics with
+  extensions early. GPU handle import is post-1.0.
 - **ABI v1 stays frozen.** An in-process plugin drawable or GPU handle import
   requires an additive future v2 entry or appended host callbacks, designed
   with the plugin loader and the sidecar-first extensions work. The surface

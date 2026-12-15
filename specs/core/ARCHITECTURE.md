@@ -163,17 +163,21 @@ tureen_status tureen_pal_scheme_register(const char *scheme, tureen_scheme_handl
 - Each operation reports `TUREEN_UNSUPPORTED` when a platform cannot provide it.
   Nothing silently succeeds.
 
-### Native surfaces (proposed)
+### Native surfaces (experimental first slice)
 
-An optional `surface` module can present runtime-owned native GPU layers
-inside a window below the single WebView document layer, so an app-rendered
-preview appears in a DOM-sized rectangle while DOM chrome and input stay in
-the WebView. The page controls placement and lifecycle through ordinary
+An optional `surface` module presents runtime-owned native layers inside a
+window below the single WebView document layer, so an app-rendered preview
+can appear in a DOM-sized rectangle while DOM chrome and input stay in the
+WebView. The page controls placement and lifecycle through ordinary
 `surface.*` operations; trusted native producers supply frames through a
 separate frame data plane, and sidecar producers connect through the
-sidecar-first extensions binary plane rather than a second protocol. This is
-design only: platform gates, transparency requirements, API sketches and the
-phased plan are in [NATIVE_SURFACES](NATIVE_SURFACES.md) and
+sidecar-first extensions binary plane rather than a second protocol. The core
+manager, PAL interface, operations, fake-PAL tests, dev tooling metadata
+contract and SDK DOM helper are implemented as an experimental,
+presentation-only slice; **no app can supply its own frames until producer
+integration**. S0a failed the public-API transparency gate on macOS 27.0.1,
+so macOS returns `E_UNSUPPORTED`; Linux/Windows wait on S0b/S0c. Details,
+gates, API and phased plan are in [NATIVE_SURFACES](NATIVE_SURFACES.md) and
 [ADR 0017](../decisions/0017-native-surface-presentation.md). WebGL2 and
 WebCodecs inside the WebView remain the baseline.
 

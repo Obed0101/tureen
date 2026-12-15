@@ -562,6 +562,7 @@ void register_std_modules(Runtime &rt, StdContext &ctx, Profile profile) {
   mod::register_process(rt, ctx);
   mod::register_http(rt, ctx);
   mod::register_updater(rt, ctx);
+  mod::register_surface(rt);
 }
 
 }  // namespace tureen

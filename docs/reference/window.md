@@ -9,10 +9,10 @@ Tier: **core**. Import: `import { window } from "@tureen/api"`.
 
 | Permission | Grants |
 |---|---|
-| `window:read` | List windows and read their title, size, visibility and native fullscreen state. |
+| `window:read` | List windows and read their title, size, visibility and native fullscreen or maximize state. |
 | `window:create` | Open new windows on pages of the app. |
 | `window:close` | Close windows. |
-| `window:modify` | Move windows with the mouse, and change their title, size, focus or visibility. |
+| `window:modify` | Move windows with the mouse, change their title, size, focus, visibility or maximize state. |
 
 Grant them in a capability of `tureen.json`. `window:*` grants every permission of the module.
 
