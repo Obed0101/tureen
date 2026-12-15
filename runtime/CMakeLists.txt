@@ -421,6 +421,7 @@ if(TUREEN_TESTS)
   add_test(NAME plugin_runtime COMMAND test_plugin)
   if(TUREEN_DIST)
     add_executable(test_plugin_dist tests/test_plugin_dist.cpp ../cli/src/common.cpp ../cli/src/ui.cpp)
+    add_dependencies(test_plugin_dist tureen-test-sidecar)
     target_link_libraries(test_plugin_dist PRIVATE tureen_dist)
     target_include_directories(test_plugin_dist PRIVATE ../cli/src tests)
     target_compile_definitions(test_plugin_dist PRIVATE TUREEN_TEST_SIDECAR="$<TARGET_FILE:tureen-test-sidecar>"
