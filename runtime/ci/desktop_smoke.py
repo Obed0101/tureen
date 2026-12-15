@@ -9,6 +9,10 @@
          `tureen cache verify`, `tureen build --offline` (the zip layout on
          Windows), the packaged executable's --version, and a corrupt blob
          found by `tureen cache verify`.
+  plugin: (--example-sidecar) locks the hello native-extension example,
+         builds it with a fake signer, checks lockfile/format-2 layout and
+         both sign targets, and runs the packaged App self-test (which also
+         exercises native input streams on the platform WebView).
 
 Usage: desktop_smoke.py --tureen T --dev-runtime D --work W
          [--release R --runtime RT --key K --notices N]
@@ -21,10 +25,12 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import zipfile
 
 WINDOWS = sys.platform == "win32"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FAILED = []
 
 
@@ -157,6 +163,108 @@ def store_smoke():
               f"exit {code} {json.dumps(doc)[:300]}")
 
 
+def tpak_info(data):
+    magic = data[:8]
+    fmt = int.from_bytes(data[8:12], "little")
+    mlen = int.from_bytes(data[16:20], "little")
+    off = 20 + mlen
+    registry = None
+    if fmt == 2:
+        plen = int.from_bytes(data[off:off + 4], "little")
+        registry = json.loads(data[off + 4:off + 4 + plen])
+    return magic, fmt, registry
+
+
+def plugin_smoke():
+    print("== plugin lock, tureen build, packaged sidecar self-test", flush=True)
+    example = os.path.join(ROOT, "examples", "native-extensions", "hello")
+    proj = os.path.join(ARGS.work, "plugin-hello")
+    shutil.rmtree(proj, ignore_errors=True)
+    shutil.copytree(example, proj,
+                    ignore=shutil.ignore_patterns("tureen.lock", "prebuilt", "__pycache__", ".tureen"))
+    if WINDOWS:
+        target, binary_rel, sidecar_name = "windows-x64", "prebuilt/windows-x64/hello-sidecar.exe", "hello-sidecar.exe"
+    elif sys.platform == "darwin":
+        target, binary_rel, sidecar_name = "macos-arm64", "prebuilt/macos-arm64/hello-sidecar", "hello-sidecar"
+    else:
+        target, binary_rel, sidecar_name = "linux-x64", "prebuilt/linux-x64/hello-sidecar", "hello-sidecar"
+    pkg = os.path.join(proj, "plugins", "hello")
+    dst = os.path.join(pkg, binary_rel)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copy2(ARGS.example_sidecar, dst)
+    os.chmod(dst, 0o755)
+    man_path = os.path.join(pkg, "tureen-plugin.json")
+    with open(man_path) as f:
+        man = json.load(f)
+    man["targets"] = {target: binary_rel}
+    with open(man_path, "w") as f:
+        json.dump(man, f, indent=2)
+        f.write("\n")
+    code, doc, err = tureen("plugin", "lock", "--project", proj)
+    check("plugin lock writes lockfile v2", code == 0 and doc.get("lockfileVersion") == 2,
+          f"exit {code} {doc.get('error', '')} {err.strip()[-200:]}")
+    code, doc, err = tureen("plugin", "verify", "--project", proj)
+    check("plugin verify", code == 0 and doc.get("verified") == 1, f"exit {code} {err.strip()[-200:]}")
+    signer = os.path.join(ARGS.work, "plugin-signer.sh" if not WINDOWS else "plugin-signer.cmd")
+    if WINDOWS:
+        with open(signer, "w") as f:
+            f.write("@echo off\r\nsetlocal\r\nset \"d=%~dp1\"\r\n"
+                    "echo signed>\"%d%SIGNED-%TUREEN_SIGN_TARGET%\"\r\n"
+                    "if not \"%TUREEN_SIGN_PLUGIN%\"==\"\" echo plugin>\"%d%SIGNED-PLUGIN-%TUREEN_SIGN_PLUGIN%\"\r\n"
+                    "exit /b 0\r\n")
+        sign_cmd = f'"{signer}"'
+    else:
+        with open(signer, "w") as f:
+            f.write("#!/bin/sh\nd=\"$(dirname \"$1\")\"\n"
+                    "printf signed > \"$d/SIGNED-$TUREEN_SIGN_TARGET\"\n"
+                    "if [ -n \"$TUREEN_SIGN_PLUGIN\" ]; then printf plugin > \"$d/SIGNED-PLUGIN-$TUREEN_SIGN_PLUGIN\"; fi\n")
+        os.chmod(signer, 0o755)
+        sign_cmd = f'sh "{signer}"'
+    out_dir = os.path.join(ARGS.work, "plugin-dist")
+    code, doc, err = tureen("build", "--project", proj, "--offline", "--out", out_dir,
+                            "--sign-command", sign_cmd)
+    if not check("plugin build with --sign-command",
+                 code == 0 and doc.get("signed") and len(doc.get("plugins", [])) == 1,
+                 f"exit {code} {doc.get('error', '')} {err.strip()[-300:]}"):
+        return
+    art = doc["artifact"]
+    ext = fresh(os.path.join(ARGS.work, "plugin-extract"))
+    if WINDOWS:
+        with zipfile.ZipFile(art) as z:
+            pnames = set(z.namelist())
+            z.extractall(ext)
+    else:
+        with tarfile.open(art) as t:
+            pnames = set(t.getnames())
+            t.extractall(ext, filter="data")
+    slug = next(iter(pnames)).split("/")[0]
+    exe = f"{slug}/{slug}.exe" if WINDOWS else f"{slug}/{slug}"
+    tpak = f"{slug}/{slug}.tpak"
+    sidecar = f"{slug}/sidecars/hello/{sidecar_name}"
+    main_sign = f"{slug}/SIGNED-{target}"
+    plugin_sign = f"{slug}/sidecars/hello/SIGNED-{target}"
+    plugin_marker = f"{slug}/sidecars/hello/SIGNED-PLUGIN-hello"
+    check("plugin archive layout and both sign targets",
+          {exe, tpak, sidecar, main_sign, plugin_sign, plugin_marker} <= pnames,
+          " ".join(sorted(pnames)))
+    tpak_path = os.path.join(ext, tpak)
+    with open(tpak_path, "rb") as f:
+        magic, fmt, registry = tpak_info(f.read())
+    plug = (registry or {}).get("plugins", [])
+    check("plugin app uses format 2 pack with registry",
+          magic == b"TUREENPK" and fmt == 2 and len(plug) == 1 and plug[0].get("name") == "hello"
+          and plug[0].get("binary") == f"sidecars/hello/{sidecar_name}",
+          f"{magic!r} {fmt} {str(registry)[:200]}")
+    exe_path = os.path.join(ext, exe)
+    rc, out, err = run([exe_path], env={"TUREEN_SELFTEST": "1", "TUREEN_CONSOLE": "1",
+                                        "TUREEN_WATCHDOG_MS": "120000"}, timeout=240)
+    rep = [line[9:] for line in out.splitlines() if line.startswith("SELFTEST ")]
+    st = json.loads(rep[-1]) if rep else {}
+    check("packaged plugin app self-test (platform WebView)",
+          rc == 0 and st.get("ok") and st.get("app") == "native-extension-hello",
+          f"exit {rc}, {out[-400:]} {err[-300:]}")
+
+
 def main():
     global ARGS, BASE_ENV
     ap = argparse.ArgumentParser()
@@ -168,6 +276,7 @@ def main():
     ap.add_argument("--key")
     ap.add_argument("--notices")
     ap.add_argument("--minisign", default="minisign")
+    ap.add_argument("--example-sidecar", help="built tureen-example-hello-sidecar for the plugin smoke")
     ARGS = ap.parse_args()
     ARGS.work = os.path.abspath(ARGS.work)
     fresh(ARGS.work)
@@ -176,6 +285,8 @@ def main():
         dev_smoke()
         if ARGS.release:
             store_smoke()
+            if ARGS.example_sidecar:
+                plugin_smoke()
     finally:
         # Leave no session behind on a shared runner.
         tureen("session", "stop", timeout=60)

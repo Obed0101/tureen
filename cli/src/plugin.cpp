@@ -712,10 +712,13 @@ std::vector<std::pair<std::string, std::string>> build_sign_targets(
     const std::string &stage, const std::string &main_rel, const std::string &exe_dir_rel,
     const std::vector<PluginBuildInfo> &infos) {
   std::vector<std::pair<std::string, std::string>> targets;
-  targets.push_back({join_path(stage, main_rel), std::string()});
+  auto staged_path = [&](const std::string &rel) {
+    return (fs::u8path(stage) / fs::u8path(rel)).u8string();
+  };
+  targets.push_back({staged_path(main_rel), std::string()});
   for (const auto &pi : infos) {
     std::string rel = exe_dir_rel.empty() ? pi.binary_rel : exe_dir_rel + "/" + pi.binary_rel;
-    targets.push_back({join_path(stage, rel), pi.name});
+    targets.push_back({staged_path(rel), pi.name});
   }
   return targets;
 }

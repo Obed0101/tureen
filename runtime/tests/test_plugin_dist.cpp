@@ -1,9 +1,14 @@
 // Lockfile v2, plugin registry generation and build staging tests.
+#if defined(_WIN32)
+#include <process.h>
+#else
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -34,7 +39,12 @@ void write_all(const std::string &path, const std::string &data) {
 struct TempDir {
   fs::path path;
   TempDir() {
-    path = fs::temp_directory_path() / ("tureen-plugin-dist-" + std::to_string(::getpid()) + "-" +
+#if defined(_WIN32)
+    int pid = _getpid();
+#else
+    int pid = static_cast<int>(::getpid());
+#endif
+    path = fs::temp_directory_path() / ("tureen-plugin-dist-" + std::to_string(pid) + "-" +
                                         std::to_string(std::rand()));
     fs::create_directories(path);
   }
@@ -151,15 +161,25 @@ TEST(registry_generation_and_staging) {
   Error e;
   CHECK(store::write_lockfile_full(app.string(), lock, e));
 
+#if defined(_WIN32)
+  const std::string host_target = "windows-x64";
+  const std::string host_binary_rel = "sidecars/echo/echo-sidecar.exe";
+#elif defined(__APPLE__)
+  const std::string host_target = "macos-arm64";
+  const std::string host_binary_rel = "sidecars/echo/echo-sidecar";
+#else
+  const std::string host_target = "linux-x64";
+  const std::string host_binary_rel = "sidecars/echo/echo-sidecar";
+#endif
   std::vector<PluginBuildInfo> infos;
   std::string registry;
-  CHECK(build_plugin_registry(app.string(), *m, "linux-x64", "", infos, registry, e));
-  CHECK(infos.size() == 1 && infos[0].binary_rel == "sidecars/echo/echo-sidecar");
+  CHECK(build_plugin_registry(app.string(), *m, host_target, "", infos, registry, e));
+  CHECK(infos.size() == 1 && infos[0].binary_rel == host_binary_rel);
   auto reg = json::parse(registry);
   CHECK(reg.ok() && reg.value.get("plugins") && reg.value.get("plugins")->items().size() == 1);
   if (reg.ok() && reg.value.get("plugins") && !reg.value.get("plugins")->items().empty()) {
     const auto &p = reg.value.get("plugins")->items()[0];
-    CHECK(p.get("binary") && p.get("binary")->text() == "sidecars/echo/echo-sidecar");
+    CHECK(p.get("binary") && p.get("binary")->text() == host_binary_rel);
     CHECK(p.get("blake3") && p.get("blake3")->text() == store::blake3_hex(bin_data));
     CHECK(p.get("ops") && p.get("ops")->is_object());
   }
@@ -170,7 +190,7 @@ TEST(registry_generation_and_staging) {
   fs::path stage = td.path / "stage";
   fs::create_directories(stage);
   CHECK(stage_plugin_binaries(infos, stage.string(), "app", e));
-  fs::path staged = stage / "app/sidecars/echo/echo-sidecar";
+  fs::path staged = stage / "app" / host_binary_rel;
   // The sign hook contract covers the main executable and every staged sidecar.
   auto sign_targets = build_sign_targets(stage.string(), "app/app", "app", infos);
   CHECK(sign_targets.size() == 2);
@@ -196,8 +216,11 @@ TEST(registry_generation_and_staging) {
     CHECK_EQ(e.code, std::string("E_LOCK_MISMATCH"));
   }
   // Tampered package binary fails registry generation against tureen.lock.
-  write_all((pkg / "prebuilt/linux-x64/echo-sidecar").string(), bin_data + "x");
-  CHECK(!build_plugin_registry(app.string(), *m, "linux-x64", "", infos, registry, e));
+  std::string host_source = host_target == "windows-x64" ? "prebuilt/windows-x64/echo-sidecar.exe"
+                           : host_target == "macos-arm64" ? "prebuilt/macos-arm64/echo-sidecar"
+                                                           : "prebuilt/linux-x64/echo-sidecar";
+  write_all((pkg / host_source).string(), bin_data + "x");
+  CHECK(!build_plugin_registry(app.string(), *m, host_target, "", infos, registry, e));
   CHECK_EQ(e.code, std::string("E_LOCK_MISMATCH"));
 }
 

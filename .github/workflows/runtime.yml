@@ -145,20 +145,24 @@ jobs:
             -DTUREEN_WEBVIEW2_DIR="$env:GITHUB_WORKSPACE/wv2" -DTUREEN_WV2_STATIC=ON -DTUREEN_TESTS=ON `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DTUREEN_WIN_STORE=ON -DTUREEN_TRUSTED_KEYS="$pub"
-          cmake --build build-dist --target tureen tureen-release tureen-runtime tureen-dev-runtime test_modules
+          cmake --build build-dist --target tureen tureen-release tureen-runtime tureen-dev-runtime test_modules test_plugin_dist tureen-example-hello-sidecar
       - name: Updater module tests (OpenSSL from vcpkg)
         shell: bash
         run: |
           ./build-dist/test_modules.exe | tee updater-modules.log
           grep -q '^ok   updater_signed_manifest' updater-modules.log
-      - name: Desktop smoke (dev session, snapshot, store, build)
+      - name: Plugin staging and sign contract
+        shell: bash
+        run: ./build-dist/test_plugin_dist.exe
+      - name: Desktop smoke (dev session, snapshot, store, build, plugin)
         shell: bash
         run: |
           python runtime/ci/desktop_smoke.py --tureen build-dist/tureen.exe \
             --dev-runtime "$PWD/build-dist/tureen-dev-runtime.exe" --work "$RUNNER_TEMP/smoke" \
             --release build-dist/tureen-release.exe --runtime build-dist/tureen-runtime.exe \
             --key smoke-key --notices runtime/NOTICES.txt \
-            --minisign ./minisign/minisign-win64/x86_64/minisign.exe
+            --minisign ./minisign/minisign-win64/x86_64/minisign.exe \
+            --example-sidecar "$PWD/build-dist/tureen-example-hello-sidecar.exe"
       - name: Updates end to end (tureen publish, trial, commit, rollback)
         run: |
           cmake -S runtime -B build-dist -DTUREEN_RUNTIME_PROFILE=full
