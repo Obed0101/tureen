@@ -101,7 +101,8 @@ const std::string &test_data_root() {
     while (!r.empty() && r.back() == '/') r.pop_back();
     r += "/tureen-plugin-test-data";
     std::filesystem::create_directories(r, ec);
-    return r;
+    auto canonical = std::filesystem::weakly_canonical(r, ec);
+    return ec ? r : slash_path(canonical.u8string());
   }();
   return root;
 }
@@ -119,7 +120,8 @@ struct TempDir {
       std::string candidate = slash_path(base.u8string()) + "/tureen-plugin-test-" + std::to_string(rd()) + "-" +
                               std::to_string(attempt);
       if (std::filesystem::create_directory(candidate, ec)) {
-        path = candidate;
+        auto canonical = std::filesystem::weakly_canonical(candidate, ec);
+        path = ec ? candidate : slash_path(canonical.u8string());
         break;
       }
     }
