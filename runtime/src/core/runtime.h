@@ -276,6 +276,9 @@ class Runtime {
   void set_close_guard(uint64_t window_id, bool enabled);
   void cancel_close(uint64_t window_id);
   std::optional<uint64_t> window_by_label(std::string_view label) const;
+  // Dev loopback HTTP requests are bound to a window by this per-window
+  // unguessable token (injected only in dev-mode windows), not by label.
+  std::optional<uint64_t> window_by_route_token(std::string_view token) const;
   std::optional<WindowInfo> window_info(uint64_t window_id) const;
   std::vector<WindowInfo> windows() const;
   bool set_window_title(uint64_t window_id, const std::string &title);

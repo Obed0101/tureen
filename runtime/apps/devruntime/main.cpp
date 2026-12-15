@@ -261,10 +261,12 @@ class DevHost {
   }
 
   // Forwards a token-protected byte-channel request from the loopback server
-  // to the runtime main thread. The page supplied its window label header.
+  // to the runtime main thread. The page supplies its per-window routing
+  // token; missing or unknown tokens are rejected and never default to a
+  // window.
   void bridge_http(const std::string &method, const std::string &target, const std::string &headers,
                    const std::string &body, tureen::dev::AssetServer::BridgeDone done) {
-    std::string label;
+    std::string token;
     size_t pos = 0;
     while (pos < headers.size()) {
       size_t end = headers.find('\n', pos);
@@ -274,37 +276,34 @@ class DevHost {
       size_t colon = line.find(':');
       if (colon != std::string_view::npos) {
         std::string_view name = line.substr(0, colon);
-        bool xwin = name.size() == 15;
-        const char *want = "x-tureen-window";
-        for (size_t i = 0; xwin && i < name.size(); i++)
-          if (std::tolower(static_cast<unsigned char>(name[i])) != want[i]) xwin = false;
-        if (xwin) {
+        const char *want = "x-tureen-window-token";
+        bool match = name.size() == std::strlen(want);
+        for (size_t i = 0; match && i < name.size(); i++)
+          if (std::tolower(static_cast<unsigned char>(name[i])) != want[i]) match = false;
+        if (match) {
           while (colon + 1 < line.size() && (line[colon + 1] == ' ' || line[colon + 1] == '\t')) colon++;
-          label.assign(line.substr(colon + 1));
+          token.assign(line.substr(colon + 1));
           break;
         }
       }
       pos = end + 1;
     }
+    if (token.empty()) {
+      done(403, "Content-Type: text/plain\r\n", "missing window token\n");
+      return;
+    }
     auto done_ptr = std::make_shared<tureen::dev::AssetServer::BridgeDone>(std::move(done));
     DevHost *self = this;
     std::string method_copy = method, target_copy = target, headers_copy = headers, body_copy = body;
     if (!tureen::Runtime::post_main(
-            [self, method_copy, target_copy, label, headers_copy, body_copy, done_ptr]() mutable {
-              uint64_t wid = 0;
-              if (!label.empty()) {
-                if (auto id = self->rt.window_by_label(label)) wid = *id;
-              }
+            [self, method_copy, target_copy, token, headers_copy, body_copy, done_ptr]() mutable {
+              auto wid = self->rt.window_by_route_token(token);
               if (!wid) {
-                auto ws = self->rt.windows();
-                if (!ws.empty()) wid = ws.front().id;
-              }
-              if (!wid) {
-                (*done_ptr)(404, "Content-Type: text/plain\r\n", "not found\n");
+                (*done_ptr)(403, "Content-Type: text/plain\r\n", "unknown window token\n");
                 return;
               }
               std::string url = "tureen://app" + target_copy;
-              self->rt.handle_dev_http(wid, method_copy, url, headers_copy, body_copy,
+              self->rt.handle_dev_http(*wid, method_copy, url, headers_copy, body_copy,
                                        [done_ptr](int status, const std::string &h, const std::string &b) {
                                          (*done_ptr)(status, h, b);
                                        });

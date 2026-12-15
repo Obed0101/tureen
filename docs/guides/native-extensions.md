@@ -271,10 +271,11 @@ Calls, events and streams:
   context until their `LAST` frame or abort. When the page is served from a
   Vite dev origin (`frontend.devServer: "vite"` or `devUrl`), the bridge uses
   the token-protected loopback dev server for the byte channel
-  (`/__tureen/call`, `/__tureen/upload`, `/__tureen/stream/*`) and sends the
-  window label header, so requests do not hit the Vite server. The
-  `cli_plugin_dev_origin` test verifies this routing against a loopback
-  dev-origin page.
+  (`/__tureen/call`, `/__tureen/upload`, `/__tureen/stream/*`) and sends an
+  unguessable per-window routing token header, so requests do not hit the
+  Vite server and cannot be attributed to another window; missing or unknown
+  tokens are rejected. The `cli_plugin_dev_origin` test verifies this routing
+  against a loopback dev-origin page with two windows.
 - A successful result may leave output streams open inside the live call
   context; events are delivered only while the context is Active or
   Streaming. Error, cancel, timeout, window close/navigation, crash or

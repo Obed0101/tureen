@@ -18,7 +18,7 @@
     const origin = globalThis.__TUREEN_DEV_ASSET_ORIGIN;
     const token = globalThis.__TUREEN_DEV_ASSET_TOKEN;
     if (typeof origin === "string" && origin && typeof token === "string" && token)
-      return { "X-Tureen-Window": String(globalThis.__tureen_label || "") };
+      return { "X-Tureen-Window-Token": String(globalThis.__TUREEN_WINDOW_TOKEN || "") };
     return {};
   };
 
@@ -132,17 +132,25 @@
     if (map.size === 0) uploads.delete(st.call);
   }
 
-  function abortUploadState(st, code) {
+  function abortUploadState(st, code, reason) {
     if (st.aborted) return;
     st.aborted = true;
     st.done = true;
     removeUpload(st);
     if (st.reader) {
+      const reader = st.reader;
+      st.reader = null;
+      const release = () => {
+        try { reader.releaseLock(); } catch (_) { /* a pending read still holds the lock */ }
+      };
       try {
-        const p = st.reader.cancel(code ? new TureenError(code, "upload aborted") : undefined);
-        if (p && typeof p.catch === "function") p.catch(() => {});
+        const why = code ? (reason !== undefined ? reason : new TureenError(code, "upload aborted")) : undefined;
+        const p = reader.cancel(why);
+        if (p && typeof p.then === "function") p.then(release, release);
+        else release();
       } catch (_) {
         /* reader may already be closed */
+        release();
       }
     }
   }
@@ -216,13 +224,11 @@
         { method: "POST", body: piece.bytes, cache: "no-store", headers: devFetchHeaders() });
       if (st.aborted) return;
       if (!res.ok) {
-        st.aborted = true;
-        st.done = true;
-        removeUpload(st);
+        const code = res.status === 410 ? "E_CANCELLED" : statusCode(res.status);
         // 410 means the runtime already closed this input stream; any other
         // status (including 409 sequence/pull mismatch) must reach the runtime.
-        if (res.status !== 410)
-          reportUploadError(st, statusCode(res.status), "upload failed with status " + res.status);
+        abortUploadState(st, code);
+        if (res.status !== 410) reportUploadError(st, code, "upload failed with status " + res.status);
         return;
       }
       st.seq++;
@@ -232,18 +238,9 @@
       }
     } catch (e) {
       if (!st.aborted) {
-        st.aborted = true;
-        st.done = true;
-        removeUpload(st);
-        if (st.reader) {
-          try {
-            const p = st.reader.cancel(e);
-            if (p && typeof p.catch === "function") p.catch(() => {});
-          } catch (_) {
-            /* already errored/closed */
-          }
-        }
-        reportUploadError(st, e && e.code ? e.code : "E_IO", e && e.message ? e.message : String(e));
+        const code = e && e.code ? e.code : "E_IO";
+        abortUploadState(st, code, e);
+        reportUploadError(st, code, e && e.message ? e.message : String(e));
       }
     } finally {
       st.pulling = false;

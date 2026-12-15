@@ -493,6 +493,43 @@ TEST(window_close_drops_everything) {
   CHECK_EQ(fake::timers_pending(), 0u);
 }
 
+TEST(dev_http_pending_requests_answered_when_window_closes) {
+  Fixture f;
+  bool call_done = false, stream_done = false;
+  int call_status = 0, stream_status = 0;
+  std::string call_body, stream_body;
+  std::string env = R"({"k":"call","id":1,"op":"t.park"})";
+  f.rt->handle_dev_http(f.wid, "POST", call_url(env), "", "",
+                        [&](int status, const std::string &, const std::string &body) {
+                          call_status = status;
+                          call_body = body;
+                          call_done = true;
+                        });
+  CHECK(!call_done);
+  // A stream pull waiting for the producer is also a pending dev response.
+  auto gate = std::make_shared<std::atomic<bool>>(false);
+  auto sid = f.rt->open_stream(f.wid, [gate](std::string &out, size_t, bool &last, const CancelToken &c) {
+    while (!gate->load() && !c.cancelled()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    out = "z";
+    last = true;
+    return true;
+  });
+  CHECK(sid.has_value());
+  f.rt->handle_dev_http(f.wid, "GET", stream_url(*sid, 0, 0), "", "",
+                        [&](int status, const std::string &, const std::string &body) {
+                          stream_status = status;
+                          stream_body = body;
+                          stream_done = true;
+                        });
+  CHECK(!stream_done);
+  f.rt->close_window(f.wid);
+  CHECK(call_done && call_status == 410 && contains(call_body, "window closed"));
+  CHECK(stream_done && stream_status == 410 && contains(stream_body, "window closed"));
+  for (auto &p : f.parked) p.respond(Result::ok());
+  CHECK_EQ(f.rt->stats().late_dropped, 1u);
+  CHECK_EQ(f.rt->stats().windows_alive, 0u);
+}
+
 TEST(new_document_cancels) {
   Fixture f;
   int t = fake::send(f.w, R"({"k":"call","id":1,"op":"t.park"})");

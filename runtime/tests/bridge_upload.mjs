@@ -192,15 +192,22 @@ test("source errors and failed uploads report upload-error", async () => {
   // HTTP failure status (413) reports E_LIMIT once.
   sent.length = 0;
   status = 413;
-  const src = new Uint8Array([1, 2, 3, 4]);
+  let cancelled413 = false;
+  const src = new ReadableStream({
+    pull(c) { c.enqueue(new Uint8Array([1, 2, 3, 4])); },
+    cancel() { cancelled413 = true; },
+  }, { highWaterMark: 0 });
   const call2 = window.__tureen.invoke("echo.upload", {}, { streams: { data: src } });
   await tick();
   const env2 = sent.find((m) => m.k === "call");
   window.__tureen_recv({ k: "upload-pull", call: env2.id, port: "data", chunkBytes: 4 });
   await tick();
+  await tick();
   const err2 = sent.find((m) => m.k === "upload-error");
   assert.ok(err2);
   assert.equal(err2.code, "E_LIMIT");
+  assert.equal(cancelled413, true, "source.cancel() must run on HTTP 413");
+  assert.equal(src.locked, false, "HTTP 413 must release the source reader lock");
   resolveCall();
   await call2;
 });
@@ -303,9 +310,10 @@ test("an endless empty source reports a clear limit error", async () => {
   await call;
 });
 
-test("upload HTTP 409 is reported while 410 is silent", async () => {
+test("upload HTTP 409 is reported while 410 is silent, both cancel the source", async () => {
   for (const [status, expectError] of [[409, "E_BUSY"], [410, null]]) {
     let resolveCall;
+    let cancelled = false;
     const sent = [];
     const window = load(async () => new Response(null, { status }), (text) => {
       const msg = JSON.parse(text);
@@ -313,7 +321,11 @@ test("upload HTTP 409 is reported while 410 is silent", async () => {
       if (msg.k === "call") return new Promise((resolve) => { resolveCall = () => resolve(JSON.stringify({ k: "result", id: msg.id, ok: true, value: {} })); });
       return Promise.resolve("null");
     });
-    const call = window.__tureen.invoke("echo.upload", {}, { streams: { data: new Uint8Array([1]) } });
+    const source = new ReadableStream({
+      pull(c) { c.enqueue(new Uint8Array([1])); },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const call = window.__tureen.invoke("echo.upload", {}, { streams: { data: source } });
     await tick();
     const id = sent.find((m) => m.k === "call").id;
     window.__tureen_recv({ k: "upload-pull", call: id, port: "data", chunkBytes: 4096 });
@@ -326,12 +338,14 @@ test("upload HTTP 409 is reported while 410 is silent", async () => {
     } else {
       assert.equal(err, undefined, "410 should be silent");
     }
+    assert.equal(cancelled, true, "source.cancel() must run on HTTP " + status);
+    assert.equal(source.locked, false, "HTTP failure must release the source reader lock");
     resolveCall();
     await call;
   }
 });
 
-test("dev origin uses the token-protected loopback base and window header", async () => {
+test("dev origin uses the token-protected loopback base and window token header", async () => {
   const token = "0123456789abcdef0123456789abcdef";
   const seen = [];
   let resolveCall;
@@ -349,7 +363,7 @@ test("dev origin uses the token-protected loopback base and window header", asyn
   }, {
     __TUREEN_DEV_ASSET_ORIGIN: "http://127.0.0.1:4321",
     __TUREEN_DEV_ASSET_TOKEN: token,
-    __tureen_label: "main",
+    __TUREEN_WINDOW_TOKEN: "window-route-token",
   });
   const call = window.__tureen.invoke("hello.upload", {}, { streams: { data: new Uint8Array([1]) } });
   await tick();
@@ -357,19 +371,19 @@ test("dev origin uses the token-protected loopback base and window header", asyn
   window.__tureen_recv({ k: "upload-pull", call: id, port: "data", chunkBytes: 4096 });
   await tick();
   assert.ok(seen[0].url.startsWith(`http://127.0.0.1:4321/${token}/__tureen/upload?`));
-  assert.equal(seen[0].headers["X-Tureen-Window"], "main");
+  assert.equal(seen[0].headers["X-Tureen-Window-Token"], "window-route-token");
   resolveCall();
   await call;
-  // Output stream pulls use the same dev base and window header.
+  // Output stream pulls use the same dev base and window token header.
   const reader = window.__tureen.stream(3).getReader();
   const chunk = await reader.read();
   assert.deepEqual(Array.from(chunk.value), [9]);
   assert.ok(seen[1].url.startsWith(`http://127.0.0.1:4321/${token}/__tureen/stream/3/0?ack=0`));
-  assert.equal(seen[1].headers["X-Tureen-Window"], "main");
+  assert.equal(seen[1].headers["X-Tureen-Window-Token"], "window-route-token");
   // Byte-channel binary call uses the dev base and header too.
   seen.length = 0;
   const bin = await window.__tureen.invoke("hello.reverse", {}, { body: new Uint8Array([1]), binary: true });
   assert.deepEqual(Array.from(bin), [9]);
   assert.ok(seen[0].url.startsWith(`http://127.0.0.1:4321/${token}/__tureen/call?env=`));
-  assert.equal(seen[0].headers["X-Tureen-Window"], "main");
+  assert.equal(seen[0].headers["X-Tureen-Window-Token"], "window-route-token");
 });

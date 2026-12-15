@@ -96,17 +96,62 @@ const dec = new TextDecoder();
 </script>
 """
 
+SECOND_PAGE = r"""<!doctype html>
+<meta charset="utf-8">
+<title>Second window</title>
+<body>
+<pre id="out">loading</pre>
+<script>
+const T = window.__tureen;
+(async () => {
+  const results = {};
+  try {
+    await T.invoke("hello.reverse", {}, { body: new Uint8Array([1]), binary: true, timeoutMs: 8000 });
+    results.denied = "unexpected";
+  } catch (e) {
+    results.denied = e && e.code;
+  }
+  const base = window.__TUREEN_DEV_ASSET_ORIGIN + "/" + window.__TUREEN_DEV_ASSET_TOKEN + "/__tureen/";
+  const url = base + "upload?call=999&port=data&seq=0&last=0";
+  try {
+    const r = await fetch(url, { method: "POST", body: new Uint8Array(0),
+      headers: { "X-Tureen-Window-Token": "main" } });
+    results.spoof = r.status;
+  } catch (e) { results.spoof = "error"; }
+  try {
+    const r = await fetch(url, { method: "POST", body: new Uint8Array(0) });
+    results.missing = r.status;
+  } catch (e) { results.missing = "error"; }
+  try {
+    const r = await fetch(url, { method: "POST", body: new Uint8Array(0),
+      headers: { "X-Tureen-Window-Token": window.__TUREEN_WINDOW_TOKEN } });
+    results.own = r.status;
+  } catch (e) { results.own = "error"; }
+  document.getElementById("out").textContent = JSON.stringify(results);
+  document.body.dataset.second = "done";
+})().catch((e) => {
+  document.getElementById("out").textContent = "ERR " + (e && e.message || e);
+  document.body.dataset.second = "error";
+});
+</script>
+"""
+
 seen_paths = []
 
 
 class PageHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         seen_paths.append(self.path)
-        if self.path.split("?", 1)[0] not in ("/", "/index.html"):
+        route = self.path.split("?", 1)[0]
+        if route == "/second.html":
+            page = SECOND_PAGE
+        elif route in ("/", "/index.html"):
+            page = PAGE
+        else:
             self.send_response(404)
             self.end_headers()
             return
-        body = PAGE.encode()
+        body = page.encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -137,6 +182,14 @@ with tempfile.TemporaryDirectory() as td:
     cfg_path = app / "tureen.json"
     cfg = json.loads(cfg_path.read_text())
     cfg["frontend"]["devUrl"] = origin
+    cfg["windows"] = [
+        {"label": "main", "title": "Plugin hello"},
+        {"label": "second", "title": "Second", "url": "/second.html"},
+    ]
+    cfg["capabilities"] = [
+        {"id": "main", "windows": ["main"], "permissions": ["hello:call", "hello:stream"]},
+        {"id": "second", "windows": ["second"], "permissions": ["hello:stream"]},
+    ]
     cfg_path.write_text(json.dumps(cfg, indent=2))
     code = run([CLI, "plugin", "lock", "--project", app, "--json"])
     check("project locks with devUrl", code.returncode == 0, code.stdout + code.stderr)
@@ -161,8 +214,11 @@ with tempfile.TemporaryDirectory() as td:
     check("dev origin session starts", p.returncode == 0 and bool(sid), p.stdout + p.stderr)
     try:
         if sid:
-            def ev(expr, timeout=15):
-                r = run([CLI, "eval", expr, "--project", app, "--json"], env=env, timeout=timeout)
+            def ev(expr, timeout=15, window=None):
+                cmd = [CLI, "eval", expr, "--project", app, "--json"]
+                if window:
+                    cmd += ["--window", window]
+                r = run(cmd, env=env, timeout=timeout)
                 return last_json(r.stdout).get("result") if r.returncode == 0 else None
 
             info = {}
@@ -183,6 +239,23 @@ with tempfile.TemporaryDirectory() as td:
                   info)
             check("byte-channel endpoints never hit the page dev server",
                   all(not p.startswith("/__tureen/") for p in seen_paths), seen_paths)
+            second = {}
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                state = ev("document.body ? document.body.dataset.second : ''", window="second")
+                if state in ("done", "error"):
+                    out = ev("document.getElementById('out') ? document.getElementById('out').textContent : ''",
+                             window="second")
+                    try:
+                        second = json.loads(out or "{}")
+                    except Exception:
+                        second = {"raw": out}
+                    break
+                time.sleep(0.2)
+            check("dev-origin window tokens bind requests to the correct window",
+                  second.get("denied") == "E_PERMISSION_DENIED" and
+                  second.get("spoof") == 403 and second.get("missing") == 403 and
+                  second.get("own") == 410, second)
     finally:
         if sid:
             stop = run([CLI, "session", "stop", sid, "--json"], env=env, timeout=20)

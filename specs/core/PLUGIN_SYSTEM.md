@@ -1171,9 +1171,13 @@ for one chunk:
   origin, the browser cannot reach the custom scheme directly: the bridge
   uses the existing token-protected loopback dev server for
   `/__tureen/call`, `/__tureen/upload` and `/__tureen/stream/*`, sends the
-  window label in `X-Tureen-Window`, and the runtime dispatches those routes
-  through the same scheme logic on the main thread (with CORS preflight
-  support). The generated bindings strip stream parameters from JSON args,
+  per-window routing token in `X-Tureen-Window-Token`, and the runtime
+  dispatches those routes through the same scheme logic on the main thread
+  (with CORS preflight support). The token is unguessable, injected only into
+  that window's init script, and mapped token to window in the runtime; a
+  missing or unknown token gets 403 instead of falling back to another
+  window. Pending dev responses are completed with 410 when their window
+  closes. The generated bindings strip stream parameters from JSON args,
   pass them through `options.streams`, and map input declarations to
   `ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob`.
 

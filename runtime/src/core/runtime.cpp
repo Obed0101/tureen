@@ -13,6 +13,7 @@
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <random>
 #include <set>
 #include <thread>
 
@@ -114,7 +115,14 @@ class TaskPool {
 struct SchemeResponder {
   std::function<void(int, const char *, const char *, const uint8_t *, size_t)> finish;
   std::function<void(int, const char *)> fail;
+  std::function<void()> on_drop;
   bool done = false;
+  ~SchemeResponder() {
+    if (done || !on_drop) return;
+    done = true;
+    auto fn = std::move(on_drop);
+    fn();
+  }
   void ok(int status, const char *mime, const char *headers, const uint8_t *data, size_t len) {
     if (done) return;
     done = true;
@@ -201,6 +209,7 @@ struct WindowState {
   uint64_t id = 0;
   tureen_window *pal = nullptr;
   std::string label, title;
+  std::string route_token;  // dev-mode loopback HTTP window binding (unguessable)
   bool from_manifest = false;  // created from tureen.json windows[]
   bool visible = true;
   bool close_guard = false;    // ask the page before closing (ADR 0016)
@@ -2750,6 +2759,21 @@ tureen_status Runtime::init() {
   return tureen_pal_scheme_register("tureen");
 }
 
+namespace {
+std::string make_window_route_token() {
+  static const char *hex = "0123456789abcdef";
+  std::random_device rd;
+  std::string out;
+  out.reserve(32);
+  for (int i = 0; i < 16; i++) {
+    unsigned char b = static_cast<unsigned char>(rd() & 0xff);
+    out.push_back(hex[b >> 4]);
+    out.push_back(hex[b & 15]);
+  }
+  return out;
+}
+}  // namespace
+
 std::optional<uint64_t> Runtime::open_window(const WindowOptions &o, tureen_status *status) {
   RuntimeImpl &im = *impl_;
   if (status) *status = TUREEN_ERROR;
@@ -2794,9 +2818,11 @@ std::optional<uint64_t> Runtime::open_window(const WindowOptions &o, tureen_stat
   d.width = width;
   d.height = height;
   d.url = o.url.c_str();
-  std::string init = "globalThis.__tureen_label=" + json::write(json::Value::string(label)) +
-                     ";\n((adaptInvoke)=>{\n" + impl_->bridge + "\n})(" + impl_->invoke_adapter + ");\n" +
-                     impl_->init_extra;
+  std::string route_token = im.dev_mode ? make_window_route_token() : std::string();
+  std::string init = "globalThis.__tureen_label=" + json::write(json::Value::string(label)) + ";\n";
+  if (!route_token.empty())
+    init += "globalThis.__TUREEN_WINDOW_TOKEN=" + json::write(json::Value::string(route_token)) + ";\n";
+  init += "((adaptInvoke)=>{\n" + impl_->bridge + "\n})(" + impl_->invoke_adapter + ");\n" + impl_->init_extra;
   d.init_js = init.data();
   d.init_js_len = init.size();
   d.devtools = o.devtools ? 1 : 0;
@@ -2828,6 +2854,7 @@ std::optional<uint64_t> Runtime::open_window(const WindowOptions &o, tureen_stat
   ws->id = id;
   ws->pal = w;
   ws->label = std::move(label);
+  ws->route_token = std::move(route_token);
   ws->title = o.title;
   ws->from_manifest = o.from_manifest;
   ws->visible = o.visible;
@@ -2926,6 +2953,18 @@ int Runtime::handle_quit_request() {
 std::optional<uint64_t> Runtime::window_by_label(std::string_view label) const {
   for (const auto &kv : impl_->windows)
     if (kv.second->label == label) return kv.first;
+  return std::nullopt;
+}
+
+std::optional<uint64_t> Runtime::window_by_route_token(std::string_view token) const {
+  if (token.empty()) return std::nullopt;
+  for (const auto &kv : impl_->windows) {
+    const std::string &t = kv.second->route_token;
+    if (t.size() != token.size()) continue;
+    unsigned char diff = 0;
+    for (size_t i = 0; i < t.size(); i++) diff |= static_cast<unsigned char>(t[i] ^ token[i]);
+    if (diff == 0) return kv.first;
+  }
   return std::nullopt;
 }
 
@@ -3254,6 +3293,7 @@ void Runtime::handle_dev_http(uint64_t window_id, const std::string &method, con
     b += "\n";
     done(status, "Content-Type: text/plain\r\n", b);
   };
+  responder->on_drop = [done] { done(410, "Content-Type: text/plain\r\n", "window closed\n"); };
   SchemeRequestData exchange;
   exchange.method = method;
   exchange.dev_body = reinterpret_cast<const uint8_t *>(body.data());

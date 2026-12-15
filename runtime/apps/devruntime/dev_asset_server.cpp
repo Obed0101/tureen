@@ -151,7 +151,7 @@ std::string AssetServer::common_headers() const {
                   "Cross-Origin-Resource-Policy: cross-origin\r\nAccess-Control-Allow-Origin: ";
   h += allow_origin_;
   h += "\r\nAccess-Control-Allow-Methods: GET, HEAD, POST, OPTIONS\r\n"
-       "Access-Control-Allow-Headers: Content-Type, X-Tureen-Window\r\n"
+       "Access-Control-Allow-Headers: Content-Type, X-Tureen-Window-Token\r\n"
        "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, x-tureen-ok, x-tureen-last\r\n";
   return h;
 }
