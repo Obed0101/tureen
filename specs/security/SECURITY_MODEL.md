@@ -324,8 +324,9 @@ Phase 5 status ([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#implement
   manifests, BLAKE3 per file, no downgrades, a trial start with rollback
   ([Ship updates](../../docs/guides/updates.md)). Sidecar plugins (milestone 1)
   are implemented on Linux with lockfile version 2, `.tpak` format 2 and
-  JS-to-native input streams; Windows/macOS desktop engine verification and
-  the media benchmark remain open
+  JS-to-native input streams; Windows/macOS supervisor/staging checks pass on
+  hosted runners, while macOS WKWebView upload engine checks, real Apple
+  notarization and the media benchmark remain open
   ([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md),
   [native extensions guide](../../docs/guides/native-extensions.md)).
 

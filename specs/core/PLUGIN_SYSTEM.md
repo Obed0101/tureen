@@ -6,11 +6,13 @@ registry, lockfile v2, `.tpak` format 2, POSIX sidecar host, input and output
 streams, whole-body/bytes calls, events, generated TypeScript bindings, CLI
 commands and the C++ helper/example are implemented. Milestone 2
 (JS-to-native input streams) is **VERIFIED** on Linux with fake-PAL runtime
-tests and the WebKitGTK example; its Windows and macOS desktop WebView engine
-checks are **UNVERIFIED**. The Windows backend check (milestone 3, backend
-code written but **UNVERIFIED**), the media benchmark (milestone 4) and
-in-process C ABI loading remain **not implemented** or **UNVERIFIED** as
-described under [implementation plan](#implementation-plan). The practical
+tests and WebKitGTK, and on Windows with the packaged WebView2 plugin
+self-test; the macOS WKWebView upload engine check is **UNVERIFIED**.
+Milestone 3 supervisor/staging/fake-signer checks pass on hosted Windows and
+macOS runners, with real Apple notarization **UNVERIFIED**. The media
+benchmark (milestone 4) and in-process C ABI loading remain **not
+implemented** or **UNVERIFIED** as described under
+[implementation plan](#implementation-plan). The practical
 guide is
 [docs/guides/native-extensions.md](../../docs/guides/native-extensions.md).
 
@@ -1177,12 +1179,13 @@ for one chunk:
 
 The Linux WebKitGTK example uploads a lazy stream larger than the stream
 window, checks byte-for-byte checksum, exercises early partial consume and
-page `AbortSignal` cancellation, and checks inspector input counts. Runtime
-tests cover slow-sidecar backpressure, page errors, sidecar errors, window
-navigation cancellation and idle timeout. Windows and macOS desktop WebView
-engine checks remain **UNVERIFIED** until hosted runner evidence is recorded;
-the C++ helper supports named input ports with deferred results and early
-close. The sidecar wire protocol did not change when M2 was added.
+page `AbortSignal` cancellation, and checks inspector input counts; the same
+packaged page self-test passes on Windows WebView2. Runtime tests cover
+slow-sidecar backpressure, page errors, sidecar errors, window navigation
+cancellation, cancel/navigation credit races and idle timeout. The macOS
+WKWebView upload engine check remains **UNVERIFIED**; the C++ helper supports
+named input ports with deferred results and early close. The sidecar wire
+protocol did not change when M2 was added.
 
 ## Runtime implementation shape
 
@@ -1458,8 +1461,9 @@ Tests and gates:
 
 ### Milestone 2: JS-to-native streams (bidirectional data plane)
 
-Status: implemented on Linux (**VERIFIED** locally and in WebKitGTK; hosted
-CI pending). Windows/macOS desktop WebView engine checks remain **UNVERIFIED**.
+Status: implemented and **VERIFIED** on Linux (WebKitGTK) and Windows
+(WebView2 packaged self-test); macOS WKWebView upload engine check remains
+**UNVERIFIED**.
 
 Scope:
 

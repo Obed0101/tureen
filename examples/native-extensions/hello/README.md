@@ -48,7 +48,8 @@ tureen session stop
 The repository test `cli_plugin_example` runs this flow in WebKitGTK under
 Xvfb and checks the generated bindings, stream, events, bytes result, M2
 input streaming (including partial consume and `AbortSignal` cancellation),
-inspector metadata and logs. See the
+inspector metadata and logs. The Windows hosted runner also builds this
+example into a packaged app and runs its self-test on WebView2. See the
 [native extensions guide](../../../docs/guides/native-extensions.md) for
 the package and protocol reference.
 

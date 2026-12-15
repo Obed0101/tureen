@@ -15,8 +15,10 @@ to this repository. Human contributors should read
   are implemented for milestones 1 and 2 on Linux (package model, lockfile
   v2, `.tpak` format 2, POSIX supervisor, generated TypeScript bindings,
   C++ helper and example, JS-to-native input streams). Windows and macOS
-  desktop engine checks and the Windows supervisor run (M3) are
-  **UNVERIFIED**; the media-scale benchmark (M4) has not been run.
+  hosted runners pass supervisor, staging and fake-signer checks (M3);
+  Windows WebView2 also passes the packaged plugin self-test. The macOS
+  WKWebView M2 upload engine and real Apple notarization are **UNVERIFIED**;
+  the media-scale benchmark (M4) has not been run.
 - Operation definitions live in `runtime/ops/`. Never edit generated files
   (`runtime/src/generated/`, `sdk/api/src/` except `core.ts`,
   `docs/reference/`); change the definitions and run the `generate` target.

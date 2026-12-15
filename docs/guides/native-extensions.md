@@ -23,17 +23,24 @@ WebKitGTK example self-test, which uploads a lazy stream larger than the
 stream window, exercises partial consume and cancels an upload with
 `AbortSignal`.
 
+M3 is **VERIFIED** on hosted Windows and macOS runners for the sidecar
+supervisor, staging and fake-signer contract: the Windows runner passes all
+unit tests, `test_plugin_dist`, plugin lock/build/sign-command checks and the
+packaged WebView2 plugin self-test (which also exercises M2 input streaming);
+the macOS runner passes `plugin_runtime`, `plugin_dist`, macOS
+staging/codesign unit tests and app self-tests. Real Apple Developer ID
+signing/notarization and the macOS WKWebView M2 upload engine check remain
+**UNVERIFIED** here.
+
 Not implemented or verified yet:
 
-- **M3: Windows supervisor verification and macOS checks.** The Windows
-  backend is implemented in source but has not run on a Windows host in this
-  branch; macOS shares the POSIX code and is also **UNVERIFIED** here.
-  Milestone 3 acceptance gates still need those platforms and signed release
-  packages. Desktop WebView engine checks for M2 on Windows and macOS are
-  still **UNVERIFIED**; Linux uses WebKitGTK in `cli_plugin_example`.
 - **M4: media-scale benchmark and soak results.** No performance claim is
   made here; the benchmark needs a reference media sidecar and dedicated
   disposable benchmark builders under the benchmark methodology.
+- **macOS WKWebView M2 upload engine and real Apple signing/notarization.**
+  Covered by platform-independent runtime/bridge tests and macOS unit tests,
+  but not by a packaged WKWebView plugin upload self-test or a real notary
+  run in this branch.
 - **In-process C ABI loading.** The frozen ABI header remains for later
   trusted low-latency plugins; there is no loader.
 - **OS sandboxing.** A sidecar runs with the user's privileges. Crash and
