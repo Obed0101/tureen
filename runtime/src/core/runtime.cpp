@@ -683,6 +683,15 @@ struct RuntimeImpl {
               return Result::error(code::kInvalidArgument,
                                    std::string("params.") + spec->scope.param + ": expected an absolute path");
             }
+            // canonical_path returns the platform spelling (backslashes and a
+            // drive letter on Windows); private_paths are normalized with '/'.
+            auto canonical_for_scope = policy::normalize_scope_path(*canonical);
+            if (!canonical_for_scope) {
+              record();
+              stats.denied++;
+              return Result::error(code::kInvalidArgument,
+                                   std::string("params.") + spec->scope.param + ": expected an absolute path");
+            }
             bool ci = policy.case_insensitive_paths;
             auto fold = [ci](char c) {
               return ci ? static_cast<char>(std::tolower(static_cast<unsigned char>(c))) : c;
@@ -695,7 +704,7 @@ struct RuntimeImpl {
               return path.size() == parent.size() || path[parent.size()] == '/';
             };
             for (const auto &base : private_paths) {
-              if (!under(*canonical, base)) continue;
+              if (!under(*canonical_for_scope, base)) continue;
               stats.denied++;
               return Result::error(code::kPermissionDenied,
                                    "permission \"" + std::string(spec->permission) + "\" denied (reserved-path)");
