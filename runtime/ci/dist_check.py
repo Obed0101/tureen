@@ -135,6 +135,22 @@ def fresh(path):
     return path
 
 
+def plugin_archive_layout(slug, plugin="hello", binary="hello-sidecar", target="linux-x64"):
+    """Archive paths written by `tureen build` for the plugin example.
+
+    Staging puts the executable at `<slug>/<slug>`; the executable directory
+    is `<slug>`, and sidecars live under `<exe-dir>/sidecars/<plugin>/`.
+    """
+    exe_dir = slug
+    return {
+        "exe": f"{exe_dir}/{slug}",
+        "tpak": f"{exe_dir}/{slug}.tpak",
+        "sidecar": f"{exe_dir}/sidecars/{plugin}/{binary}",
+        "main_sign": f"{exe_dir}/SIGNED-{target}",
+        "sidecar_sign": f"{exe_dir}/sidecars/{plugin}/SIGNED-{target}",
+    }
+
+
 def tpak_info(path):
     """Returns (magic, format, registry object or None) of an asset pack."""
     with open(path, "rb") as f:
@@ -391,16 +407,16 @@ def main():
                 pext = fresh(os.path.join(W, "extract-plugin"))
                 t.extractall(pext, filter="data")
             pslug = pnames[0].split("/")[0]
-            pexe = f"{pslug}/{pslug}"
-            psidecar = f"{pexe}/sidecars/hello/hello-sidecar"
-            check("plugin archive layout", psidecar in pnames and f"{pslug}/{pslug}.tpak" in pnames,
+            playout = plugin_archive_layout(pslug)
+            psidecar = playout["sidecar"]
+            check("plugin archive layout",
+                  playout["exe"] in pnames and playout["tpak"] in pnames and psidecar in pnames,
                   " ".join(pnames))
             check("plugin sidecar is executable and both sign targets ran",
                   psidecar in pmembers and pmembers[psidecar].mode & 0o111
-                  and f"{pslug}/SIGNED-linux-x64" in pnames
-                  and f"{pexe}/sidecars/hello/SIGNED-linux-x64" in pnames,
+                  and playout["main_sign"] in pnames and playout["sidecar_sign"] in pnames,
                   " ".join(n for n in pnames if "SIGNED" in n))
-            magic, fmt, registry = tpak_info(os.path.join(pext, pexe + ".tpak"))
+            magic, fmt, registry = tpak_info(os.path.join(pext, playout["tpak"]))
             plug = (registry or {}).get("plugins", [])
             check("plugin app writes a format 2 asset pack with the registry",
                   magic == b"TUREENPK" and fmt == 2 and len(plug) == 1
@@ -408,7 +424,8 @@ def main():
                   and plug[0].get("binary") == "sidecars/hello/hello-sidecar"
                   and "ops" in plug[0] and plug[0].get("minRuntime") == "0.6.0",
                   f"{magic!r} {fmt} {str(registry)[:200]}")
-            rc, out, err = run([os.path.join(pext, pexe)],
+            # Self-test runs the packaged executable at <extracted>/<slug>/<slug>.
+            rc, out, err = run([os.path.join(pext, playout["exe"])],
                                env={"TUREEN_SELFTEST": "1", "TUREEN_CONSOLE": "1",
                                     "TUREEN_WATCHDOG_MS": "60000"}, timeout=300)
             rep = [line[9:] for line in out.splitlines() if line.startswith("SELFTEST ")]

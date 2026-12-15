@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import dist_check
 import fuzz_campaign as campaign
 import release_transcripts as transcripts
 
@@ -68,6 +69,21 @@ class CiPolicy(unittest.TestCase):
             self.assertEqual(build.call_args.args[0][-2:], ["fuzz_a", "fuzz_c"])
             self.assertEqual((root / "fuzz.txt").read_text().splitlines(),
                              ["fuzz_a: FAIL campaign exit=1", "fuzz_c: PASS counters"])
+
+    def test_plugin_archive_layout(self):
+        layout = dist_check.plugin_archive_layout("hello-app")
+        self.assertEqual(layout, {
+            "exe": "hello-app/hello-app",
+            "tpak": "hello-app/hello-app.tpak",
+            "sidecar": "hello-app/sidecars/hello/hello-sidecar",
+            "main_sign": "hello-app/SIGNED-linux-x64",
+            "sidecar_sign": "hello-app/sidecars/hello/SIGNED-linux-x64",
+        })
+        # The sidecar sits beside the executable's directory, not inside the
+        # executable path `<slug>/<slug>`.
+        exe_dir = layout["exe"].rsplit("/", 1)[0]
+        self.assertEqual(exe_dir, "hello-app")
+        self.assertEqual(layout["sidecar"], f"{exe_dir}/sidecars/hello/hello-sidecar")
 
     def test_export_keeps_outcomes_not_diagnostics(self):
         with tempfile.TemporaryDirectory() as tmp:
