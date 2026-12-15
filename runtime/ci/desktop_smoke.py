@@ -146,6 +146,11 @@ def store_smoke():
         check("packaged executable --version", code == 0 and json.loads(out or "{}").get("profile") == "minimal",
               (out + err).strip()[-300:])
 
+    # Run the plugin build while the store is still intact; the corruption
+    # check below intentionally makes the store unusable.
+    if ARGS.example_sidecar:
+        plugin_smoke()
+
     blobs = os.path.join(BASE_ENV["TUREEN_HOME"], "store")
     picked = []
     for root, _, files in os.walk(blobs):
@@ -285,8 +290,6 @@ def main():
         dev_smoke()
         if ARGS.release:
             store_smoke()
-            if ARGS.example_sidecar:
-                plugin_smoke()
     finally:
         # Leave no session behind on a shared runner.
         tureen("session", "stop", timeout=60)
