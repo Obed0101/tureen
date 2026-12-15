@@ -786,12 +786,20 @@ result fields; stream ports are delivered on their stream IDs. A successful
 `result` resolves the page promise when metadata is ready; the call context
 stays live in the Streaming state while output streams and any still-open
 input streams continue, as defined in
-[Call context and lifetime](#call-context-and-lifetime). For a whole-result
-`bytes` operation, the page promise resolves after `$bytes` ends and its
-`result` control frame arrives. For an error result, the sidecar must send no
-further binary frames on that call's streams and the host aborts all
-still-open streams with the same error code; no stream survives a failed
-call.
+[Call context and lifetime](#call-context-and-lifetime).
+
+For a whole-result `bytes` operation, ordering is strict: the sidecar must
+finish `$bytes` with its `LAST` frame before sending a successful `result`.
+The page promise resolves after both are processed (effectively when that
+successful `result` arrives, since `$bytes` is already terminal), and the
+context closes without a Streaming interval while `$bytes` is open. A
+successful `result` received before `$bytes` `LAST` is a protocol violation
+and fails the Active call with `E_PROTOCOL`; an error `result` may arrive
+before `$bytes` ends and aborts the open `$bytes` stream with the error code.
+
+For an error result, the sidecar must send no further binary frames on that
+call's streams and the host aborts all still-open streams with the same error
+code; no stream survives a failed call.
 
 `event` example:
 
@@ -824,10 +832,13 @@ events, cancellation and tombstones:
 
 - **Active.** The `call` frame was dispatched and no `result` has arrived.
   Input/output streams and declared events may flow.
-- **Streaming.** A successful `result` arrived. The page promise is resolved
-  and is final; the context stays live while any stream port is still open
-  (output streams continuing after metadata, or still-open input streams).
-  Declared events remain valid while the context is live.
+- **Streaming.** A successful `result` arrived for an operation with open
+  stream ports. The page promise is resolved and is final; the context stays
+  live while any stream port is still open (output streams continuing after
+  metadata, or still-open input streams). Declared events remain valid while
+  the context is live. Whole-result `bytes` operations never enter Streaming
+  with `$bytes` open because their successful `result` must follow `$bytes`
+  `LAST`; the validated result closes the context directly.
 - **Closed.** The context ended. A successful result with no open streams
   closes the context when the result arrives; otherwise a Streaming context
   closes when every stream port reaches a terminal outcome (normal `LAST`
@@ -1406,7 +1417,10 @@ Tests and gates:
   open streams, cancel before result tombstone and late-result dropping,
   duplicate result protocol violation, events after context close dropped,
   stream-close on one stream leaving context and result intact, and no
-  stream surviving a failed/cancelled call.
+  stream surviving a failed/cancelled call. Whole-result `bytes` tests:
+  `$bytes` `LAST` then successful result resolves once and closes the
+  context, successful result before `$bytes` `LAST` fails with `E_PROTOCOL`,
+  and error result before `$bytes` ends aborts `$bytes` with the error code.
 - Gate: Linux **VERIFIED** by CI self-tests and sanitizer runs. macOS shares
   the POSIX code; CI unit tests or a hosted macOS run may cover it, otherwise
   it stays **UNVERIFIED** and is marked as such in examples/results. Windows
