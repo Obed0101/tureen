@@ -129,9 +129,11 @@ with tempfile.TemporaryDirectory() as td:
                 parsed_detail = json.loads(detail)
             except Exception:
                 pass
-            check("sidecar stream, events and whole bytes round-trip through the page",
+            check("sidecar stream, events, whole bytes and M2 upload round-trip through the page",
                   parsed_detail.get("greeting") == "Hello, Ada!" and parsed_detail.get("progress") == [1, 2, 3, 4, 5, 6]
-                  and parsed_detail.get("bytes") == 11, detail)
+                  and parsed_detail.get("bytes") == 11
+                  and parsed_detail.get("uploadBytes") == 2 * 1024 * 1024 + 12345
+                  and parsed_detail.get("partialClosedEarly") is True, detail)
 
             # Planner/inspector visibility: lifecycle logs and plugin traces.
             r = run([CLI, "inspect", "plugins", "--project", app, "--json"], env=env, timeout=20)
@@ -141,7 +143,7 @@ with tempfile.TemporaryDirectory() as td:
             check("dev inspector plugins panel records lifecycle logs and calls",
                   r.returncode == 0 and any("plugin hello" in e.get("message", "") and "ready" in e.get("message", "")
                                             for e in logs) and
-                  {"hello.greet", "hello.repeat", "hello.reverse"} <= {e.get("operation") for e in calls},
+                  {"hello.greet", "hello.repeat", "hello.reverse", "hello.upload"} <= {e.get("operation") for e in calls},
                   r.stdout[:600] + r.stderr[:300])
 
             r = run([CLI, "inspect", "ipc", "--project", app, "--json"], env=env, timeout=20)
@@ -150,12 +152,15 @@ with tempfile.TemporaryDirectory() as td:
             operations = {e.get("operation") for e in plugin_ipc}
             summaries = [e for e in plugin_ipc if e.get("event") == "stream-summary"]
             check("dev inspector IPC panel records plugin origin, generation and stream counts",
-                  r.returncode == 0 and {"hello.greet", "hello.repeat", "hello.reverse"} <= operations and
+                  r.returncode == 0 and {"hello.greet", "hello.repeat", "hello.reverse", "hello.upload"} <= operations and
                   all(e.get("pluginOrigin") == "plugin:hello" and isinstance(e.get("sidecarGeneration"), int) and
                       e["sidecarGeneration"] >= 1 for e in plugin_ipc) and
                   any(e.get("operation") == "hello.repeat" and e.get("streamBytes", 0) >= 18 and
                       e.get("streamCredits", 0) > 0 for e in summaries) and
-                  any(e.get("operation") == "hello.reverse" and e.get("streamBytes") == 11 for e in summaries),
+                  any(e.get("operation") == "hello.reverse" and e.get("streamBytes") == 11 for e in summaries) and
+                  any(e.get("operation") == "hello.upload" and
+                      e.get("inputBytes", 0) >= 2 * 1024 * 1024 + 12345 and
+                      e.get("inputCredits", 0) > 0 for e in summaries),
                   json.dumps(plugin_ipc)[:1200] + r.stderr[:300])
 
             r = run([CLI, "logs", "--level", "info", "--json", "--project", app], env=env, timeout=20)

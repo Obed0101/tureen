@@ -18,7 +18,7 @@ Important: APIs and commands in these documents are proposals. Do not generate c
 - [API design and module catalog](specs/core/API_DESIGN.md)
 - [Runtime distribution and store](specs/core/RUNTIME_DISTRIBUTION.md)
 - [Plugin system](specs/core/PLUGIN_SYSTEM.md)
-- [Native extensions guide](docs/guides/native-extensions.md): sidecar packages, lockfile v2, generated bindings, C++ helper and example
+- [Native extensions guide](docs/guides/native-extensions.md): sidecar packages, lockfile v2, generated bindings, input/output streams, C++ helper and example
 - [ADR 0017: sidecar-first native extensions](specs/decisions/0017-sidecar-first-native-extensions.md)
 - [Language evaluation](specs/core/LANGUAGE_EVALUATION.md)
 

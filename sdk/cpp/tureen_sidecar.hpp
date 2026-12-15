@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -458,12 +459,17 @@ struct StreamInfo {
   uint32_t chunk_bytes = 65536;
   uint32_t window = 4;
   uint32_t credit = 0;
-  uint32_t seq = 0;
+  uint32_t seq = 0;         // output: next send seq; input: next expected seq
+  bool input = false;
   bool sender_done = false;
   bool closed = false;
+  bool close_sent = false;
+  bool close_acked = false;
   std::string bytes;       // whole-result $bytes payload
   size_t offset = 0;
   std::function<bool(std::string &, bool &)> producer;
+  std::function<void(std::string_view, bool)> on_chunk;
+  std::function<void(const std::string &)> on_close;
   void produce(std::function<bool(std::string &, bool &)> fn) { producer = std::move(fn); }
 };
 
@@ -478,6 +484,9 @@ struct Call {
   bool body_done = true;
   bool cancelled = false;
   bool result_sent = false;
+  bool deferred = false;
+  bool handler_done = false;
+  bool invoked = false;
   std::map<std::string, StreamInfo> inputs;
   std::map<std::string, StreamInfo> outputs;
   std::string response;
@@ -498,14 +507,27 @@ struct Call {
     return true;
   }
   void emit(const std::string &name, const Json &payload);
-  void ok(Json result) { value = std::move(result); has_value = true; }
-  void ok() { value = Json(); has_value = true; }
-  void bytes(std::string data) { response = std::move(data); has_bytes = true; }
-  void fail(std::string code, std::string message) {
-    error_code = std::move(code);
-    error_message = std::move(message);
-    has_error = true;
+  // Deferred calls stay live after the handler returns; they send their one
+  // result when ok/bytes/fail is called later (for example from an input
+  // stream callback).
+  void defer() { deferred = true; }
+  bool on_input(const std::string &port, std::function<void(std::string_view, bool)> fn) {
+    auto it = inputs.find(port);
+    if (it == inputs.end()) return false;
+    it->second.on_chunk = std::move(fn);
+    return true;
   }
+  bool on_input_close(const std::string &port, std::function<void(const std::string &)> fn) {
+    auto it = inputs.find(port);
+    if (it == inputs.end()) return false;
+    it->second.on_close = std::move(fn);
+    return true;
+  }
+  bool close_input(const std::string &port, const std::string &code = "E_CANCELLED");
+  void ok(Json result);
+  void ok();
+  void bytes(std::string data);
+  void fail(std::string code, std::string message);
 };
 
 class Sidecar {
@@ -515,6 +537,13 @@ class Sidecar {
   Sidecar(std::string plugin, std::string version, std::vector<std::string> ops)
       : plugin_(std::move(plugin)), version_(std::move(version)), ops_(std::move(ops)) {
     std::sort(ops_.begin(), ops_.end());
+  }
+
+  // Marks a top-level params port as an input stream (JS -> sidecar). Other
+  // stream ports, plus the reserved $body, keep their defaults.
+  Sidecar &input_port(std::string op, std::string port) {
+    input_ports_[std::move(op)].insert(std::move(port));
+    return *this;
   }
 
   int run(const Handler &handler) {
@@ -591,6 +620,7 @@ class Sidecar {
   }
 
   void finish_call(Call &c) {
+    if (c.result_sent) return;
     if (c.has_error) {
       send_error_result(c, c.error_code, c.error_message);
       for (auto &kv : c.outputs) kv.second.closed = true;
@@ -659,16 +689,16 @@ class Sidecar {
         }
         if (!s.closed && !s.sender_done) all_done = false;
       }
-      if (c.result_sent && all_done) it = calls_.erase(it);
+      bool inputs_open = false;
+      for (auto &kv : c.inputs)
+        if (!kv.second.closed && !kv.second.sender_done) inputs_open = true;
+      if (c.result_sent && all_done && !inputs_open) it = calls_.erase(it);
       else ++it;
     }
   }
 
   bool handle_frame(Frame &f, std::vector<Frame> &deferred) {
-    if (f.kind == kKindBinary) {
-      handle_binary(f);
-      return true;
-    }
+    if (f.kind == kKindBinary) return handle_binary(f);
     Json msg;
     if (!Json::parse(f.payload, msg) || !msg.is_object()) return false;
     const Json *kv = msg.get("k");
@@ -691,8 +721,12 @@ class Sidecar {
           s.chunk_bytes = static_cast<uint32_t>(get_u64(sf.second, "chunkBytes", 65536));
           s.window = static_cast<uint32_t>(get_u64(sf.second, "window", 4));
           if (s.id == 0) continue;
-          if (sf.first == "$body") {
-            c.body_done = false;
+          bool named_input = false;
+          auto iit = input_ports_.find(c.op);
+          if (iit != input_ports_.end() && iit->second.count(sf.first)) named_input = true;
+          if (sf.first == "$body" || named_input) {
+            s.input = true;
+            if (sf.first == "$body") c.body_done = false;
             c.inputs.emplace(sf.first, std::move(s));
           } else {
             s.credit = s.window;
@@ -702,7 +736,7 @@ class Sidecar {
       }
       auto inserted = calls_.emplace(id, std::move(c));
       Call &stored = inserted.first->second;
-      if (stored.body_done && handler_) invoke(stored);
+      if (stored.body_done && handler_ && !stored.invoked) invoke(stored);
       return true;
     }
     if (k == "cancel") {
@@ -738,6 +772,7 @@ class Sidecar {
     if (k == "stream-close") {
       uint64_t sid = get_u64(msg, "stream");
       const Json *code = msg.get("code");
+      Json codev = code && code->is_string() ? *code : Json::string("E_CANCELLED");
       for (auto &ckv : calls_) {
         for (auto &skv : ckv.second.outputs) {
           if (skv.second.id != static_cast<uint32_t>(sid)) continue;
@@ -745,8 +780,26 @@ class Sidecar {
           Json ack = Json::object();
           ack.set("k", Json::string("stream-close"));
           ack.set("stream", Json::number(static_cast<int64_t>(sid)));
-          ack.set("code", code && code->is_string() ? *code : Json::string("E_CANCELLED"));
+          ack.set("code", codev);
           send_control(ack);
+          return true;
+        }
+        for (auto &ikv : ckv.second.inputs) {
+          if (ikv.second.id != static_cast<uint32_t>(sid)) continue;
+          if (ikv.second.close_sent) {
+            ikv.second.close_acked = true;
+            ikv.second.closed = true;
+            return true;
+          }
+          if (ikv.second.closed) return true;
+          ikv.second.closed = true;
+          ikv.second.sender_done = true;
+          Json ack = Json::object();
+          ack.set("k", Json::string("stream-close"));
+          ack.set("stream", Json::number(static_cast<int64_t>(sid)));
+          ack.set("code", codev);
+          send_control(ack);
+          if (ikv.second.on_close) ikv.second.on_close(codev.text());
           return true;
         }
       }
@@ -761,39 +814,93 @@ class Sidecar {
   }
 
   void invoke(Call &c) {
-    if (!handler_) return;
+    if (!handler_ || c.invoked) return;
+    c.invoked = true;
     handler_(c);
-    finish_call(c);
+    c.handler_done = true;
+    if (!c.deferred) finish_call(c);
   }
 
-  void handle_binary(const Frame &f) {
+  bool handle_binary(const Frame &f) {
     for (auto &ckv : calls_) {
       Call &c = ckv.second;
       for (auto &ikv : c.inputs) {
-        if (ikv.second.id != f.stream) continue;
-        c.body.append(f.payload);
-        if (f.flags & kFlagLast) {
-          c.body_done = true;
+        StreamInfo &s = ikv.second;
+        if (s.id != f.stream) continue;
+        if (s.closed) return true;  // frames in flight before close are discarded
+        if (f.seq != s.seq) return false;
+        s.seq++;
+        bool last = (f.flags & kFlagLast) != 0;
+        if (last) s.sender_done = true;
+        if (s.on_chunk) {
+          s.on_chunk(std::string_view(f.payload), last);
         } else {
+          c.body.append(f.payload);
+          if (last) c.body_done = true;
+        }
+        if (!last && !s.closed) {
           Json cr = Json::object();
           cr.set("k", Json::string("stream-credit"));
           cr.set("stream", Json::number(static_cast<int64_t>(f.stream)));
           cr.set("n", Json::number(1));
           send_control(cr);
         }
-        if (c.body_done) invoke(c);
-        return;
+        if (!s.on_chunk && c.body_done && !c.invoked) invoke(c);
+        return true;
       }
     }
+    return true;
   }
 
  private:
+  friend struct Call;
   std::string plugin_, version_;
   std::vector<std::string> ops_;
+  std::map<std::string, std::set<std::string>> input_ports_;
   std::map<uint64_t, Call> calls_;
   bool exiting_ = false;
   Handler handler_;
 };
+
+inline bool Call::close_input(const std::string &port, const std::string &code) {
+  auto it = inputs.find(port);
+  if (it == inputs.end() || it->second.closed || !owner) return false;
+  StreamInfo &s = it->second;
+  s.closed = true;
+  s.sender_done = true;
+  s.close_sent = true;
+  Json sc = Json::object();
+  sc.set("k", Json::string("stream-close"));
+  sc.set("stream", Json::number(static_cast<int64_t>(s.id)));
+  sc.set("code", Json::string(code));
+  owner->send_control(sc);
+  return true;
+}
+
+inline void Call::ok(Json result) {
+  value = std::move(result);
+  has_value = true;
+  has_error = false;
+  if (owner && deferred && handler_done && !result_sent) owner->finish_call(*this);
+}
+inline void Call::ok() {
+  value = Json();
+  has_value = true;
+  has_error = false;
+  if (owner && deferred && handler_done && !result_sent) owner->finish_call(*this);
+}
+inline void Call::bytes(std::string data) {
+  response = std::move(data);
+  has_bytes = true;
+  has_error = false;
+  if (owner && deferred && handler_done && !result_sent) owner->finish_call(*this);
+}
+inline void Call::fail(std::string code, std::string message) {
+  error_code = std::move(code);
+  error_message = std::move(message);
+  has_error = true;
+  if (owner && deferred && handler_done && !result_sent) owner->finish_call(*this);
+}
 
 inline void Call::emit(const std::string &name, const Json &payload) {
   if (!owner) return;

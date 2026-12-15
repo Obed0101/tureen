@@ -203,6 +203,19 @@ struct PluginRuntime {
   std::unique_ptr<sidecar::Supervisor> supervisor;
 };
 
+struct PluginInputState {
+  std::string port;
+  uint32_t sidecar_stream = 0;
+  uint64_t next_seq = 0;
+  bool pull_in_flight = false;
+  bool page_eof = false;
+  bool closed = false;
+  uint64_t idle_timer = 0;
+  int64_t bytes = 0;
+  int64_t chunks = 0;
+  int64_t credits = 0;
+};
+
 struct PluginCallContext {
   uint64_t host_call_id = 0;
   PluginRuntime *plugin = nullptr;
@@ -216,13 +229,17 @@ struct PluginCallContext {
   std::map<std::string, uint64_t> port_page_streams;  // public port -> page stream id
   std::map<uint64_t, uint32_t> page_stream_to_sidecar;  // page stream id -> sidecar stream id
   std::set<uint64_t> open_page_streams;
+  std::map<std::string, PluginInputState> inputs;  // named JS-to-native input ports
   uint64_t generation = 0;
   int64_t stream_bytes = 0;
   int64_t stream_chunks = 0;
   int64_t credits_granted = 0;
+  int64_t input_bytes = 0;
+  int64_t input_chunks = 0;
+  int64_t input_credits = 0;
 };
 
-enum class TimerKind : uint8_t { CallTimeout, StreamIdle, EventFlush, WindowState };
+enum class TimerKind : uint8_t { CallTimeout, StreamIdle, InputIdle, EventFlush, WindowState };
 
 struct TimerArg {
   RuntimeImpl *im;
@@ -239,10 +256,22 @@ struct Envelope {
   std::string op;
   const json::Value *args = nullptr;
   std::optional<int64_t> timeout_ms;
+  std::vector<std::string> stream_ports;
   std::string name;
   const json::Value *payload = nullptr;
   std::string error;
+  std::string upload_port;
+  std::string code;
+  std::string message;
 };
+
+static bool bridge_error_code(std::string_view c) {
+  for (const char *k : {"E_PERMISSION_DENIED", "E_INVALID_ARGUMENT", "E_NOT_FOUND", "E_ALREADY_EXISTS",
+                        "E_UNSUPPORTED", "E_CANCELLED", "E_TIMEOUT", "E_LIMIT", "E_IO", "E_NETWORK", "E_BUSY",
+                        "E_SIGNATURE", "E_INTERNAL", "E_PLUGIN_CRASHED", "E_PROTOCOL"})
+    if (c == k) return true;
+  return false;
+}
 
 static std::thread::id g_main_thread;
 static bool on_main_thread() { return std::this_thread::get_id() == g_main_thread; }
@@ -307,7 +336,25 @@ static bool decode_envelope(const json::Value &root, Envelope &e) {
     return true;
   };
   if (e.kind == "call") {
-    if (!take_id() || !only({"k", "id", "op", "args", "timeoutMs"})) return false;
+    if (!take_id() || !only({"k", "id", "op", "args", "timeoutMs", "streams"})) return false;
+    if (const json::Value *sv = root.get("streams")) {
+      if (!sv->is_array() || sv->items().size() > 8) {
+        e.error = "streams must be an array of at most 8 ports";
+        return false;
+      }
+      for (const auto &it : sv->items()) {
+        if (!it.is_string() || it.text().empty() || it.text().size() > 128 ||
+            it.text().find('\0') != std::string::npos) {
+          e.error = "invalid stream port";
+          return false;
+        }
+        if (std::find(e.stream_ports.begin(), e.stream_ports.end(), it.text()) != e.stream_ports.end()) {
+          e.error = "duplicate stream port";
+          return false;
+        }
+        e.stream_ports.push_back(it.text());
+      }
+    }
     const json::Value *op = root.get("op");
     if (!op || !op->is_string() || !valid_op_name(op->text())) {
       e.error = "invalid op name";
@@ -330,6 +377,25 @@ static bool decode_envelope(const json::Value &root, Envelope &e) {
     return true;
   }
   if (e.kind == "cancel") return take_id() && only({"k", "id"});
+  if (e.kind == "upload-error") {
+    if (!take_id() || !only({"k", "id", "port", "code", "message"})) return false;
+    const json::Value *port = root.get("port"), *code = root.get("code");
+    if (!port || !port->is_string() || port->text().empty() || port->text().size() > 128) {
+      e.error = "invalid upload port";
+      return false;
+    }
+    if (!code || !code->is_string() || !bridge_error_code(code->text())) {
+      e.error = "invalid upload error code";
+      return false;
+    }
+    e.upload_port = port->text();
+    e.code = code->text();
+    if (const json::Value *m = root.get("message"); m && m->is_string()) {
+      e.message = m->text();
+      if (e.message.size() > 4096) e.message.resize(4096);
+    }
+    return true;
+  }
   if (e.kind == "event") {
     if (!only({"k", "name", "payload"})) return false;
     const json::Value *n = root.get("name");
@@ -539,6 +605,29 @@ struct RuntimeImpl {
         close_stream(*w, it->second, 408);
         return;
       }
+      case TimerKind::InputIdle: {
+        std::shared_ptr<PluginCallContext> found;
+        PluginInputState *input = nullptr;
+        for (auto &kv : plugin_calls) {
+          auto &ctx = kv.second;
+          if (ctx->window_id != w->id || ctx->page_call_id != static_cast<int64_t>(t.key)) continue;
+          auto it = ctx->inputs.find(t.name);
+          if (it == ctx->inputs.end()) return;
+          found = ctx;
+          input = &it->second;
+          break;
+        }
+        if (!found || !input) return;
+        input->idle_timer = 0;
+        if (input->closed) return;
+        input->closed = true;
+        input->pull_in_flight = false;
+        post_upload_abort(found->window_id, found->page_call_id, input->port, code::kTimeout);
+        if (found->plugin && found->plugin->supervisor)
+          found->plugin->supervisor->close_input_stream(found->host_call_id, input->sidecar_stream, code::kTimeout);
+        maybe_finalize_plugin(found);
+        return;
+      }
       case TimerKind::EventFlush: {
         auto it = w->rates.find(t.name);
         if (it == w->rates.end()) return;
@@ -744,6 +833,13 @@ struct RuntimeImpl {
     return std::nullopt;
   }
 
+  static bool stream_ports_match(const plugin::CompiledOps::Entry &entry, const Envelope &e) {
+    if (entry.model.input_streams.size() != e.stream_ports.size()) return false;
+    for (const auto &port : entry.model.input_streams)
+      if (std::find(e.stream_ports.begin(), e.stream_ports.end(), port) == e.stream_ports.end()) return false;
+    return true;
+  }
+
   void dispatch_call(WindowState &w, const Envelope &e, std::shared_ptr<CallState> c, const char *origin) {
     c->id = *e.id->as_int();
     c->window_id = w.id;
@@ -785,7 +881,15 @@ struct RuntimeImpl {
       return;
     }
     if (auto found = find_plugin_op(e.op); found.first && found.second) {
+      if (!stream_ports_match(*found.second, e)) {
+        finish(c, Result::error(code::kInvalidArgument, "params: missing or unknown input stream"));
+        return;
+      }
       dispatch_plugin_call(w, e, *found.first, *found.second, c);
+      return;
+    }
+    if (!e.stream_ports.empty()) {
+      finish(c, Result::error(code::kInvalidArgument, "streams are only supported for plugin operations"));
       return;
     }
     const OpEntry &op = ops[e.op];
@@ -850,6 +954,14 @@ struct RuntimeImpl {
       ctx->page_stream_to_sidecar[pid] = kv.second;
       ctx->open_page_streams.insert(pid);
     }
+    for (const auto &kv : setup.input_streams) {
+      if (kv.first == "$body") continue;
+      PluginInputState in;
+      in.port = kv.first;
+      in.sidecar_stream = kv.second;
+      in.idle_timer = start_timer(lim.stream_idle_ms, TimerKind::InputIdle, w.id, static_cast<uint64_t>(c->id), kv.first);
+      ctx->inputs.emplace(kv.first, std::move(in));
+    }
     c->on_cancel = [this, host_call_id] {
       auto it = plugin_calls.find(host_call_id);
       if (it == plugin_calls.end()) return;
@@ -858,6 +970,7 @@ struct RuntimeImpl {
       abort_plugin_call(ctx, ccode);
     };
     plugin_calls[host_call_id] = ctx;
+    for (auto &kv : ctx->inputs) request_plugin_input_pull(w, *ctx, kv.second);
     uint32_t timeout = e.timeout_ms ? static_cast<uint32_t>(std::min<int64_t>(*e.timeout_ms, lim.max_timeout_ms))
                                     : entry.model.has_timeout ? entry.model.timeout_ms : lim.default_timeout_ms;
     if (timeout) c->timer = start_timer(timeout, TimerKind::CallTimeout, w.id, static_cast<uint64_t>(c->id));
@@ -956,13 +1069,81 @@ struct RuntimeImpl {
     return {pr, e};
   }
 
+  bool plugin_inputs_open(const PluginCallContext &ctx) const {
+    for (const auto &kv : ctx.inputs)
+      if (!kv.second.closed) return true;
+    return false;
+  }
+
+  void update_input_trace(PluginCallContext &ctx) {
+    if (!ctx.call || !ctx.call->trace) return;
+    ctx.call->trace->put("inputBytes", json::Value::number(ctx.input_bytes));
+    ctx.call->trace->put("inputChunks", json::Value::number(ctx.input_chunks));
+    ctx.call->trace->put("inputCredits", json::Value::number(ctx.input_credits));
+  }
+
+  void post_upload_msg(const WindowState &w, const json::Value &v) {
+    if (!w.pal) return;
+    std::string s = json::write(v);
+    tureen_pal_webview_post(w.pal, reinterpret_cast<const uint8_t *>(s.data()), s.size());
+  }
+
+  void post_upload_abort(uint64_t window_id, int64_t call_id, const std::string &port, const std::string &code) {
+    WindowState *w = window(window_id);
+    if (!w) return;
+    auto v = json::Value::object();
+    v.set("k", json::Value::string("upload-abort"));
+    v.set("call", json::Value::number(call_id));
+    if (!port.empty()) v.set("port", json::Value::string(port));
+    v.set("code", json::Value::string(code));
+    post_upload_msg(*w, v);
+  }
+
+  void reset_input_timer(PluginCallContext &ctx, PluginInputState &in) {
+    cancel_timer(in.idle_timer);
+    in.idle_timer = start_timer(lim.stream_idle_ms, TimerKind::InputIdle, ctx.window_id,
+                                static_cast<uint64_t>(ctx.page_call_id), in.port);
+  }
+
+  void request_plugin_input_pull(WindowState &w, PluginCallContext &ctx, PluginInputState &in) {
+    if (ctx.closing || in.closed || in.page_eof || in.pull_in_flight) return;
+    if (!ctx.entry || !ctx.plugin || !ctx.plugin->supervisor) return;
+    in.pull_in_flight = true;
+    in.credits++;
+    ctx.input_credits++;
+    update_input_trace(ctx);
+    reset_input_timer(ctx, in);
+    auto v = json::Value::object();
+    v.set("k", json::Value::string("upload-pull"));
+    v.set("call", json::Value::number(ctx.page_call_id));
+    v.set("port", json::Value::string(in.port));
+    v.set("chunkBytes", json::Value::number(static_cast<int64_t>(ctx.entry->model.stream_chunk_bytes)));
+    post_upload_msg(w, v);
+  }
+
+  void abort_plugin_inputs(PluginCallContext &ctx, const std::string &code, bool notify_sidecar) {
+    for (auto &kv : ctx.inputs) {
+      PluginInputState &in = kv.second;
+      if (in.closed) continue;
+      in.closed = true;
+      in.pull_in_flight = false;
+      cancel_timer(in.idle_timer);
+      if (notify_sidecar && ctx.plugin && ctx.plugin->supervisor)
+        ctx.plugin->supervisor->close_input_stream(ctx.host_call_id, in.sidecar_stream, code);
+      post_upload_abort(ctx.window_id, ctx.page_call_id, in.port, code);
+    }
+  }
+
   void maybe_finalize_plugin(const std::shared_ptr<PluginCallContext> &ctx) {
     if (!ctx) return;
     if (!ctx->open_page_streams.empty()) return;
+    if (plugin_inputs_open(*ctx)) return;
     if (!ctx->closing && !ctx->result_received) return;
-    bool has_streams = ctx->entry && !ctx->entry->model.output_streams.empty();
+    bool has_streams = ctx->entry &&
+                       (!ctx->entry->model.output_streams.empty() || !ctx->entry->model.input_streams.empty());
     if (!ctx->closing && dev_mode && dev_trace && ctx->plugin &&
-        (has_streams || ctx->stream_bytes || ctx->stream_chunks || ctx->credits_granted)) {
+        (has_streams || ctx->stream_bytes || ctx->stream_chunks || ctx->credits_granted || ctx->input_bytes ||
+         ctx->input_chunks || ctx->input_credits)) {
       auto v = json::Value::object();
       v.set("kind", json::Value::string("ipc"));
       v.set("event", json::Value::string("stream-summary"));
@@ -974,8 +1155,12 @@ struct RuntimeImpl {
       v.set("streamBytes", json::Value::number(ctx->stream_bytes));
       v.set("streamChunks", json::Value::number(ctx->stream_chunks));
       v.set("streamCredits", json::Value::number(ctx->credits_granted));
+      v.set("inputBytes", json::Value::number(ctx->input_bytes));
+      v.set("inputChunks", json::Value::number(ctx->input_chunks));
+      v.set("inputCredits", json::Value::number(ctx->input_credits));
       dev_trace(std::move(v));
     }
+    for (auto &kv : ctx->inputs) cancel_timer(kv.second.idle_timer);
     ctx->closing = true;
     if (ctx->plugin && ctx->plugin->supervisor) ctx->plugin->supervisor->close_call(ctx->host_call_id);
     plugin_calls.erase(ctx->host_call_id);
@@ -1092,6 +1277,7 @@ struct RuntimeImpl {
     if (!ctx) return;
     ctx->closing = true;
     if (ctx->plugin && ctx->plugin->supervisor) ctx->plugin->supervisor->cancel_call(ctx->host_call_id);
+    abort_plugin_inputs(*ctx, code, false);
     close_context_page_streams(*ctx, code);
     maybe_finalize_plugin(ctx);
   }
@@ -1102,6 +1288,7 @@ struct RuntimeImpl {
     for (auto &ctx : contexts) {
       if (ctx->call && !ctx->call->done)
         finish(ctx->call, Result::error(code::kCancelled, reason));
+      abort_plugin_inputs(*ctx, code::kCancelled, false);
       close_context_page_streams(*ctx, code::kCancelled);
       ctx->closing = true;
     }
@@ -1126,6 +1313,7 @@ struct RuntimeImpl {
       c->trace->put("streamBytes", json::Value::number(ctx->stream_bytes));
       c->trace->put("streamChunks", json::Value::number(ctx->stream_chunks));
       c->trace->put("streamCredits", json::Value::number(ctx->credits_granted));
+      update_input_trace(*ctx);
     }
     if (ctx->plugin) {
       const char *op = ctx->entry ? ctx->entry->name.c_str() : "";
@@ -1134,6 +1322,7 @@ struct RuntimeImpl {
     }
     if (!c) {
       ctx->closing = true;
+      abort_plugin_inputs(*ctx, res.ok ? code::kInternal : res.code, false);
       close_context_page_streams(*ctx, res.ok ? code::kInternal : res.code);
       maybe_finalize_plugin(ctx);
       return;
@@ -1153,6 +1342,7 @@ struct RuntimeImpl {
     } else {
       if (!c->done) finish(c, Result::error(res.code, res.message, res.details));
       ctx->closing = true;
+      abort_plugin_inputs(*ctx, res.code, false);
       close_context_page_streams(*ctx, res.code);
       maybe_finalize_plugin(ctx);
     }
@@ -1184,6 +1374,59 @@ struct RuntimeImpl {
         deliver_plugin_chunk(ctx->window_id, kv.first, std::move(data), last);
         return;
       }
+  }
+
+  void on_plugin_input_ready(uint64_t host_call_id, uint32_t stream_id) {
+    auto it = plugin_calls.find(host_call_id);
+    if (it == plugin_calls.end()) return;
+    auto ctx = it->second;
+    if (ctx->closing) return;
+    if (ctx->result_received && !ctx->result_ok) return;
+    WindowState *w = window(ctx->window_id);
+    if (!w) return;
+    for (auto &kv : ctx->inputs) {
+      if (kv.second.sidecar_stream != stream_id) continue;
+      request_plugin_input_pull(*w, *ctx, kv.second);
+      return;
+    }
+  }
+
+  void on_plugin_input_closed(uint64_t host_call_id, uint32_t stream_id, const std::string &code) {
+    auto it = plugin_calls.find(host_call_id);
+    if (it == plugin_calls.end()) return;
+    auto ctx = it->second;
+    for (auto &kv : ctx->inputs) {
+      PluginInputState &in = kv.second;
+      if (in.sidecar_stream != stream_id) continue;
+      if (in.closed) return;
+      in.closed = true;
+      in.pull_in_flight = false;
+      cancel_timer(in.idle_timer);
+      if (!code.empty() && !ctx->closing) post_upload_abort(ctx->window_id, ctx->page_call_id, in.port, code);
+      maybe_finalize_plugin(ctx);
+      return;
+    }
+  }
+
+  void close_plugin_input_for_page_error(uint64_t window_id, int64_t call_id, const std::string &port,
+                                         const std::string &code, const std::string &message) {
+    for (auto &kv : plugin_calls) {
+      auto ctx = kv.second;
+      if (ctx->window_id != window_id || ctx->page_call_id != call_id || ctx->closing) continue;
+      auto it = ctx->inputs.find(port);
+      if (it == ctx->inputs.end()) return;
+      PluginInputState &in = it->second;
+      if (in.closed) return;
+      in.closed = true;
+      in.pull_in_flight = false;
+      cancel_timer(in.idle_timer);
+      if (ctx->plugin && ctx->plugin->supervisor)
+        ctx->plugin->supervisor->close_input_stream(ctx->host_call_id, in.sidecar_stream, code);
+      if (dev_mode && dev_trace) plugin_trace("input-error", ctx->plugin ? ctx->plugin->name : "", ctx->entry ? ctx->entry->name : "",
+                                              window_id, code + (message.empty() ? "" : ": " + message));
+      maybe_finalize_plugin(ctx);
+      return;
+    }
   }
 
   void on_plugin_stream_error(uint64_t host_call_id, uint32_t stream_id, const std::string &code) {
@@ -1383,6 +1626,94 @@ struct RuntimeImpl {
     s->idle_timer = start_timer(lim.stream_idle_ms, TimerKind::StreamIdle, w.id, s->id);
     serve_chunk(w, s, seq, req);
     if (!s->closed) pump(w, s);  // the new ack may have opened credit
+  }
+
+  void scheme_upload(WindowState &w, tureen_scheme_request *req, const std::string &query) {
+    const char *method = tureen_pal_scheme_method(req);
+    if (!method || std::strcmp(method, "POST") != 0) {
+      tureen_pal_scheme_fail(req, 405, "POST only");
+      return;
+    }
+    auto parse_u64 = [](const std::string &text, uint64_t &n) {
+      if (text.empty() || text.size() > 19) return false;
+      n = 0;
+      for (char c : text) {
+        if (c < '0' || c > '9') return false;
+        n = n * 10 + static_cast<uint64_t>(c - '0');
+      }
+      return n <= static_cast<uint64_t>(INT64_MAX);
+    };
+    auto call_s = query_param(query, "call"), port = query_param(query, "port"), seq_s = query_param(query, "seq"),
+         last_s = query_param(query, "last");
+    uint64_t call_id = 0, seq = 0;
+    if (!call_s || !port || !seq_s || !last_s || port->empty() || port->size() > 128 ||
+        !parse_u64(*call_s, call_id) || !parse_u64(*seq_s, seq) || (*last_s != "0" && *last_s != "1")) {
+      tureen_pal_scheme_fail(req, 400, "bad upload request");
+      return;
+    }
+    const bool last = *last_s == "1";
+    std::shared_ptr<PluginCallContext> found;
+    PluginInputState *input = nullptr;
+    for (auto &kv : plugin_calls) {
+      auto &ctx = kv.second;
+      if (ctx->window_id != w.id || ctx->page_call_id != static_cast<int64_t>(call_id)) continue;
+      auto it = ctx->inputs.find(*port);
+      if (it == ctx->inputs.end()) continue;
+      found = ctx;
+      input = &it->second;
+      break;
+    }
+    if (!found || !input || found->closing || (found->result_received && !found->result_ok)) {
+      tureen_pal_scheme_fail(req, 410, "input stream is closed");
+      return;
+    }
+    if (input->closed || input->page_eof) {
+      tureen_pal_scheme_fail(req, 410, "input stream is closed");
+      return;
+    }
+    if (!input->pull_in_flight) {
+      tureen_pal_scheme_fail(req, 409, "no upload pull outstanding");
+      return;
+    }
+    if (seq != input->next_seq) {
+      tureen_pal_scheme_fail(req, 409, "upload sequence mismatch");
+      return;
+    }
+    const uint8_t *data = nullptr;
+    size_t len = 0;
+    tureen_status bs = tureen_pal_scheme_body(req, &data, &len);
+    if (bs == TUREEN_UNSUPPORTED) {
+      tureen_pal_scheme_fail(req, 501, "request bodies are not available on this engine");
+      return;
+    }
+    if (bs != TUREEN_OK) {
+      tureen_pal_scheme_fail(req, 400, "cannot read upload chunk");
+      return;
+    }
+    if (!found->entry || len > found->entry->model.stream_chunk_bytes) {
+      stats.limit_rejects++;
+      tureen_pal_scheme_fail(req, 413, "upload chunk too large");
+      return;
+    }
+    std::string chunk(reinterpret_cast<const char *>(data), len);
+    input->pull_in_flight = false;
+    input->next_seq++;
+    input->bytes += static_cast<int64_t>(len);
+    input->chunks++;
+    found->input_bytes += static_cast<int64_t>(len);
+    found->input_chunks++;
+    update_input_trace(*found);
+    reset_input_timer(*found, *input);
+    if (last) input->page_eof = true;
+    sidecar::CallError err;
+    if (!found->plugin || !found->plugin->supervisor ||
+        !found->plugin->supervisor->write_input_chunk(found->host_call_id, input->sidecar_stream, std::move(chunk), last,
+                                                       err)) {
+      int status = err.code == code::kCancelled ? 410 : err.code == code::kLimit ? 413 : 409;
+      tureen_pal_scheme_fail(req, status, err.message.empty() ? "cannot write input chunk" : err.message.c_str());
+      return;
+    }
+    tureen_pal_scheme_finish(req, 204, "text/plain", nullptr, nullptr, 0);
   }
 
   void scheme_call(WindowState &w, tureen_scheme_request *req, const std::string &query) {
@@ -1740,8 +2071,6 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
     rt->ops_file = std::move(*ops);
     rt->compiled = std::make_unique<plugin::CompiledOps>();
     if (!rt->compiled->build(rt->name, rt->ops_file, verr)) return where + ": " + verr;
-    if (rt->compiled->has_input_streams())
-      return where + ": JS-to-native input stream ports are not implemented yet";
     total_ops += rt->compiled->entries().size();
     if (total_ops > 1024) return "plugin registry has more than 1024 operations";
     for (const auto &kv : rt->compiled->entries()) {
@@ -1818,6 +2147,14 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
     cb.on_stream_error = [weak, raw](uint64_t id, uint32_t stream, const std::string &code) {
       if (weak.expired()) return;
       raw->on_plugin_stream_error(id, stream, code);
+    };
+    cb.on_input_ready = [weak, raw](uint64_t id, uint32_t stream) {
+      if (weak.expired()) return;
+      raw->on_plugin_input_ready(id, stream);
+    };
+    cb.on_input_closed = [weak, raw](uint64_t id, uint32_t stream, const std::string &code) {
+      if (weak.expired()) return;
+      raw->on_plugin_input_closed(id, stream, code);
     };
     plug.supervisor = std::make_unique<sidecar::Supervisor>(std::move(sc), std::move(cb));
     im.plugins[plug.name] = std::move(pend.runtime);
@@ -2761,6 +3098,11 @@ void Runtime::handle_message(tureen_window *pw, const char *origin, const uint8_
     reply_now(reply, result_envelope(e.id, Result::error(code::kInvalidArgument, e.error)));
     return;
   }
+  if (e.kind == "upload-error") {
+    im.close_plugin_input_for_page_error(w->id, *e.id->as_int(), e.upload_port, e.code, e.message);
+    reply_now(reply, "null");
+    return;
+  }
   if (e.kind == "cancel") {
     auto it = w->calls.find(*e.id->as_int());
     if (it != w->calls.end()) {
@@ -2801,6 +3143,10 @@ void Runtime::handle_scheme(tureen_window *pw, tureen_scheme_request *req) {
     std::string_view rest = std::string_view(path).substr(kIpc.size());
     if (rest == "call") {
       im.scheme_call(*w, req, query);
+      return;
+    }
+    if (rest == "upload") {
+      im.scheme_upload(*w, req, query);
       return;
     }
     constexpr std::string_view kStream = "stream/";

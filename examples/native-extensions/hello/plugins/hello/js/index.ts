@@ -68,6 +68,31 @@ export function reverse(params: ReverseParams = {}, data: ArrayBuffer | ArrayBuf
   return invokeBinary("hello.reverse", params, { ...options, body: data, binary: true }) as Promise<Uint8Array>;
 }
 
+export interface UploadParams {
+  /** Optional byte threshold after which the sidecar closes the input early. */
+  partialBytes?: number;
+  /** Bytes uploaded from the page. */
+  data: ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob;
+}
+
+export interface UploadResult {
+  bytes: number;
+  chunks: number;
+  checksum: number;
+  closedEarly?: boolean;
+}
+
+/**
+ * Consume an uploaded byte stream and report its size and checksum.
+ *
+ * Permission: `hello:call`.
+ * @since 0.6.0 (experimental)
+ */
+export function upload(params: UploadParams, options?: CallOptions): Promise<UploadResult> {
+  const { data, ...args } = params;
+  return invoke<UploadResult>("hello.upload", args, { ...options, streams: { data } });
+}
+
 export interface ProgressEvent {
   n: number;
 }

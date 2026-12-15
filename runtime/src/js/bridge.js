@@ -1,5 +1,6 @@
 // Tureen page bridge (specs/core/IPC.md). Injected at document start in the
-// top frame. Exposes window.__tureen: invoke, on, emit, stream.
+// top frame. Exposes window.__tureen: invoke, on, emit, stream. Calls with
+// input stream ports pass { streams: { port: source } } to invoke.
 (() => {
   "use strict";
   if (window.__tureen) return;
@@ -64,17 +65,199 @@
     throw new TureenError("E_INVALID_ARGUMENT", "body must be an ArrayBuffer, a typed array or a Blob");
   };
 
+  // ---- JS -> native input streams (M2) ----
+  // The runtime pulls one chunk per native upload-pull message while the
+  // sidecar has credit. Each chunk is a bounded same-origin POST to the app
+  // scheme; the reader is only advanced when the runtime asks for data.
+  const uploads = new Map();  // call id -> Map(port -> state)
+
+  const asBytes = (chunk) => {
+    if (chunk instanceof Uint8Array) return chunk;
+    if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk);
+    if (ArrayBuffer.isView(chunk)) return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    throw new TureenError("E_INVALID_ARGUMENT", "stream chunk must be bytes");
+  };
+
+  function makeUploadState(call, port, source) {
+    const st = { call, port, seq: 0, pulling: false, aborted: false, done: false, pending: null, offset: 0 };
+    if (source && typeof source.getReader === "function") {
+      st.reader = source.getReader();
+      st.next = async () => {
+        const r = await st.reader.read();
+        return r.done ? null : r.value;
+      };
+    } else if (source instanceof ArrayBuffer || ArrayBuffer.isView(source)) {
+      const all = asBytes(source).slice();
+      let at = 0;
+      st.next = async () => {
+        if (at >= all.length) return null;
+        const rest = all.subarray(at);
+        at = all.length;
+        return rest;
+      };
+    } else if (typeof Blob !== "undefined" && source instanceof Blob) {
+      let all = null;
+      st.next = async () => {
+        if (!all) all = new Uint8Array(await source.arrayBuffer());
+        if (!st.blobAt) st.blobAt = 0;
+        if (st.blobAt >= all.length) return null;
+        const rest = all.subarray(st.blobAt);
+        st.blobAt = all.length;
+        return rest;
+      };
+    } else {
+      throw new TureenError("E_INVALID_ARGUMENT",
+        "stream input must be a ReadableStream, ArrayBuffer, typed array or Blob");
+    }
+    return st;
+  }
+
+  function removeUpload(st) {
+    const map = uploads.get(st.call);
+    if (!map) return;
+    map.delete(st.port);
+    if (map.size === 0) uploads.delete(st.call);
+  }
+
+  function abortUploadState(st, code) {
+    if (st.aborted) return;
+    st.aborted = true;
+    st.done = true;
+    removeUpload(st);
+    if (st.reader) {
+      try {
+        const p = st.reader.cancel(code ? new TureenError(code, "upload aborted") : undefined);
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } catch (_) {
+        /* reader may already be closed */
+      }
+    }
+  }
+
+  function abortUploads(call, port, code) {
+    const map = uploads.get(Number(call));
+    if (!map) return;
+    for (const [p, st] of Array.from(map)) {
+      if (!port || p === port) abortUploadState(st, code);
+    }
+  }
+
+  function reportUploadError(st, code, message) {
+    const known = new Set(["E_PERMISSION_DENIED", "E_INVALID_ARGUMENT", "E_NOT_FOUND", "E_ALREADY_EXISTS",
+      "E_UNSUPPORTED", "E_CANCELLED", "E_TIMEOUT", "E_LIMIT", "E_IO", "E_NETWORK", "E_BUSY", "E_SIGNATURE",
+      "E_INTERNAL", "E_PLUGIN_CRASHED", "E_PROTOCOL"]);
+    const c = known.has(code) ? code : "E_IO";
+    send(JSON.stringify({ k: "upload-error", id: st.call, port: st.port, code: c,
+                          message: String(message || "upload failed").slice(0, 4096) })).catch(() => {});
+  }
+
+  async function nextUploadPiece(st, max) {
+    if (st.pending && st.offset < st.pending.length) {
+      const end = Math.min(st.pending.length, st.offset + max);
+      const piece = st.pending.slice(st.offset, end);
+      st.offset = end;
+      if (st.offset >= st.pending.length) { st.pending = null; st.offset = 0; }
+      return { bytes: piece, last: false };
+    }
+    for (let tries = 0; tries < 16; tries++) {
+      const chunk = await st.next();
+      if (chunk === null || chunk === undefined) return { bytes: new Uint8Array(0), last: true };
+      const bytes = asBytes(chunk);
+      if (bytes.length === 0) continue;
+      if (bytes.length > max) {
+        st.pending = bytes;
+        st.offset = max;
+        return { bytes: bytes.slice(0, max), last: false };
+      }
+      return { bytes: bytes.slice(), last: false };
+    }
+    return { bytes: new Uint8Array(0), last: false };
+  }
+
+  async function uploadPull(msg) {
+    const call = Number(msg.call);
+    const port = String(msg.port || "");
+    const map = uploads.get(call);
+    const st = map && map.get(port);
+    if (!st || st.done || st.aborted) return;
+    if (st.pulling) {
+      // A fast sidecar can grant the next credit before the POST response
+      // resolves in the page; keep that one pull and run it after this POST.
+      st.queuedPull = msg;
+      return;
+    }
+    st.pulling = true;
+    try {
+      const max = Math.max(4096, Math.min(Number(msg.chunkBytes) || 65536, 1048576));
+      const piece = await nextUploadPiece(st, max);
+      if (st.aborted) return;
+      const query = "call=" + encodeURIComponent(String(call)) + "&port=" + encodeURIComponent(port) +
+                    "&seq=" + st.seq + "&last=" + (piece.last ? "1" : "0");
+      const res = await fetch(BASE + "upload?" + query, { method: "POST", body: piece.bytes, cache: "no-store" });
+      if (st.aborted) return;
+      if (!res.ok) {
+        st.aborted = true;
+        st.done = true;
+        removeUpload(st);
+        if (res.status !== 409 && res.status !== 410)
+          reportUploadError(st, statusCode(res.status), "upload failed with status " + res.status);
+        return;
+      }
+      st.seq++;
+      if (piece.last) {
+        st.done = true;
+        removeUpload(st);
+      }
+    } catch (e) {
+      if (!st.aborted) {
+        st.aborted = true;
+        st.done = true;
+        removeUpload(st);
+        reportUploadError(st, e && e.code ? e.code : "E_IO", e && e.message ? e.message : String(e));
+      }
+    } finally {
+      st.pulling = false;
+      if (st.queuedPull && !st.done && !st.aborted) {
+        const next = st.queuedPull;
+        st.queuedPull = null;
+        uploadPull(next).catch(() => {});
+      } else {
+        st.queuedPull = null;
+      }
+    }
+  }
+
   async function invoke(op, args, opts) {
     opts = opts || {};
     const id = nextId++;
     const env = { k: "call", id, op, args: args === undefined ? {} : args };
     if (opts.timeoutMs !== undefined) env.timeoutMs = opts.timeoutMs;
+    const streamSources = opts.streams && typeof opts.streams === "object" ? opts.streams : null;
+    const streamPorts = streamSources ? Object.keys(streamSources) : [];
+    if (streamPorts.length) {
+      if (opts.body !== undefined) throw new TureenError("E_INVALID_ARGUMENT", "body cannot be combined with stream ports");
+      if (android) throw new TureenError("E_UNSUPPORTED", "no Android byte channel");
+      const map = new Map();
+      try {
+        for (const port of streamPorts) map.set(port, makeUploadState(id, port, streamSources[port]));
+      } catch (e) {
+        for (const st of map.values()) abortUploadState(st, "E_INVALID_ARGUMENT");
+        e.op = op;
+        throw e;
+      }
+      uploads.set(id, map);
+      env.streams = streamPorts;
+    }
     const signal = opts.signal;
-    if (signal && signal.aborted) throw new TureenError("E_CANCELLED", "aborted before start");
+    if (signal && signal.aborted) {
+      abortUploads(id, null, "E_CANCELLED");
+      throw new TureenError("E_CANCELLED", "aborted before start");
+    }
     let onAbort;
     const aborted = new Promise((_, reject) => {
       onAbort = () => {
         send(JSON.stringify({ k: "cancel", id })).catch(() => {});
+        abortUploads(id, null, "E_CANCELLED");
         reject(new TureenError("E_CANCELLED", "aborted"));
       };
       if (signal) signal.addEventListener("abort", onAbort, { once: true });
@@ -96,6 +279,7 @@
     try {
       return await Promise.race([work, aborted]);
     } catch (e) {
+      abortUploads(id, null, e && e.code ? e.code : "E_IO");
       if (e instanceof TureenError && e.op === undefined) e.op = op;
       throw e;
     } finally {
@@ -118,7 +302,16 @@
     await send(JSON.stringify(msg));
   }
   function recv(msg) {
-    if (!msg || msg.k !== "event") return;
+    if (!msg || typeof msg !== "object") return;
+    if (msg.k === "upload-pull") {
+      uploadPull(msg).catch(() => {});
+      return;
+    }
+    if (msg.k === "upload-abort") {
+      abortUploads(msg.call, msg.port, msg.code);
+      return;
+    }
+    if (msg.k !== "event") return;
     const set = listeners.get(msg.name);
     if (!set) return;
     for (const fn of Array.from(set)) {
@@ -133,7 +326,7 @@
   }
 
   const statusCode = (status) =>
-    status === 408 ? "E_TIMEOUT" : status === 410 ? "E_CANCELLED" : status === 429 ? "E_LIMIT" :
+    status === 408 ? "E_TIMEOUT" : status === 410 ? "E_CANCELLED" : status === 413 ? "E_LIMIT" : status === 429 ? "E_LIMIT" :
     status === 502 ? "E_PLUGIN_CRASHED" : status === 506 ? "E_PROTOCOL" :
     status === 404 ? "E_NOT_FOUND" : "E_INTERNAL";
 

@@ -114,10 +114,6 @@ bool resolve_package(const std::string &project_canon, const PluginSpec &spec, R
     error = "plugin \"" + spec.name + "\": " + merr;
     return false;
   }
-  if (!plugin::validate_m1_features(*ops, merr, allow_input_streams)) {
-    error = "plugin \"" + spec.name + "\": " + merr;
-    return false;
-  }
   if (m->abi != 1) {
     error = "plugin \"" + spec.name + "\": unsupported sidecar protocol ABI " + std::to_string(m->abi) +
             " (this runtime supports 1)";
@@ -279,6 +275,7 @@ std::string ts_schema(const plugin::Schema &s, int indent, bool result_ctx, bool
     if (x.type == "bytes") return "Uint8Array";
     if (x.type == "stream") {
       if (res && raw) return "number";
+      if (!res) return "ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob";
       return "ReadableStream<Uint8Array>";
     }
     if (x.type == "array") {
@@ -363,10 +360,22 @@ std::string generate_ts(const plugin::Manifest &m, const plugin::OpsFile &ops, c
       if (op.body) sig += std::string(sig.empty() ? "" : ", ") + "data: ArrayBuffer | ArrayBufferView | Blob";
       sig += std::string(sig.empty() ? "" : ", ") + "options?: CallOptions";
       o << "export function " << op.name << "(" << sig << "): Promise<Uint8Array> {\n";
-      if (op.body) o << "  return invokeBinary(\"" << op.op << "\", " << (has_params ? "params" : "{}")
+      std::string args_expr = has_params ? "params" : "{}";
+      std::string stream_opt;
+      if (!op.input_streams.empty()) {
+        o << "  const { ";
+        for (size_t i = 0; i < op.input_streams.size(); i++) o << op.input_streams[i] << ", ";
+        o << "...args } = params;\n";
+        args_expr = "args";
+        stream_opt = "streams: { ";
+        for (size_t i = 0; i < op.input_streams.size(); i++)
+          stream_opt += (i ? ", " : "") + op.input_streams[i];
+        stream_opt += " }, ";
+      }
+      if (op.body) o << "  return invokeBinary(\"" << op.op << "\", " << args_expr
                      << ", { ...options, body: data, binary: true }) as Promise<Uint8Array>;\n";
-      else o << "  return invokeBinary(\"" << op.op << "\", " << (has_params ? "params" : "{}")
-             << ", { ...options, binary: true }) as Promise<Uint8Array>;\n";
+      else o << "  return invokeBinary(\"" << op.op << "\", " << args_expr
+             << ", { ...options, " << stream_opt << "binary: true }) as Promise<Uint8Array>;\n";
       o << "}\n";
       continue;
     }
@@ -374,9 +383,20 @@ std::string generate_ts(const plugin::Manifest &m, const plugin::OpsFile &ops, c
     bool use_byte = op.body;
     if (op.body) sig = params_decl + (params_decl.empty() ? "" : ", ") + "data: ArrayBuffer | ArrayBufferView | Blob, options?: CallOptions";
     o << "export function " << op.name << "(" << sig << "): Promise<" << public_type << "> {\n";
+    std::string args_expr = has_params ? "params" : "{}";
     std::string opts = "options";
+    if (!op.input_streams.empty()) {
+      o << "  const { ";
+      for (size_t i = 0; i < op.input_streams.size(); i++) o << op.input_streams[i] << ", ";
+      o << "...args } = params;\n";
+      args_expr = "args";
+      opts = "{ ...options, streams: { ";
+      for (size_t i = 0; i < op.input_streams.size(); i++)
+        opts += (i ? ", " : "") + op.input_streams[i];
+      opts += " } }";
+    }
     std::string call = (use_byte ? "invokeBinary<" : "invoke<") + raw_type + ">(\"" + op.op + "\", " +
-                       (has_params ? "params" : "{}") + ", " +
+                       args_expr + ", " +
                        (op.body ? "{ ...options, body: data }" : opts) + ")";
     if (has_stream_result) {
       o << "  return " << call << ".then((r) => ({\n    ...r,\n";

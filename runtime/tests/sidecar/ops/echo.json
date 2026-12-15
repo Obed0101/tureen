@@ -354,6 +354,71 @@
       "streamWindow": 2,
       "since": "0.6.0",
       "stability": "experimental"
+    },
+    {
+      "op": "echo.upload",
+      "summary": "Consume an input stream and report a checksum.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "sink",
+              "stall",
+              "error",
+              "partial",
+              "earlyResult"
+            ]
+          },
+          "partialBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "data": {
+            "type": "stream",
+            "description": "Bytes uploaded to the sidecar."
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "bytes": {
+            "type": "integer"
+          },
+          "chunks": {
+            "type": "integer"
+          },
+          "checksum": {
+            "type": "integer"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "closedEarly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bytes",
+          "chunks"
+        ]
+      },
+      "permission": "echo:call",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "streamChunkBytes": 65536,
+      "streamWindow": 2,
+      "since": "0.6.0",
+      "stability": "experimental"
     }
   ],
   "events": [

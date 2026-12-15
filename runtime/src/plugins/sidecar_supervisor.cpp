@@ -600,9 +600,12 @@ struct Supervisor::Impl : std::enable_shared_from_this<Supervisor::Impl> {
     uint32_t seq = 0;  // next send/expected receive sequence
     uint32_t recv_frames = 0;
     uint32_t allowed = 0;  // output: total frames the sidecar may send
-    // input stream state
+    // input stream state: data/offset hold at most one host chunk until
+    // chunkBytes-sized frames have been sent or credit runs out.
     std::string data;
     size_t offset = 0;
+    bool input_eof = false;
+    bool ready_notified = false;
     uint32_t credit = 0;
     // bytes result accumulation
     std::string bytes;
@@ -764,16 +767,50 @@ struct Supervisor::Impl : std::enable_shared_from_this<Supervisor::Impl> {
     enqueue_frame_locked(pio, true, kKindControl, 0, 0, 0, json::write(v));
   }
 
-  void pump_inputs_locked(Call &call, const std::shared_ptr<ProcessIo> &pio) {
+  void notify_input_ready_locked(Call &call, Stream &s, std::vector<std::function<void()>> &out) {
+    if (s.ready_notified || s.closed || s.sender_done || s.input_eof || s.credit == 0 || s.offset < s.data.size())
+      return;
+    if (!cb.on_input_ready) return;
+    s.ready_notified = true;
+    uint64_t host_id = call.host_id;
+    uint32_t sid = s.id;
+    auto cbp = cb;
+    out.push_back([cbp, host_id, sid] { cbp.on_input_ready(host_id, sid); });
+  }
+
+  void notify_input_closed_locked(Call &call, Stream &s, const std::string &code,
+                                   std::vector<std::function<void()>> &out) {
+    if (!cb.on_input_closed) return;
+    uint64_t host_id = call.host_id;
+    uint32_t sid = s.id;
+    auto cbp = cb;
+    out.push_back([cbp, host_id, sid, code] { cbp.on_input_closed(host_id, sid, code); });
+  }
+
+  void pump_inputs_locked(Call &call, const std::shared_ptr<ProcessIo> &pio,
+                          std::vector<std::function<void()>> &out) {
     if (!pio || state != State::Ready || call.cancelled || call.host_closed) return;
     for (auto &kv : call.streams) {
       Stream &s = *kv.second;
       if (!s.input || s.closed || s.sender_done) continue;
       while (s.credit > 0 && !s.closed && !s.sender_done) {
+        if (s.offset >= s.data.size()) {
+          if (!s.input_eof) break;
+          if (!enqueue_frame_locked(pio, false, kKindBinary, kFlagLast, s.id, s.seq, std::string_view()))
+            break;
+          s.seq++;
+          s.credit--;
+          s.sender_done = true;
+          s.receiver_done = true;
+          s.data.clear();
+          s.offset = 0;
+          notify_input_closed_locked(call, s, "", out);
+          break;
+        }
         size_t remaining = s.data.size() - s.offset;
         size_t take = remaining < s.chunk_bytes ? remaining : s.chunk_bytes;
-        bool last = s.offset + take >= s.data.size();
-        const char *ptr = take ? s.data.data() + s.offset : "";
+        bool last = s.input_eof && s.offset + take >= s.data.size();
+        const char *ptr = s.data.data() + s.offset;
         // The queue is bounded; if it is full now, keep the credit and
         // offset and let the writer drain it before pumping again.
         if (!enqueue_frame_locked(pio, false, kKindBinary, last ? kFlagLast : 0, s.id, s.seq,
@@ -785,9 +822,18 @@ struct Supervisor::Impl : std::enable_shared_from_this<Supervisor::Impl> {
         if (last) {
           s.sender_done = true;
           s.receiver_done = true;
+          s.data.clear();
+          s.offset = 0;
+          notify_input_closed_locked(call, s, "", out);
           break;
         }
+        if (s.offset >= s.data.size()) {
+          s.data.clear();
+          s.offset = 0;
+        }
       }
+      if (!s.closed && !s.sender_done && !s.input_eof && s.credit > 0 && s.offset >= s.data.size())
+        notify_input_ready_locked(call, s, out);
     }
   }
 
@@ -799,7 +845,8 @@ struct Supervisor::Impl : std::enable_shared_from_this<Supervisor::Impl> {
     return "linux";
   }
 
-  void dispatch_call_locked(Call &call, const std::shared_ptr<ProcessIo> &pio) {
+  void dispatch_call_locked(Call &call, const std::shared_ptr<ProcessIo> &pio,
+                            std::vector<std::function<void()>> &out) {
     if (!pio || state != State::Ready || call.dispatched) return;
     if (call.sidecar_id == 0) {
       call.sidecar_id = next_sidecar_call++;
@@ -826,7 +873,18 @@ struct Supervisor::Impl : std::enable_shared_from_this<Supervisor::Impl> {
     if (call.entry->model.has_timeout) env.set("timeoutMs", Value::number(call.entry->model.timeout_ms));
     enqueue_control_locked(pio, env);
     call.dispatched = true;
-    pump_inputs_locked(call, pio);
+    pump_inputs_locked(call, pio, out);
+    // An input stream may have been closed by the page while the sidecar was
+    // still starting; deliver the abort after the call descriptor.
+    for (auto &kv : call.streams) {
+      Stream &s = *kv.second;
+      if (!s.input || !s.closed || !s.abort_sent || s.abort_acked) continue;
+      Value sc = Value::object();
+      sc.set("k", Value::string("stream-close"));
+      sc.set("stream", Value::number(static_cast<int64_t>(s.id)));
+      sc.set("code", Value::string(s.abort_code.empty() ? "E_CANCELLED" : s.abort_code));
+      enqueue_control_locked(pio, sc);
+    }
   }
 
   void start_starter_locked(uint64_t gen);
@@ -965,10 +1023,14 @@ void Supervisor::Impl::fail_all_locked(const std::shared_ptr<ProcessIo> &pio, ui
     } else if (c.result_ok) {
       for (auto &skv : c.streams) {
         const Stream &s = *skv.second;
-        if (!s.input && !s.closed && !s.sender_done && cb.on_stream_error) {
+        if (!s.closed && !s.sender_done) {
           uint64_t host_id = c.host_id;
           uint32_t sid = s.id;
-          out.push_back([cb = cb, host_id, sid, code] { cb.on_stream_error(host_id, sid, code); });
+          if (s.input && cb.on_input_closed) {
+            out.push_back([cb = cb, host_id, sid, code] { cb.on_input_closed(host_id, sid, code); });
+          } else if (!s.input && cb.on_stream_error) {
+            out.push_back([cb = cb, host_id, sid, code] { cb.on_stream_error(host_id, sid, code); });
+          }
         }
       }
     }
@@ -1080,10 +1142,14 @@ void Supervisor::Impl::writer_loop(std::shared_ptr<Impl> self, std::shared_ptr<P
       break;
     }
     {
-      std::lock_guard<std::mutex> lk(mu);
-      if (gen == generation && !pio->failed && state == State::Ready)
-        for (auto &kv : calls)
-          if (!kv.second->cancelled && kv.second->dispatched) pump_inputs_locked(*kv.second, pio);
+      std::vector<std::function<void()>> out;
+      {
+        std::lock_guard<std::mutex> lk(mu);
+        if (gen == generation && !pio->failed && state == State::Ready)
+          for (auto &kv : calls)
+            if (!kv.second->cancelled && kv.second->dispatched) pump_inputs_locked(*kv.second, pio, out);
+      }
+      for (auto &fn : out) post_fn(std::move(fn));
     }
   }
   {
@@ -1286,7 +1352,7 @@ void Supervisor::Impl::handle_control(std::shared_ptr<Impl> self, const std::sha
       state = State::Ready;
       ready_since = Clock::now();
       for (auto &kv : calls)
-        if (!kv.second->dispatched) dispatch_call_locked(*kv.second, pio);
+        if (!kv.second->dispatched) dispatch_call_locked(*kv.second, pio, out);
     }
     log("info", "sidecar ready");
     return;
@@ -1474,7 +1540,7 @@ void Supervisor::Impl::handle_control(std::shared_ptr<Impl> self, const std::sha
         return;
       }
       s->credit += static_cast<uint32_t>(n);
-      pump_inputs_locked(*owner, pio);
+      pump_inputs_locked(*owner, pio, out);
       return;
     }
     if (kind == "stream-close") {
@@ -1497,9 +1563,38 @@ void Supervisor::Impl::handle_control(std::shared_ptr<Impl> self, const std::sha
       }
       if (owner->cancelled) return;
       if (s->input) {
-        if (s->closed) return;
+        if (s->abort_sent) {
+          if (!s->abort_acked) {
+            s->abort_acked = true;
+            s->closed = true;
+            return;
+          }
+          fail("duplicate stream-close");
+          return;
+        }
+        if (s->closed) {
+          fail("duplicate stream-close");
+          return;
+        }
+        bool was_done = s->sender_done;
         s->closed = true;
+        s->sender_done = true;
+        s->receiver_done = true;
+        s->ready_notified = false;
+        s->data.clear();
+        s->offset = 0;
         add_tombstone_locked(s->id);
+        Value ack = Value::object();
+        ack.set("k", Value::string("stream-close"));
+        ack.set("stream", Value::number(static_cast<int64_t>(s->id)));
+        ack.set("code", Value::string(codev->text()));
+        enqueue_control_locked(pio, ack);
+        if (!was_done && cb.on_input_closed) {
+          uint64_t host_id = owner->host_id;
+          uint32_t sid = s->id;
+          std::string code = codev->text();
+          out.push_back([cb = cb, host_id, sid, code] { cb.on_input_closed(host_id, sid, code); });
+        }
         return;
       }
       if (s->abort_sent && !s->abort_acked) {
@@ -1688,11 +1783,6 @@ bool Supervisor::start_call(const plugin::CompiledOps::Entry &entry, const json:
   Impl &im = *impl_;
   setup = StreamSetup{};
   call_id = 0;
-  if (!entry.model.input_streams.empty()) {
-    err.code = "E_UNSUPPORTED";
-    err.message = "JS-to-native input stream ports are not implemented yet";
-    return false;
-  }
   std::unique_lock<std::mutex> lk(im.mu);
   auto now = Clock::now();
   if (im.shutting_down || im.state == Impl::State::Stopping) {
@@ -1748,8 +1838,8 @@ bool Supervisor::start_call(const plugin::CompiledOps::Entry &entry, const json:
     err.message = "too many plugin calls in flight";
     return false;
   }
-  size_t needed_streams = entry.model.output_streams.size() + (entry.model.returns_bytes ? 1 : 0) +
-                          (entry.model.body ? 1 : 0);
+  size_t needed_streams = entry.model.output_streams.size() + entry.model.input_streams.size() +
+                          (entry.model.returns_bytes ? 1 : 0) + (entry.model.body ? 1 : 0);
   if (im.active_streams + needed_streams > kMaxStreams) {
     err.code = "E_LIMIT";
     err.message = "too many open sidecar streams";
@@ -1769,9 +1859,15 @@ bool Supervisor::start_call(const plugin::CompiledOps::Entry &entry, const json:
     call->bytes_stream = im.alloc_stream_locked(*call, "$bytes", false, entry.model);
     setup.bytes_stream = call->bytes_stream;
   }
+  for (const auto &port : entry.model.input_streams) {
+    uint32_t id = im.alloc_stream_locked(*call, port, true, entry.model);
+    call->streams[id]->input_eof = false;
+    setup.input_streams[port] = id;
+  }
   if (entry.model.body) {
     uint32_t id = im.alloc_stream_locked(*call, "$body", true, entry.model);
     call->streams[id]->data = body;
+    call->streams[id]->input_eof = true;
     setup.input_streams["$body"] = id;
   }
   call_id = call->host_id;
@@ -1781,7 +1877,10 @@ bool Supervisor::start_call(const plugin::CompiledOps::Entry &entry, const json:
     im.generation++;
     im.start_starter_locked(im.generation);
   }
-  if (im.state == Impl::State::Ready && im.io) im.dispatch_call_locked(*raw, im.io);
+  std::vector<std::function<void()>> out;
+  if (im.state == Impl::State::Ready && im.io) im.dispatch_call_locked(*raw, im.io, out);
+  lk.unlock();
+  for (auto &fn : out) im.post_fn(std::move(fn));
   return true;
 }
 
@@ -1812,6 +1911,11 @@ void Supervisor::cancel_call(uint64_t call_id) {
     if (s.closed) continue;
     s.closed = true;
     s.sender_done = true;
+    s.ready_notified = false;
+    if (s.input) {
+      s.data.clear();
+      s.offset = 0;
+    }
     im.add_tombstone_locked(s.id);
     if (!s.input && im.cb.on_stream_error && c.result_received && c.result_ok) {
       uint64_t host_id = c.host_id;
@@ -1895,6 +1999,81 @@ void Supervisor::close_output_stream(uint64_t call_id, uint32_t stream_id, const
   s.closed = true;
   s.abort_code = code;
   if (im.io && im.state == Impl::State::Ready && !c.cancelled) {
+    Value sc = Value::object();
+    sc.set("k", Value::string("stream-close"));
+    sc.set("stream", Value::number(static_cast<int64_t>(s.id)));
+    sc.set("code", Value::string(code));
+    im.enqueue_control_locked(im.io, sc);
+  }
+}
+
+bool Supervisor::write_input_chunk(uint64_t call_id, uint32_t stream_id, std::string data, bool last, CallError &err) {
+  Impl &im = *impl_;
+  std::vector<std::function<void()>> out;
+  std::unique_lock<std::mutex> lk(im.mu);
+  auto it = im.calls.find(call_id);
+  if (it == im.calls.end()) {
+    err.code = "E_CANCELLED";
+    err.message = "plugin call is closed";
+    return false;
+  }
+  Impl::Call &c = *it->second;
+  auto sit = c.streams.find(stream_id);
+  if (sit == c.streams.end() || !sit->second->input) {
+    err.code = "E_INVALID_ARGUMENT";
+    err.message = "unknown input stream";
+    return false;
+  }
+  Impl::Stream &s = *sit->second;
+  if (s.closed || s.sender_done || s.input_eof || c.cancelled || c.host_closed) {
+    err.code = "E_CANCELLED";
+    err.message = "input stream is closed";
+    return false;
+  }
+  if (data.size() > s.chunk_bytes) {
+    err.code = "E_LIMIT";
+    err.message = "input chunk exceeds chunkBytes";
+    return false;
+  }
+  if (s.offset < s.data.size()) {
+    err.code = "E_BUSY";
+    err.message = "input chunk already pending";
+    return false;
+  }
+  s.ready_notified = false;
+  s.data = std::move(data);
+  s.offset = 0;
+  s.input_eof = last;
+  if (c.dispatched && im.state == Impl::State::Ready && im.io) im.pump_inputs_locked(c, im.io, out);
+  lk.unlock();
+  for (auto &fn : out) im.post_fn(std::move(fn));
+  return true;
+}
+
+void Supervisor::close_input_stream(uint64_t call_id, uint32_t stream_id, const std::string &code) {
+  Impl &im = *impl_;
+  std::lock_guard<std::mutex> lk(im.mu);
+  auto it = im.calls.find(call_id);
+  if (it == im.calls.end()) return;
+  Impl::Call &c = *it->second;
+  auto sit = c.streams.find(stream_id);
+  if (sit == c.streams.end() || !sit->second->input) return;
+  Impl::Stream &s = *sit->second;
+  if (s.closed) return;
+  if (s.sender_done) {
+    s.closed = true;
+    s.ready_notified = false;
+    return;
+  }
+  s.closed = true;
+  s.sender_done = true;
+  s.ready_notified = false;
+  s.data.clear();
+  s.offset = 0;
+  s.abort_sent = true;
+  s.abort_acked = false;
+  s.abort_code = code;
+  if (im.io && im.state == Impl::State::Ready) {
     Value sc = Value::object();
     sc.set("k", Value::string("stream-close"));
     sc.set("stream", Value::number(static_cast<int64_t>(s.id)));

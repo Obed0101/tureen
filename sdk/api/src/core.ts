@@ -17,11 +17,16 @@ export type TureenErrorCode =
   | "E_SIGNATURE"
   | "E_INTERNAL";
 
+/** Input accepted by a JS-to-native stream parameter. */
+export type StreamInput = ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob;
+
 export interface CallOptions {
   /** Cancels the call; the native handler sees the cancellation. */
   signal?: AbortSignal;
   /** Overrides the default timeout of 30 s, up to the runtime maximum. */
   timeoutMs?: number;
+  /** Values for top-level input stream parameters, keyed by parameter name. */
+  streams?: Record<string, StreamInput>;
 }
 
 /** Options for calls that send or receive bytes on the byte channel. */

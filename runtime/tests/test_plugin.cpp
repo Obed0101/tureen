@@ -343,6 +343,95 @@ struct DirectSupervisor {
 const char *kHelperOps =
     R"({"module":"helper","summary":"x","tier":"plugin","permissions":{"helper:call":"x"},"ops":[{"op":"helper.ping","summary":"x","params":{"type":"object","properties":{"text":{"type":"string"}}},"result":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"permission":"helper:call","platforms":["linux","macos","windows"],"since":"0.6.0","stability":"experimental"},{"op":"helper.body","summary":"x","params":{"type":"object","properties":{}},"result":{"type":"object","properties":{"len":{"type":"integer"}},"required":["len"]},"permission":"helper:call","platforms":["linux","macos","windows"],"body":true,"since":"0.6.0","stability":"experimental"}]})";
 
+
+struct UploadPump {
+  Fixture &f;
+  int64_t call_id = 0;
+  std::string port = "data";
+  std::vector<std::string> chunks;
+  size_t next_chunk = 0;
+  uint64_t seq = 0;
+  size_t cursor = 0;
+  size_t pulls = 0;
+  size_t posts = 0;
+  bool eof_sent = false;
+  std::vector<std::string> aborts;
+  std::vector<int> statuses;
+  bool auto_drive = true;
+
+  UploadPump(Fixture &f_, int64_t call, std::vector<std::string> data)
+      : f(f_), call_id(call), chunks(std::move(data)) {}
+
+  void post_piece(bool force_eof = false) {
+    std::string body;
+    bool last = false;
+    if (!force_eof && next_chunk < chunks.size()) {
+      body = chunks[next_chunk++];
+    } else {
+      last = true;
+      eof_sent = true;
+    }
+    std::string url = "tureen://app/__tureen/upload?call=" + std::to_string(call_id) + "&port=" + port +
+                      "&seq=" + std::to_string(seq) + "&last=" + (last ? "1" : "0");
+    int t = fake::request(f.w, "POST", url, body);
+    auto r = fake::response(t);
+    int status = r ? r->status : 0;
+    statuses.push_back(status);
+    posts++;
+    if (status == 204) seq++;
+  }
+
+  void step() {
+    fake::settle([] { return false; }, 5);
+    auto ev = fake::evaluated(f.w);
+    for (; cursor < ev.size(); cursor++) {
+      auto doc = json::parse(ev[cursor]);
+      if (!doc.ok() || !doc.value.is_object()) continue;
+      const auto *k = doc.value.get("k");
+      if (!k || !k->is_string()) continue;
+      if (k->text() == "upload-pull") {
+        const auto *c = doc.value.get("call");
+        const auto *p = doc.value.get("port");
+        if (!c || !p || c->as_int().value_or(-1) != call_id || p->text() != port) continue;
+        pulls++;
+        if (auto_drive) post_piece(false);
+      } else if (k->text() == "upload-abort") {
+        const auto *c = doc.value.get("call");
+        if (!c || c->as_int().value_or(-1) != call_id) continue;
+        const auto *code = doc.value.get("code");
+        aborts.push_back(code && code->is_string() ? code->text() : "");
+      }
+    }
+  }
+
+  bool wait_reply(int ticket, int ms = 5000) {
+    for (int i = 0; i < ms / 5; i++) {
+      step();
+      if (fake::reply(ticket).has_value()) return true;
+    }
+    return fake::reply(ticket).has_value();
+  }
+
+  bool wait_for(const std::function<bool()> &pred, int ms = 3000) {
+    for (int i = 0; i < ms / 5; i++) {
+      step();
+      if (pred()) return true;
+    }
+    return pred();
+  }
+};
+
+std::string upload_call_msg(int64_t id, const std::string &args, const std::string &ports = R"(["data"])") {
+  return "{\"k\":\"call\",\"id\":" + std::to_string(id) + ",\"op\":\"echo.upload\",\"args\":" + args +
+         ",\"streams\":" + ports + "}";
+}
+
+uint32_t upload_checksum(const std::string &data) {
+  uint32_t c = 0;
+  for (unsigned char b : data) c = c * 31u + b;
+  return c;
+}
+
 }  // namespace
 
 TEST(model_validation) {
@@ -392,7 +481,7 @@ TEST(model_validation) {
         R"({"module":"t","summary":"x","tier":"plugin","permissions":{"t:p":"x"},"ops":[{"op":"t.a","summary":"x","params":{"type":"object","properties":{"s":{"type":"stream"}},"required":["s"]},"result":{"type":"null"},"permission":"t:p","platforms":["linux"],"since":"0.6.0","stability":"experimental"}]})",
         "t", e);
     CHECK(input_ops.has_value());
-    if (input_ops) CHECK(!plugin::validate_m1_features(*input_ops, e));
+    if (input_ops) CHECK(plugin::validate_m1_features(*input_ops, e));
   }
   CHECK(bad_ops(R"({"module":"t","summary":"x","tier":"plugin","permissions":{"t:p":"x"},"ops":[{"op":"t.a","summary":"x","params":{"type":"object","properties":{"s":{"type":"stream"},"x":{"type":"string"}},"required":["s","x"]},"result":{"type":"null"},"permission":"t:p","platforms":["linux"],"body":true,"since":"0.6.0","stability":"experimental"}]})"));
   CHECK(bad_ops(R"({"module":"t","summary":"x","tier":"plugin","permissions":{"t:p":"x"},"ops":[{"op":"t.a","summary":"x","params":{"type":"object","properties":{"p":{"type":"string"}},"required":["p"]},"result":{"type":"null"},"permission":"t:p","scope":{"name":"t","kind":"path","param":"p","acceptsUserGrants":["fs:execute"]},"platforms":["linux"],"since":"0.6.0","stability":"experimental"}]})"));
@@ -741,10 +830,10 @@ TEST(registry_load_rejections) {
       future.replace(at, strlen(R"("minRuntime":"0.6.0")"), R"("minRuntime":"99.0.0")");
     CHECK(contains(try_configure(future), "requires runtime 99.0.0"));
   }
-  // Input stream ports are rejected at load until M2.
+  // Input stream ports are accepted after M2.
   {
     std::string input_ops = R"({"module":"echo","summary":"x","tier":"plugin","permissions":{"echo:call":"x"},"ops":[{"op":"echo.echoIn","summary":"x","params":{"type":"object","properties":{"data":{"type":"stream"}},"required":["data"]},"result":{"type":"null"},"permission":"echo:call","platforms":["linux"],"since":"0.6.0","stability":"experimental"}]})";
-    CHECK(contains(try_configure(registry("echo", input_ops)), "JS-to-native input stream"));
+    CHECK(try_configure(registry("echo", input_ops)).empty());
   }
   // Wrong hash is not detected by configure; it fails verification before spawn.
   {
@@ -1199,6 +1288,202 @@ TEST(sidecar_handshake_timeout_is_start_failure) {
   CHECK(results.size() == 1 && !results[0].ok && results[0].code == "E_TIMEOUT");
   CHECK_EQ(d.sup->state_name(), std::string("quarantined"));
   d.sup.reset();
+}
+
+
+TEST(input_stream_upload_binary_and_credits) {
+  Fixture f;
+  std::vector<std::string> chunks;
+  std::string all;
+  for (int i = 0; i < 6; i++) {
+    std::string c(65536, '\0');
+    for (size_t j = 0; j < c.size(); j++)
+      c[j] = static_cast<char>((i * 13 + j * 7 + (j % 5 == 0 ? 0x1a : 0)) & 255);
+    // Force CR, LF, NUL and DOS EOF bytes into every chunk.
+    if (c.size() >= 4) {
+      c[0] = '\r';
+      c[1] = '\n';
+      c[2] = '\0';
+      c[3] = '\x1a';
+    }
+    all += c;
+    chunks.push_back(std::move(c));
+  }
+  chunks.push_back("tail\x00\x1a\r\n");
+  all += chunks.back();
+  int t = fake::send(f.w, upload_call_msg(1, R"({"mode":"sink"})"));
+  UploadPump pump(f, 1, chunks);
+  CHECK(pump.wait_reply(t, 8000));
+  std::string r = fake::reply(t).value_or("");
+  CHECK(contains(r, "\"ok\":true"));
+  CHECK(contains(r, "\"bytes\":" + std::to_string(all.size())));
+  CHECK(contains(r, "\"checksum\":" + std::to_string(upload_checksum(all))));
+  CHECK(pump.pulls >= 7);  // window 2 forces credit-driven pulls across 7 pieces
+  CHECK(pump.eof_sent);
+  CHECK(pump.aborts.empty());
+  CHECK(f.rt->plugin_state("echo") == "ready");
+}
+
+TEST(input_stream_backpressure_cancel_and_partial) {
+  // Slow sidecar withholds credit after its initial window; the runtime stops
+  // pulling from the page and cancel aborts the upload with one outcome.
+  {
+    Fixture f;
+    std::vector<std::string> chunks(8, std::string(65536, 'x'));
+    int t = fake::send(f.w, upload_call_msg(1, R"({"mode":"stall"})"));
+    UploadPump pump(f, 1, chunks);
+    pump.wait_for([&] { return pump.pulls >= 2; }, 3000);
+    CHECK_EQ(pump.pulls, size_t(2));
+    CHECK_EQ(pump.posts, size_t(2));
+    CHECK(!fake::reply(t).has_value());
+    pump.step();
+    pump.step();
+    CHECK_EQ(pump.pulls, size_t(2));  // no pull without credit
+    CHECK_EQ(pump.seq, uint64_t(2));
+    fake::send(f.w, R"({"k":"cancel","id":1})");
+    CHECK(pump.wait_reply(t, 3000));
+    CHECK(contains(fake::reply(t).value_or(""), "E_CANCELLED"));
+    CHECK(pump.wait_for([&] { return !pump.aborts.empty(); }, 2000));
+    CHECK(!pump.aborts.empty() && pump.aborts[0] == "E_CANCELLED");
+    // Tombstone cleared by the sidecar's E_CANCELLED result; a later call works.
+    fake::settle([] { return false; }, 30);
+    CHECK(f.rt->plugin_state("echo") == "ready");
+    CHECK(contains(f.call_op("echo.call", R"({"text":"after"})", 0, 2), R"("value":{"text":"after"})"));
+  }
+  // Sidecar error aborts the upload and rejects the page call once.
+  {
+    Fixture f;
+    std::vector<std::string> chunks(4, std::string(4096, 'e'));
+    int t = fake::send(f.w, upload_call_msg(1, R"({"mode":"error"})"));
+    UploadPump pump(f, 1, chunks);
+    CHECK(pump.wait_reply(t, 3000));
+    CHECK(contains(fake::reply(t).value_or(""), "E_IO"));
+    pump.wait_for([&] { return !pump.aborts.empty(); }, 2000);
+    CHECK(!pump.aborts.empty() && pump.aborts[0] == "E_IO");
+    size_t pulls = pump.pulls;
+    pump.step();
+    CHECK_EQ(pump.pulls, pulls);
+  }
+  // Partial consume: the sidecar closes the input stream early and still
+  // resolves the call; the page upload is aborted with the stream code.
+  {
+    Fixture f;
+    std::vector<std::string> chunks(4, std::string(512, 'p'));
+    int t = fake::send(f.w, upload_call_msg(1, R"({"mode":"partial","partialBytes":1000})"));
+    UploadPump pump(f, 1, chunks);
+    CHECK(pump.wait_reply(t, 3000));
+    std::string r = fake::reply(t).value_or("");
+    CHECK(contains(r, "\"ok\":true"));
+    CHECK(contains(r, "\"closedEarly\":true"));
+    CHECK(contains(r, "\"bytes\":1024"));
+    pump.wait_for([&] { return !pump.aborts.empty(); }, 2000);
+    CHECK(!pump.aborts.empty() && pump.aborts[0] == "E_CANCELLED");
+    // The sidecar's successful result already arrived; no protocol violation.
+    fake::settle([] { return false; }, 30);
+    CHECK(f.rt->plugin_state("echo") == "ready");
+    CHECK(contains(f.call_op("echo.call", R"({"text":"ok"})", 0, 2), R"("value":{"text":"ok"})"));
+  }
+}
+
+TEST(input_stream_early_result_and_page_error) {
+  // A successful result may resolve the page promise while the input stream
+  // is still open; the context stays Streaming until the upload finishes.
+  {
+    Fixture f;
+    std::vector<std::string> chunks(5, std::string(4096, 'q'));
+    int t = fake::send(f.w, upload_call_msg(1, R"({"mode":"earlyResult"})"));
+    UploadPump pump(f, 1, chunks);
+    bool early = false;
+    int waited = 0;
+    while (waited < 5000 && !pump.eof_sent) {
+      pump.step();
+      waited += 5;
+      if (fake::reply(t).has_value() && !pump.eof_sent) early = true;
+      if (pump.posts >= chunks.size() + 1) break;
+    }
+    CHECK(early);
+    CHECK(pump.wait_for([&] { return pump.eof_sent && pump.posts >= chunks.size() + 1; }, 3000));
+    CHECK(contains(fake::reply(t).value_or(""), "\"ok\":true"));
+    CHECK(pump.aborts.empty());
+    pump.wait_for([&] { return false; }, 40);  // drain final callbacks
+    CHECK(f.rt->plugin_state("echo") == "ready");
+    CHECK(contains(f.call_op("echo.call", R"({"text":"after"})", 0, 2), R"("value":{"text":"after"})"));
+  }
+  // A page source error closes the input stream and releases credits.
+  {
+    Fixture f;
+    std::vector<std::string> chunks(4, std::string(4096, 'z'));
+    int t = fake::send(f.w, upload_call_msg(1, R"({"mode":"sink"})"));
+    UploadPump pump(f, 1, chunks);
+    pump.auto_drive = true;
+    pump.wait_for([&] { return pump.pulls >= 1; }, 3000);
+    int te = fake::send(f.w, R"({"k":"upload-error","id":1,"port":"data","code":"E_IO","message":"source failed"})");
+    fake::settle([&] { return fake::reply(te).has_value(); }, 1000);
+    CHECK(pump.wait_reply(t, 3000));
+    CHECK(contains(fake::reply(t).value_or(""), "E_CANCELLED"));
+    size_t pulls = pump.pulls;
+    pump.step();
+    CHECK_EQ(pump.pulls, pulls);
+    CHECK_EQ(f.rt->stats().calls_alive, 0u);
+  }
+}
+
+TEST(input_stream_validation_idle_and_navigation) {
+  // Missing/unknown stream ports and bad upload sequence numbers are rejected.
+  {
+    Fixture f;
+    int t = fake::send(f.w, R"({"k":"call","id":1,"op":"echo.upload","args":{}})");
+    fake::settle([&] { return fake::reply(t).has_value(); }, 1000);
+    CHECK(contains(fake::reply(t).value_or(""), "E_INVALID_ARGUMENT"));
+    int t2 = fake::send(f.w, upload_call_msg(2, "{}", R"(["data","extra"])"));
+    fake::settle([&] { return fake::reply(t2).has_value(); }, 1000);
+    CHECK(contains(fake::reply(t2).value_or(""), "E_INVALID_ARGUMENT"));
+    int t3 = fake::send(f.w, R"({"k":"call","id":3,"op":"echo.call","args":{},"streams":["data"]})");
+    fake::settle([&] { return fake::reply(t3).has_value(); }, 1000);
+    CHECK(contains(fake::reply(t3).value_or(""), "E_INVALID_ARGUMENT"));
+    // Wrong sequence fails the POST but leaves the pull outstanding for retry.
+    std::vector<std::string> chunks(2, std::string(1024, 's'));
+    int tc = fake::send(f.w, upload_call_msg(4, R"({"mode":"stall"})"));
+    UploadPump pump(f, 4, chunks);
+    pump.auto_drive = false;
+    pump.wait_for([&] { return pump.pulls >= 1; }, 2000);
+    int bad = fake::request(f.w, "POST",
+                            "tureen://app/__tureen/upload?call=4&port=data&seq=1&last=0", std::string(1024, 's'));
+    auto bad_res = fake::response(bad);
+    CHECK(bad_res && bad_res->status == 409);
+    pump.auto_drive = true;
+    pump.step();  // retry seq 0 through normal pull processing (manual post)
+    fake::send(f.w, R"({"k":"cancel","id":4})");
+    CHECK(pump.wait_reply(tc, 3000));
+  }
+  // Input idle timeout aborts only the stream with E_TIMEOUT.
+  {
+    Fixture f;
+    std::vector<std::string> chunks(4, std::string(4096, 'i'));
+    int t = fake::send(f.w, "{\"k\":\"call\",\"id\":1,\"op\":\"echo.upload\",\"args\":{\"mode\":\"stall\"},\"streams\":[\"data\"],\"timeoutMs\":120000}");
+    UploadPump pump(f, 1, chunks);
+    pump.wait_for([&] { return pump.pulls >= 2; }, 3000);
+    fake::advance(60001);
+    pump.wait_for([&] { return !pump.aborts.empty(); }, 2000);
+    CHECK(!pump.aborts.empty() && pump.aborts[0] == "E_TIMEOUT");
+    CHECK(pump.wait_reply(t, 3000));
+    CHECK(contains(fake::reply(t).value_or(""), "E_CANCELLED"));
+    CHECK(f.rt->plugin_state("echo") == "ready");
+  }
+  // Window navigation cancels an active upload and stops further pulls.
+  {
+    Fixture f;
+    std::vector<std::string> chunks(4, std::string(4096, 'n'));
+    int t = fake::send(f.w, upload_call_msg(1, R"({"mode":"stall"})"));
+    UploadPump pump(f, 1, chunks);
+    pump.wait_for([&] { return pump.pulls >= 2; }, 3000);
+    fake::new_document(f.w);
+    CHECK(pump.wait_for([&] { return fake::reply(t).has_value() || !pump.aborts.empty(); }, 2000));
+    fake::settle([] { return false; }, 30);
+    CHECK(contains(fake::reply(t).value_or(""), "E_CANCELLED"));
+    CHECK(!pump.aborts.empty() && pump.aborts[0] == "E_CANCELLED");
+    CHECK_EQ(f.rt->stats().calls_alive, 0u);
+  }
 }
 
 TEST_MAIN

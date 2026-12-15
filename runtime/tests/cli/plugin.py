@@ -264,20 +264,22 @@ with tempfile.TemporaryDirectory() as td:
     check("lock refuses a target symlink outside the package",
           code == 3 and "leaves the package" in d.get("error", {}).get("message", ""), d)
 
-    # M1 rejects JS-to-native input stream ports in lock/build/generate.
-    bad4 = root / "badinput"
-    shutil.copytree(app, bad4, symlinks=True)
-    (bad4 / "tureen.lock").unlink(missing_ok=True)
-    ops4 = json.loads(ops_original)
-    ops4["ops"].append({
-        "op": "echo.upload", "summary": "Upload a stream.", "params": {
-            "type": "object", "properties": {"data": {"type": "stream"}}, "required": ["data"]},
-        "result": {"type": "null"}, "permission": "echo:call", "platforms": ["linux"],
-        "since": "0.6.0", "stability": "experimental"})
-    (bad4 / "plugins/echo/ops/echo.json").write_text(json.dumps(ops4, indent=2))
-    code, d, _, _ = run(["plugin", "lock"], bad4)
-    check("lock rejects M1 input stream ports clearly",
-          code == 3 and "JS-to-native input stream" in d.get("error", {}).get("message", ""), d)
+    # M2 accepts JS-to-native input stream ports and generates streaming bindings.
+    inapp = root / "withinput"
+    shutil.copytree(app, inapp, symlinks=True)
+    (inapp / "tureen.lock").unlink(missing_ok=True)
+    code, d, _, _ = run(["plugin", "lock"], inapp)
+    check("lock accepts M2 input stream ports", code == 0 and d.get("lockfileVersion") == 2, d)
+    gen_in = root / "gen-input"
+    code, d, _, _ = run(["plugin", "generate", "echo", "--out", str(gen_in)], inapp)
+    gen_in_ts = (gen_in / "js/index.ts").read_text() if (gen_in / "js/index.ts").exists() else ""
+    gen_in_md = (gen_in / "echo.md").read_text() if (gen_in / "echo.md").exists() else ""
+    check("generated binding accepts stream input union and passes streams option",
+          code == 0 and
+          "data: ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob" in gen_in_ts and
+          "const { data, ...args } = params;" in gen_in_ts and
+          "streams: { data }" in gen_in_ts and
+          "Input streams: `data`" in gen_in_md, gen_in_ts[gen_in_ts.find("export function upload"):][:500])
 
     # Strict tureen.json plugins map errors.
     bad = app / "bad"

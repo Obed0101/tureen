@@ -9,6 +9,9 @@ and implements:
   `hello.progress` events while the stream is live.
 - `hello.reverse`: a whole request body reversed into a whole-result
   `bytes` value.
+- `hello.upload`: a JS-to-native input stream (`ReadableStream`), consumed
+  with sidecar credits and returning its byte count and checksum. Passing
+  `partialBytes` demonstrates early close/partial consume.
 
 The page's TypeScript (`web/main.ts`) imports the bindings generated from
 `plugins/hello/ops/hello.json` by `tureen plugin generate hello`, and runs a
@@ -43,7 +46,8 @@ tureen session stop
 ```
 
 The repository test `cli_plugin_example` runs this flow in WebKitGTK under
-Xvfb and checks the generated bindings, stream, events, bytes result,
+Xvfb and checks the generated bindings, stream, events, bytes result, M2
+input streaming (including partial consume and `AbortSignal` cancellation),
 inspector metadata and logs. See the
 [native extensions guide](../../../docs/guides/native-extensions.md) for
 the package and protocol reference.

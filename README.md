@@ -212,9 +212,9 @@ with evidence in [`runtime/results/`](runtime/results/).
   and called from generated TypeScript bindings. The C++ helper
   ([`sdk/cpp/tureen_sidecar.hpp`](sdk/cpp/tureen_sidecar.hpp)) and the
   [hello example](examples/native-extensions/hello/README.md) exercise JSON
-  calls, output streams, events and whole bytes end to end in WebKitGTK on
-  Linux (M1; JS-to-native input streams are **not implemented** and the
-  Windows backend is **UNVERIFIED**).
+  calls, input streams, output streams, events and whole bytes end to end in
+  WebKitGTK on Linux (M1/M2 Linux **VERIFIED**; Windows and macOS WebView
+  input-stream checks and the Windows supervisor backend are **UNVERIFIED**).
 - **An agent-ready dev loop.** `tureen mcp serve --stdio` exposes 27 MCP
   tools (logs, snapshots with element refs, actions, eval, screenshots,
   tests, edits) in about 4,400 tokens of schema. A scripted client
@@ -379,9 +379,9 @@ Where the others are stronger today:
   Tureen's lead in the latest run holds only on machines without a GPU.
 - **Native power.** Tauri, Wails and Flutter make custom native code a
   first-class path. In Tureen it is an optional sidecar plugin package with
-  a lockfile and generated bindings (M1 on Linux; input streams and full
-  cross-platform verification are not done yet), and an in-process C ABI
-  for later. It needs a separate native build only when an app actually
+  a lockfile and generated bindings (M1/M2 on Linux; full cross-platform
+  verification and the media benchmark are not done yet), and an in-process
+  C ABI for later. It needs a separate native build only when an app actually
   uses native code.
 
 ## Platform status

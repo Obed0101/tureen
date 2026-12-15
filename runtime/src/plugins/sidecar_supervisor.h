@@ -52,7 +52,7 @@ struct CallError {
 struct StreamSetup {
   std::map<std::string, uint32_t> output_streams;  // port -> stream id
   uint32_t bytes_stream = 0;                        // reserved $bytes output
-  std::map<std::string, uint32_t> input_streams;   // reserved $body input
+  std::map<std::string, uint32_t> input_streams;   // named input ports and reserved $body
 };
 
 struct Callbacks {
@@ -60,6 +60,11 @@ struct Callbacks {
   std::function<void(uint64_t call_id, const std::string &name, const json::Value &payload)> on_event;
   std::function<void(uint64_t call_id, uint32_t stream_id, std::string data, bool last)> on_chunk;
   std::function<void(uint64_t call_id, uint32_t stream_id, const std::string &code)> on_stream_error;
+  // Input streams are host-pulled: on_input_ready means the sidecar has
+  // credit and the stream can accept one chunk via write_input_chunk.
+  // on_input_closed reports normal completion (empty code) or abort/close.
+  std::function<void(uint64_t call_id, uint32_t stream_id)> on_input_ready;
+  std::function<void(uint64_t call_id, uint32_t stream_id, const std::string &code)> on_input_closed;
 };
 
 class Supervisor {
@@ -77,6 +82,11 @@ class Supervisor {
   void close_call(uint64_t call_id);
   void grant_output_credit(uint64_t call_id, uint32_t stream_id, uint32_t n = 1);
   void close_output_stream(uint64_t call_id, uint32_t stream_id, const std::string &code);
+  // Supplies one chunk for a named (or $body) input stream after on_input_ready.
+  // The last flag marks the final chunk; a zero-length last chunk is valid.
+  bool write_input_chunk(uint64_t call_id, uint32_t stream_id, std::string data, bool last, CallError &err);
+  // Aborts a host-driven input stream (page cancel/error or per-stream timeout).
+  void close_input_stream(uint64_t call_id, uint32_t stream_id, const std::string &code);
 
   void start_eager();
   void shutdown();

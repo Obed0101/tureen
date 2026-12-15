@@ -116,6 +116,60 @@
       "streamWindow": 2,
       "since": "0.6.0",
       "stability": "experimental"
+    },
+    {
+      "op": "hello.upload",
+      "summary": "Consume an uploaded byte stream and report its size and checksum.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "partialBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1048576,
+            "description": "Optional byte threshold after which the sidecar closes the input early."
+          },
+          "data": {
+            "type": "stream",
+            "description": "Bytes uploaded from the page."
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "bytes": {
+            "type": "integer"
+          },
+          "chunks": {
+            "type": "integer"
+          },
+          "checksum": {
+            "type": "integer"
+          },
+          "closedEarly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bytes",
+          "chunks",
+          "checksum"
+        ]
+      },
+      "permission": "hello:call",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "streamChunkBytes": 65536,
+      "streamWindow": 2,
+      "since": "0.6.0",
+      "stability": "experimental"
     }
   ],
   "events": [

@@ -1,14 +1,17 @@
 # Plugin System
 
-Status: **Milestone 1 implemented on Linux** (2026-12-15). [ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)
+Status: **Milestones 1 and 2 implemented on Linux** (2026-12-15). [ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)
 defines the sidecar-first design below. The package model, operation
-registry, lockfile v2, `.tpak` format 2, POSIX sidecar host, output streams,
-whole-body/bytes calls, events, generated TypeScript bindings, CLI commands
-and the C++ helper/example are implemented. JS-to-native input stream ports
-(milestone 2), the Windows backend check (milestone 3, backend code written
-but **UNVERIFIED**), the media benchmark (milestone 4) and in-process C ABI
-loading remain **not implemented** or **UNVERIFIED** as described under
-[implementation plan](#implementation-plan). The practical guide is
+registry, lockfile v2, `.tpak` format 2, POSIX sidecar host, input and output
+streams, whole-body/bytes calls, events, generated TypeScript bindings, CLI
+commands and the C++ helper/example are implemented. Milestone 2
+(JS-to-native input streams) is **VERIFIED** on Linux with fake-PAL runtime
+tests and the WebKitGTK example; its Windows and macOS desktop WebView engine
+checks are **UNVERIFIED**. The Windows backend check (milestone 3, backend
+code written but **UNVERIFIED**), the media benchmark (milestone 4) and
+in-process C ABI loading remain **not implemented** or **UNVERIFIED** as
+described under [implementation plan](#implementation-plan). The practical
+guide is
 [docs/guides/native-extensions.md](../../docs/guides/native-extensions.md).
 
 ## Goals
@@ -401,7 +404,7 @@ Generated JS signatures map binary declarations as follows:
 |---|---|---|
 | Top-level `body: true` operation field | `body?: ArrayBuffer \| ArrayBufferView \| Blob` | Existing POST body on byte channel (up to 256 MiB) in M1; wire port `$body` |
 | Whole-result schema type `bytes` | `Promise<Uint8Array>` | Existing raw-byte response in M1; wire port `$bytes` |
-| `params` property `type: "stream"` | `ReadableStream<Uint8Array> \| ArrayBuffer \| ArrayBufferView \| Blob` (JS to native, M2) | New streaming upload path, consumed through a credit-limited `WritableStream` pump, see [IPC gap](#js-to-native-streams-gap) |
+| `params` property `type: "stream"` | `ReadableStream<Uint8Array> \| ArrayBuffer \| ArrayBufferView \| Blob` (JS to native) | Pull-driven streaming upload path through `upload-pull` messages and the `/__tureen/upload` scheme route, see [JS-to-native streams](#js-to-native-streams-gap) |
 | `result` property `type: "stream"` | `ReadableStream<Uint8Array>` | Existing pull stream `__tureen.stream(id)` with credit |
 | Declared event | `listen("media.progress", handler)` | Existing runtime event path |
 
@@ -924,13 +927,14 @@ Credits propagate end to end:
   the runtime grants one credit to the sidecar. A slow page stops pulls,
   credits stop, the sidecar's write blocks or buffers within its window, and
   memory stays bounded through to the sidecar's decoder.
-- **Input (page → runtime → sidecar, M2).** The runtime pulls from the JS
-  `ReadableStream` only while it has credit from the sidecar. It writes one
-  chunk per available credit. A slow sidecar stops granting credit, pulls
-  stop, and the page source is backpressured. M1 exposes only one-shot
-  `body: true` uploads on the existing byte channel; the bridge work for
-  continuous JS-to-native streams is a separate milestone (see
-  [JS-to-native streams gap](#js-to-native-streams-gap)).
+- **Input (page → runtime → sidecar).** The runtime pulls from the JS source
+  only while it has credit from the sidecar. It posts one bounded
+  `upload-pull` demand to the page bridge, which reads at most one chunk and
+  POSTs it to `/__tureen/upload`; the runtime validates the outstanding pull,
+  sequence number and size and forwards one chunk per available credit. A
+  slow sidecar stops granting credit, pulls stop, and the page source is
+  backpressured. `body: true` remains the one-shot request-body path on the
+  byte channel (see [JS-to-native streams](#js-to-native-streams-gap)).
 
 Close/error behavior:
 
@@ -1140,29 +1144,40 @@ Stopped ──call/eager──▶ Starting ──welcome──▶ Ready
 
 ## JS-to-native streams gap
 
-The IPC spec implements native-to-JS pull streams but says explicitly that
-JS-to-native streams are **not implemented**
-([IPC](IPC.md#phase-2-implementation)). The existing byte channel carries
-one request body per call up to 256 MiB. Therefore:
+Milestone 2 implements JS-to-native input stream ports without opening a
+socket. The bridge (`runtime/src/js/bridge.js`) accepts a `streams` map in
+`invoke` options, keeps each source as a `ReadableStream`, `ArrayBuffer`,
+typed-array view or `Blob`, and advances a reader only when the runtime asks
+for one chunk:
 
-- **Milestone 1** supports output stream ports (`ReadableStream` results),
-  whole-result `bytes`, whole-request `body: true` bodies and JSON calls.
-  Operation definitions that declare input stream ports are rejected by
-  `tureen plugin generate`/`tureen plugin lock`/build with a clear "JS input
-  streams are not implemented yet" error (or gated by a dev feature flag).
-- **Milestone 2** adds JS-to-native streams: extend the WebView bridge and
-  byte-channel transport on each desktop engine to upload a `ReadableStream`
-  incrementally with demand from the runtime, map it to sidecar input stream
-  credit, and map page cancel/error to `stream-close`. It needs per-engine
-  tests for WebKitGTK, WKWebView and WebView2 and the same no-listener rules;
-  the design can use the existing custom-scheme request/response routes or
-  message-channel flow control without opening a socket. This work is a
-  dependency for bidirectional media operations and is scheduled explicitly
-  rather than assumed.
+- The runtime sends `{k:"upload-pull", call, port, chunkBytes}` to the page
+  through the native-to-page message path; it tracks one outstanding pull per
+  input stream and posts the next pull only when the sidecar grants credit
+  and its previous chunk has been accepted.
+- The bridge reads or slices at most `chunkBytes`, then POSTs the bytes to
+  `/__tureen/upload?call=<id>&port=<name>&seq=<n>&last=<0|1>` on the app
+  scheme. The runtime validates the call, port, outstanding pull, sequence
+  number and chunk size before forwarding the chunk to the sidecar; an
+  oversize or unsolicited POST is rejected without buffering.
+- Source cancellation/error sends `upload-error` or is triggered by a native
+  `upload-abort` message. Sidecar early close (`stream-close`) maps to an
+  input abort on the page source; call timeout/cancel/window close/navigation
+  aborts every open input with one terminal outcome. Input streams share the
+  stream idle timeout and the call-context Streaming lifetime.
+- No new listener or socket is added; the byte channel remains the existing
+  same-origin custom-scheme route. The generated bindings strip stream
+  parameters from JSON args, pass them through `options.streams`, and map
+  input declarations to
+  `ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob`.
 
-The sidecar wire protocol defines input and output streams from day one so
-adding the bridge path later does not change the package, lockfile or wire
-format.
+The Linux WebKitGTK example uploads a lazy stream larger than the stream
+window, checks byte-for-byte checksum, exercises early partial consume and
+page `AbortSignal` cancellation, and checks inspector input counts. Runtime
+tests cover slow-sidecar backpressure, page errors, sidecar errors, window
+navigation cancellation and idle timeout. Windows and macOS desktop WebView
+engine checks remain **UNVERIFIED** until hosted runner evidence is recorded;
+the C++ helper supports named input ports with deferred results and early
+close. The sidecar wire protocol did not change when M2 was added.
 
 ## Runtime implementation shape
 
@@ -1179,7 +1194,7 @@ The design reuses the runtime's generic pieces and adds a small plugin host.
 | Manifest and lockfile | `runtime/src/core/manifest.*`, `cli/src/store.*`, new `cli/src/plugin.cpp` | Extend `plugins` parsing; lockfile v2 reader/writer and migration; package verification |
 | Build/package/sign | `cli/src/build.cpp`, `cli/src/bundle.h`, `cli/src/macos_build.h` | Reuse staging patterns; add sidecar dir, colliding-safe copy, hash re-check, signing coverage |
 | Operation generator | `runtime/tools/opgen.cpp`, CLI plugin commands | Reuse parser/generator; add plugin package mode, stream schema type, canonical registry output and TS/docs generation |
-| Bridge/SDK | `runtime/src/js/bridge.js`, `sdk/api/src/core.ts`, SDK generation | Output stream mapping in M1; JS-to-native streaming uploads in M2; no new parallel SDK |
+| Bridge/SDK | `runtime/src/js/bridge.js`, `sdk/api/src/core.ts`, SDK generation | Output stream mapping and pull-driven input streaming via `upload-pull` + `/__tureen/upload`; no new parallel SDK |
 | Verification | `runtime/tests/sidecar/`, `runtime/tests/test_plugin*`, `runtime/fuzz/fuzz_sidecar.cpp` | Small reference sidecars in C/C++/Rust (test fixtures), unit/integration/negative tests, fuzz target |
 | Tools/docs | `cli/src/inspector*`, `cli/src/commands.cpp`, `cli/inspector/` | Registry origin, plugin lifecycle/log entries, IPC/stream trace metadata, `tureen plugin` commands |
 
@@ -1366,8 +1381,8 @@ package binaries rather than compiling native code inside `tureen dev`.
 
 ## Implementation plan
 
-Milestones are sequential; each has explicit gates. Milestone 1 is
-implemented; the remaining milestones are tracked below.
+Milestones are sequential; each has explicit gates. Milestones 1 and 2 are
+implemented on Linux; the remaining milestones are tracked below.
 
 ### Milestone 1: Package model, operation registry and POSIX sidecar host
 
@@ -1437,6 +1452,9 @@ Tests and gates:
   green.
 
 ### Milestone 2: JS-to-native streams (bidirectional data plane)
+
+Status: implemented on Linux (**VERIFIED** locally and in WebKitGTK; hosted
+CI pending). Windows/macOS desktop WebView engine checks remain **UNVERIFIED**.
 
 Scope:
 

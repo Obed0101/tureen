@@ -114,6 +114,20 @@ struct Sidecar {
   json::Value welcome_msg;
   std::string hello_runtime;
   std::map<uint64_t, std::string> body_ops;  // call_id -> "reverse"/"bodylen"
+  struct UploadState {
+    uint64_t call_id = 0;
+    uint32_t stream = 0;
+    std::string mode = "sink";
+    int64_t bytes = 0;
+    int64_t chunks = 0;
+    uint32_t checksum = 0;
+    int64_t partial_bytes = 4096;
+    bool result_sent = false;
+    bool sent_stream_close = false;
+    bool ack_received = false;
+  };
+  std::map<uint64_t, UploadState> uploads;
+  std::map<uint32_t, uint64_t> upload_stream_to_call;
 
   void pump(OutputStream &o) {
     while (!o.closed && o.credit > 0) {
@@ -250,6 +264,70 @@ struct Sidecar {
     e.set("name", json::Value::string("echo.progress"));
     e.set("payload", std::move(p));
     send_control(e);
+  }
+
+  void send_upload_result(UploadState &u, bool closed_early = false) {
+    if (u.result_sent) return;
+    u.result_sent = true;
+    json::Value v = json::Value::object();
+    v.set("bytes", json::Value::number(u.bytes));
+    v.set("chunks", json::Value::number(u.chunks));
+    v.set("checksum", json::Value::number(static_cast<int64_t>(u.checksum)));
+    v.set("mode", json::Value::string(u.mode));
+    if (closed_early) v.set("closedEarly", json::Value::boolean(true));
+    send_ok(u.call_id, std::move(v));
+  }
+
+  void handle_upload_binary(UploadState &u, const Header &h, const std::string &payload) {
+    if (u.ack_received && !u.result_sent) return;
+    bool last = (h.flags & kFlagLast) != 0;
+    if (u.mode == "partial" && u.sent_stream_close) return;  // late frames after our close
+    u.bytes += static_cast<int64_t>(payload.size());
+    u.chunks++;
+    for (unsigned char c : payload) u.checksum = u.checksum * 31u + c;
+    if (u.mode == "error" && !u.result_sent) {
+      u.result_sent = true;
+      send_error(u.call_id, "E_IO", "upload failed");
+      return;
+    }
+    if (u.mode == "partial" && !u.result_sent && u.bytes >= u.partial_bytes) {
+      json::Value sc = json::Value::object();
+      sc.set("k", json::Value::string("stream-close"));
+      sc.set("stream", json::Value::number(static_cast<int64_t>(u.stream)));
+      sc.set("code", json::Value::string("E_CANCELLED"));
+      sc.set("message", json::Value::string("partial consume"));
+      send_control(sc);
+      u.sent_stream_close = true;
+      send_upload_result(u, true);
+      return;
+    }
+    if (u.mode == "earlyResult" && !u.result_sent) {
+      send_upload_result(u, false);
+      if (last) {
+        call_input_stream.erase(u.call_id);
+        upload_stream_to_call.erase(u.stream);
+        return;
+      }
+      json::Value cr = json::Value::object();
+      cr.set("k", json::Value::string("stream-credit"));
+      cr.set("stream", json::Value::number(static_cast<int64_t>(h.stream)));
+      cr.set("n", json::Value::number(1));
+      send_control(cr);
+      return;
+    }
+    if (last) {
+      send_upload_result(u, false);
+      call_input_stream.erase(u.call_id);
+      upload_stream_to_call.erase(u.stream);
+      return;
+    }
+    if (u.mode != "stall") {
+      json::Value cr = json::Value::object();
+      cr.set("k", json::Value::string("stream-credit"));
+      cr.set("stream", json::Value::number(static_cast<int64_t>(h.stream)));
+      cr.set("n", json::Value::number(1));
+      send_control(cr);
+    }
   }
 
   bool handle_call(const json::Value &msg) {
@@ -409,6 +487,19 @@ struct Sidecar {
       pump(outputs[a]);
       return true;
     }
+    if (op == "echo.upload") {
+      uint32_t in = stream_for("data");
+      UploadState u;
+      u.call_id = id;
+      u.stream = in;
+      if (args && args->get("mode") && args->get("mode")->is_string()) u.mode = args->get("mode")->text();
+      if (args && args->get("partialBytes") && args->get("partialBytes")->as_int())
+        u.partial_bytes = *args->get("partialBytes")->as_int();
+      uploads[id] = u;
+      upload_stream_to_call[in] = id;
+      call_input_stream[id] = in;
+      return true;
+    }
     if (op == "echo.bodylen" || op == "echo.reverse") {
       uint32_t in = stream_for("$body");
       if (op == "echo.bodylen" && args && args->get("bad") && args->get("bad")->is_bool() &&
@@ -469,6 +560,15 @@ struct Sidecar {
         send_error(id, "E_CANCELLED", "cancelled");
         body_ops.erase(op);
       }
+      auto uit = uploads.find(id);
+      if (uit != uploads.end()) {
+        if (!uit->second.result_sent) {
+          uit->second.result_sent = true;
+          send_error(id, "E_CANCELLED", "cancelled");
+        }
+        call_input_stream.erase(id);
+        upload_stream_to_call.erase(uit->second.stream);
+      }
     } else if (k == "stream-credit") {
       uint32_t sid = static_cast<uint32_t>(msg.get("stream")->as_int().value_or(0));
       uint32_t n = static_cast<uint32_t>(msg.get("n")->as_int().value_or(0));
@@ -479,6 +579,26 @@ struct Sidecar {
       }
     } else if (k == "stream-close") {
       uint32_t sid = static_cast<uint32_t>(msg.get("stream")->as_int().value_or(0));
+      auto uit = upload_stream_to_call.find(sid);
+      if (uit != upload_stream_to_call.end()) {
+        auto &u = uploads[uit->second];
+        if (u.sent_stream_close) {
+          u.ack_received = true;
+          return;
+        }
+        json::Value ack = json::Value::object();
+        ack.set("k", json::Value::string("stream-close"));
+        ack.set("stream", json::Value::number(static_cast<int64_t>(sid)));
+        ack.set("code", json::Value::string(msg.get("code") && msg.get("code")->is_string() ? msg.get("code")->text() : "E_CANCELLED"));
+        send_control(ack);
+        if (!u.result_sent) {
+          u.result_sent = true;
+          send_error(u.call_id, "E_CANCELLED", "input stream closed");
+        }
+        call_input_stream.erase(u.call_id);
+        upload_stream_to_call.erase(uit);
+        return;
+      }
       auto it = outputs.find(sid);
       if (it != outputs.end()) it->second.closed = true;
       json::Value ack = json::Value::object();
@@ -497,6 +617,11 @@ struct Sidecar {
     for (const auto &kv : call_input_stream)
       if (kv.second == h.stream) call_id = kv.first;
     if (call_id) {
+      auto uit = uploads.find(call_id);
+      if (uit != uploads.end()) {
+        handle_upload_binary(uit->second, h, payload);
+        return;
+      }
       inputs[call_id].append(payload);
       if (!(h.flags & kFlagLast)) {
         json::Value cr = json::Value::object();
@@ -559,7 +684,7 @@ int main(int argc, char **argv) {
 #endif
   }
   std::vector<std::string> names = {"echo.bodylen", "echo.call", "echo.path", "echo.pathStrict",
-                                    "echo.reverse", "echo.stream", "echo.twoStreams"};
+                                    "echo.reverse", "echo.stream", "echo.twoStreams", "echo.upload"};
   std::string target = hello.get("target") && hello.get("target")->is_string() ? hello.get("target")->text() : "";
   if (target.rfind("macos", 0) == 0) names.push_back("echo.macOnly");
   if (name_has("missingop")) names.erase(std::remove(names.begin(), names.end(), std::string("echo.call")), names.end());

@@ -458,6 +458,7 @@ if(TUREEN_TESTS)
     add_test(NAME asset_url COMMAND ${TUREEN_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_url.mjs)
     add_test(NAME bridge_tauri COMMAND ${TUREEN_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/tests/bridge_tauri.mjs)
     add_test(NAME bridge_stream COMMAND ${TUREEN_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/tests/bridge_stream.mjs)
+    add_test(NAME bridge_upload COMMAND ${TUREEN_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/tests/bridge_upload.mjs)
   endif()
   # Update slots and the launcher, with a stand-in for the packaged runtime.
   add_executable(update_standin tests/update_standin.cpp)

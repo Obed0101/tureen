@@ -512,14 +512,9 @@ bool validate_package(const Manifest &m, const OpsFile &f, std::string &error) {
   return true;
 }
 
-bool validate_m1_features(const OpsFile &f, std::string &error, bool allow_input_streams) {
-  if (allow_input_streams) return true;
-  for (const auto &op : f.ops) {
-    if (!op.input_streams.empty()) {
-      error = "operation \"" + op.op + "\": JS-to-native input stream ports are not implemented yet";
-      return false;
-    }
-  }
+bool validate_m1_features(const OpsFile &, std::string &, bool) {
+  // M2 implements JS-to-native input stream ports; the old M1 gate is kept as
+  // a compatibility no-op for callers that still pass the feature flag.
   return true;
 }
 

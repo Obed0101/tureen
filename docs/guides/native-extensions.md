@@ -15,23 +15,22 @@ is the contract for non-C++ helpers.
 
 ## Status
 
-Milestone 1 (package model, operation registry, lockfile v2, `.tpak` format
-2, POSIX sidecar host, output streams, whole-body/bytes calls, events,
-generated bindings and the C++ helper) is implemented and **VERIFIED** on
-Linux by the repository tests, including the WebKitGTK example self-test.
-The same POSIX supervisor code is built on macOS but has not run there
-(**UNVERIFIED**). The Windows supervisor backend is implemented in source
-but has not run on Windows (**UNVERIFIED**).
+Milestones 1 and 2 are implemented and **VERIFIED** on Linux: package
+model, operation registry, lockfile v2, `.tpak` format 2, POSIX sidecar
+host, output streams, JS-to-native input streams, whole-body/bytes calls,
+events, generated bindings and the C++ helper. The tests include the
+WebKitGTK example self-test, which uploads a lazy stream larger than the
+stream window, exercises partial consume and cancels an upload with
+`AbortSignal`.
 
 Not implemented or verified yet:
 
-- **M2: JS-to-native input stream ports.** Operations with a `params`
-  property of type `stream` are rejected by `tureen plugin lock`,
-  `plugin verify`, build and the runtime with a clear error. Whole-request
-  `body: true` uploads and whole-result `bytes` values work.
-- **M3: Windows sidecar backend verification and macOS runs.** The Windows
-  supervisor backend and macOS POSIX build are **UNVERIFIED**; milestone 3
-  acceptance gates still need those platforms and signed release packages.
+- **M3: Windows supervisor verification and macOS checks.** The Windows
+  backend is implemented in source but has not run on a Windows host in this
+  branch; macOS shares the POSIX code and is also **UNVERIFIED** here.
+  Milestone 3 acceptance gates still need those platforms and signed release
+  packages. Desktop WebView engine checks for M2 on Windows and macOS are
+  still **UNVERIFIED**; Linux uses WebKitGTK in `cli_plugin_example`.
 - **M4: media-scale benchmark and soak results.** No performance claim is
   made here.
 - **In-process C ABI loading.** The frozen ABI header remains for later
@@ -47,7 +46,7 @@ A complete worked example is
 a C++ sidecar using the header-only helper
 [`sdk/cpp/tureen_sidecar.hpp`](../../sdk/cpp/tureen_sidecar.hpp), generated
 TypeScript bindings, and a TypeScript page that calls JSON, output stream,
-event and whole-bytes operations in WebKitGTK.
+input stream, event and whole-bytes operations in WebKitGTK.
 
 ```sh
 cd examples/native-extensions/hello
@@ -129,8 +128,8 @@ with `<name>.`, every permission with `<name>:`, and every event with
 - A top-level `params` or `result` property may have `"type": "stream"`.
   Stream properties must be required, cannot be nullable or nested, and
   cannot be combined with `additionalProperties`. A result stream becomes a
-  `ReadableStream<Uint8Array>` in TypeScript; an input stream parameter is
-  reserved for M2 and rejected in M1.
+  `ReadableStream<Uint8Array>` in TypeScript; an input stream parameter
+  accepts `ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob`.
 - `streamChunkBytes` (4096–1048576, default 65536), `streamWindow`
   (1–16, default 4) and `timeoutMs` (0–3600000, default call timeout) set
   limits per operation.
@@ -176,6 +175,7 @@ follows:
 | Declaration | TypeScript |
 |---|---|
 | `params` JSON object | typed parameter interface |
+| `params` property with `type: "stream"` | `ReadableStream<Uint8Array> \| ArrayBuffer \| ArrayBufferView \| Blob` passed through the bridge's `streams` option |
 | `result` object with `type: "stream"` property | `ReadableStream<Uint8Array>` via `__tureen.stream(id)` |
 | `body: true` input | extra `data: ArrayBuffer \| ArrayBufferView \| Blob` argument on `invokeBinary` |
 | whole-result `bytes` | `Promise<Uint8Array>` |
@@ -250,6 +250,17 @@ Calls, events and streams:
   acknowledged back to the sidecar, and cancelling or timing out a stream
   sends `stream-close`. A stalled stream is closed by the runtime idle
   timer.
+- Input streams are pulled from the page only while the sidecar has credit:
+  the runtime posts a bounded `upload-pull` request to the bridge, the page
+  reads at most `streamChunkBytes` from the source and POSTs one chunk to the
+  app scheme's `/__tureen/upload` route, and the runtime validates the
+  outstanding pull, sequence number and size before forwarding the chunk to
+  the sidecar. `ArrayBuffer`, typed arrays and `Blob` values are chunked in
+  the bridge; a `ReadableStream` advances only on demand. Page abort/error
+  sends `upload-error`/`upload-abort`; sidecar early close (`stream-close`)
+  cancels the page source, and idle input streams time out with `E_TIMEOUT`.
+  A successful result may leave input streams open in the Streaming call
+  context until their `LAST` frame or abort.
 - A successful result may leave output streams open inside the live call
   context; events are delivered only while the context is Active or
   Streaming. Error, cancel, timeout, window close/navigation, crash or
@@ -282,8 +293,9 @@ Development visibility:
   inspector's `plugins` panel. Sidecar stdout is protocol-only.
 - The inspector's `ipc` panel records plugin call rows with
   `pluginOrigin`, `sidecarGeneration`, duration and result, plus a
-  `stream-summary` row with `streamBytes`, `streamChunks` and
-  `streamCredits` (no payload contents). Declared plugin events use the
+  `stream-summary` row with `streamBytes`, `streamChunks`, `streamCredits`
+  and input counts `inputBytes`, `inputChunks`, `inputCredits` (no payload
+  contents). Declared plugin events use the
   existing `events` panel format.
 - `tureen inspect` accepts the `plugins` panel in addition to the existing
   panels.
@@ -300,7 +312,7 @@ logs.
 
 For C++17 plugins, [`sdk/cpp/tureen_sidecar.hpp`](../../sdk/cpp/tureen_sidecar.hpp)
 is a header-only helper that implements framing, the handshake, strict JSON,
-call dispatch, input `$body` credits, output stream credit accounting and
+call dispatch, input stream credits, output stream credit accounting and
 whole-result `$bytes` sending:
 
 ```cpp
@@ -320,9 +332,12 @@ int main() {
 ```
 
 `Call` exposes the operation name, parsed arguments, collected body, output
-stream ports (`call.output("frames")`, `call.produce(...)`), `call.emit(...)`,
-and result helpers `ok`, `bytes` and `fail`. The hello example shows a
-streamed producer and an event alongside the JSON and whole-bytes paths.
+stream ports (`call.output("frames")`, `call.produce(...)`), named input
+streams (`sidecar.input_port("media.upload", "data")`, `call.on_input(...)`,
+`call.close_input(...)`), `call.emit(...)`, and result helpers `ok`, `bytes`
+and `fail`. A handler that reads an input stream calls `call.defer()` and
+sends its one result from the input callback. The hello example shows input
+streaming, a streamed producer, an event, JSON and whole-bytes paths.
 
 Scripting languages implement the same wire protocol directly; no generated
 runtime code or C ABI is involved.
@@ -355,7 +370,7 @@ with plugins for now.
 | `E_PLUGIN_CRASHED` | Sidecar exited or crashed while work was in flight. It restarts with backoff. |
 | `E_PROTOCOL` | Handshake or frame/result/event violation; the plugin is quarantined for the session. |
 | `E_BUSY` | Plugin is restarting, quarantined or shutting down. |
-| `E_UNSUPPORTED` | Operation is not available on this platform, or uses an input stream port not implemented in M1. |
+| `E_UNSUPPORTED` | Operation is not available on this platform, or the engine has no byte channel for streaming uploads. |
 | `E_PERMISSION_DENIED` | Capability, scope, deny rule, user-grant rule or reserved path rejected the call before spawn. |
 
 See the [error index](errors.md) for all codes and the

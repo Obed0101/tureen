@@ -35,6 +35,16 @@ export function reverse(params = {}, data, options) {
     return invokeBinary("hello.reverse", params, { ...options, body: data, binary: true });
 }
 /**
+ * Consume an uploaded byte stream and report its size and checksum.
+ *
+ * Permission: `hello:call`.
+ * @since 0.6.0 (experimental)
+ */
+export function upload(params, options) {
+    const { data, ...args } = params;
+    return invoke("hello.upload", args, { ...options, streams: { data } });
+}
+/**
  * Progress chunks produced by hello.repeat.
  *
  * Event `hello.progress`. Returns a function that removes the listener.

@@ -59,6 +59,22 @@ Reverse a whole request body into a whole-result bytes value.
 
 Result type: `bytes`
 
+### `hello.upload`
+
+Consume an uploaded byte stream and report its size and checksum.
+
+- Permission: `hello:call`
+- Platforms: linux, macos, windows
+- Since 0.6.0, experimental
+- Input streams: `data`
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `partialBytes` | `integer` | no | Optional byte threshold after which the sidecar closes the input early. |
+| `data` | `stream` | yes | Bytes uploaded from the page. |
+
+Result type: `object`
+
 ## Events
 
 ### `hello.progress`
