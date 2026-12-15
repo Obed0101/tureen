@@ -18,6 +18,7 @@
 //   runtime -> host  {"id":n,"ok":true,"value":...} or {"id":n,"ok":false,"error":{code,message}}
 //                    {"type":"hello"|"page"|"window-closed", ...} events
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -259,6 +260,59 @@ class DevHost {
     return ask->done && ask->allowed;
   }
 
+  // Forwards a token-protected byte-channel request from the loopback server
+  // to the runtime main thread. The page supplied its window label header.
+  void bridge_http(const std::string &method, const std::string &target, const std::string &headers,
+                   const std::string &body, tureen::dev::AssetServer::BridgeDone done) {
+    std::string label;
+    size_t pos = 0;
+    while (pos < headers.size()) {
+      size_t end = headers.find('\n', pos);
+      if (end == std::string::npos) end = headers.size();
+      std::string_view line(headers.data() + pos, end - pos);
+      if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+      size_t colon = line.find(':');
+      if (colon != std::string_view::npos) {
+        std::string_view name = line.substr(0, colon);
+        bool xwin = name.size() == 15;
+        const char *want = "x-tureen-window";
+        for (size_t i = 0; xwin && i < name.size(); i++)
+          if (std::tolower(static_cast<unsigned char>(name[i])) != want[i]) xwin = false;
+        if (xwin) {
+          while (colon + 1 < line.size() && (line[colon + 1] == ' ' || line[colon + 1] == '\t')) colon++;
+          label.assign(line.substr(colon + 1));
+          break;
+        }
+      }
+      pos = end + 1;
+    }
+    auto done_ptr = std::make_shared<tureen::dev::AssetServer::BridgeDone>(std::move(done));
+    DevHost *self = this;
+    std::string method_copy = method, target_copy = target, headers_copy = headers, body_copy = body;
+    if (!tureen::Runtime::post_main(
+            [self, method_copy, target_copy, label, headers_copy, body_copy, done_ptr]() mutable {
+              uint64_t wid = 0;
+              if (!label.empty()) {
+                if (auto id = self->rt.window_by_label(label)) wid = *id;
+              }
+              if (!wid) {
+                auto ws = self->rt.windows();
+                if (!ws.empty()) wid = ws.front().id;
+              }
+              if (!wid) {
+                (*done_ptr)(404, "Content-Type: text/plain\r\n", "not found\n");
+                return;
+              }
+              std::string url = "tureen://app" + target_copy;
+              self->rt.handle_dev_http(wid, method_copy, url, headers_copy, body_copy,
+                                       [done_ptr](int status, const std::string &h, const std::string &b) {
+                                         (*done_ptr)(status, h, b);
+                                       });
+            })) {
+      (*done_ptr)(503, "Content-Type: text/plain\r\n", "dev runtime stopping\n");
+    }
+  }
+
   // Starts the loopback fallback only for a page served from TUREEN_DEV_URL.
   // App-scheme dev pages use the same scheme route as production and need no
   // listener.
@@ -266,7 +320,11 @@ class DevHost {
     if (dev_url.empty()) return true;
     asset_server = std::make_unique<tureen::dev::AssetServer>(
         tureen::dev::AssetServer::make_token(), dev_url,
-        [this](const std::string &path) { return asset_allowed(path); });
+        [this](const std::string &path) { return asset_allowed(path); },
+        [this](const std::string &method, const std::string &target, const std::string &headers,
+               const std::string &body, tureen::dev::AssetServer::BridgeDone done) {
+          bridge_http(method, target, headers, body, std::move(done));
+        });
     if (!asset_server->start(error)) {
       asset_server.reset();
       return false;

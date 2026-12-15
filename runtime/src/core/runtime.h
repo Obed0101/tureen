@@ -302,6 +302,11 @@ class Runtime {
   void add_init_script(std::string js);
   // Document-start adapter around invoke, installed only by a test runtime.
   void set_test_invoke_adapter(std::string expression);
+  // Dev loopback HTTP bridge: handles /__tureen/call, /upload and /stream/*
+  // for a window (used by dev runtimes whose page origin is a Vite server).
+  void handle_dev_http(uint64_t window_id, const std::string &method, const std::string &url,
+                       const std::string &headers, const std::string &body,
+                       std::function<void(int, const std::string &, const std::string &)> done);
   bool eval_in_window(uint64_t window_id, const std::string &js);
   // PNG of the visible content; `done` runs once on the main thread.
   bool snapshot_window(uint64_t window_id, std::function<void(bool ok, std::string png)> done);

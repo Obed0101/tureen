@@ -1165,9 +1165,14 @@ for one chunk:
   aborts every open input with one terminal outcome. Input streams share the
   stream idle timeout and the call-context Streaming lifetime.
 - No new listener or socket is added; the byte channel remains the existing
-  same-origin custom-scheme route. The generated bindings strip stream
-  parameters from JSON args, pass them through `options.streams`, and map
-  input declarations to
+  same-origin custom-scheme route. In `tureen dev` with a Vite-style page
+  origin, the browser cannot reach the custom scheme directly: the bridge
+  uses the existing token-protected loopback dev server for
+  `/__tureen/call`, `/__tureen/upload` and `/__tureen/stream/*`, sends the
+  window label in `X-Tureen-Window`, and the runtime dispatches those routes
+  through the same scheme logic on the main thread (with CORS preflight
+  support). The generated bindings strip stream parameters from JSON args,
+  pass them through `options.streams`, and map input declarations to
   `ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob`.
 
 The Linux WebKitGTK example uploads a lazy stream larger than the stream

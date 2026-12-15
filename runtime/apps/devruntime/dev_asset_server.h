@@ -9,8 +9,10 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -21,6 +23,11 @@ class AssetServer {
   // Returns true if the absolute path may be read. The server calls it for the
   // requested path and again for the resolved path.
   using Authorizer = std::function<bool(const std::string &path)>;
+  // Handles a token-protected /__tureen/* byte-channel route on a worker
+  // thread; calls done with status, header lines and body.
+  using BridgeDone = std::function<void(int status, std::string headers, std::string body)>;
+  using BridgeHandler = std::function<void(const std::string &method, const std::string &target,
+                                           const std::string &headers, const std::string &body, BridgeDone done)>;
 
   struct Response {
     int status = 400;
@@ -28,7 +35,7 @@ class AssetServer {
     std::string body;     // ignored for HEAD by the writer
   };
 
-  AssetServer(std::string token, std::string allow_origin, Authorizer authorize);
+  AssetServer(std::string token, std::string allow_origin, Authorizer authorize, BridgeHandler bridge = {});
   ~AssetServer();
   AssetServer(const AssetServer &) = delete;
   AssetServer &operator=(const AssetServer &) = delete;
@@ -59,6 +66,10 @@ class AssetServer {
   std::string token_;
   std::string allow_origin_;
   Authorizer authorize_;
+  BridgeHandler bridge_;
+  std::mutex workers_mu_;
+  std::condition_variable workers_cv_;
+  int active_workers_ = 0;
   std::intptr_t listener_ = -1;
   int port_ = 0;
   std::atomic<bool> stop_{false};

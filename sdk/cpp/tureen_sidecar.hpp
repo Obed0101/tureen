@@ -818,7 +818,9 @@ class Sidecar {
     c.invoked = true;
     handler_(c);
     c.handler_done = true;
-    if (!c.deferred) finish_call(c);
+    // A deferred handler may still set an immediate result (or fail) before
+    // returning; send that one terminal result instead of waiting forever.
+    if (!c.deferred || c.has_value || c.has_error || c.has_bytes) finish_call(c);
   }
 
   bool handle_binary(const Frame &f) {

@@ -11,7 +11,7 @@ const source = fs.readFileSync(
   "utf8",
 );
 
-function load(fetchImpl, onMessage) {
+function load(fetchImpl, onMessage, globals = {}) {
   const window = {
     webkit: { messageHandlers: { tureen: { postMessage: (text) => onMessage(text) } } },
   };
@@ -22,6 +22,7 @@ function load(fetchImpl, onMessage) {
     TypeError, Uint8Array, ArrayBuffer, Blob, ReadableStream, Response,
     fetch: fetchImpl,
     encodeURIComponent,
+    ...globals,
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: "bridge.js" });
@@ -238,4 +239,137 @@ test("a pull arriving before the prior POST response resolves is queued", async 
   await tick();
   resolveCall();
   await call;
+});
+
+test("empty source chunks are skipped and never sent as zero non-LAST frames", async () => {
+  let resolveCall;
+  const sent = [];
+  const posts = [];
+  const window = load(async (url, init) => {
+    posts.push({ url, body: new Uint8Array(init.body) });
+    return new Response(null, { status: 204 });
+  }, (text) => {
+    const msg = JSON.parse(text);
+    sent.push(msg);
+    if (msg.k === "call") return new Promise((resolve) => { resolveCall = () => resolve(JSON.stringify({ k: "result", id: msg.id, ok: true, value: {} })); });
+    return Promise.resolve("null");
+  });
+  let pulls = 0;
+  const source = new ReadableStream({
+    pull(c) {
+      pulls++;
+      if (pulls <= 3) c.enqueue(new Uint8Array(0));
+      else if (pulls === 4) c.enqueue(new Uint8Array([1, 2, 3]));
+      else c.close();
+    },
+  }, { highWaterMark: 0 });
+  const call = window.__tureen.invoke("echo.upload", {}, { streams: { data: source } });
+  await tick();
+  const id = sent.find((m) => m.k === "call").id;
+  window.__tureen_recv({ k: "upload-pull", call: id, port: "data", chunkBytes: 4096 });
+  await tick();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.length, 3);
+  assert.ok(posts[0].url.includes("last=0"));
+  window.__tureen_recv({ k: "upload-pull", call: id, port: "data", chunkBytes: 4096 });
+  await tick();
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].body.length, 0);
+  assert.ok(posts[1].url.includes("last=1"));
+  for (const post of posts.slice(0, -1)) assert.notEqual(post.body.length, 0, "zero non-LAST frame");
+  resolveCall();
+  await call;
+});
+
+test("an endless empty source reports a clear limit error", async () => {
+  let resolveCall;
+  const sent = [];
+  const window = load(async () => new Response(null, { status: 204 }), (text) => {
+    const msg = JSON.parse(text);
+    sent.push(msg);
+    if (msg.k === "call") return new Promise((resolve) => { resolveCall = () => resolve(JSON.stringify({ k: "result", id: msg.id, ok: true, value: {} })); });
+    return Promise.resolve("null");
+  });
+  const source = new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(0)); } }, { highWaterMark: 0 });
+  const call = window.__tureen.invoke("echo.upload", {}, { streams: { data: source } });
+  await tick();
+  const id = sent.find((m) => m.k === "call").id;
+  window.__tureen_recv({ k: "upload-pull", call: id, port: "data", chunkBytes: 4096 });
+  for (let i = 0; i < 100 && !sent.some((m) => m.k === "upload-error"); i++) await tick();
+  const err = sent.find((m) => m.k === "upload-error");
+  assert.ok(err);
+  assert.equal(err.code, "E_LIMIT");
+  resolveCall();
+  await call;
+});
+
+test("upload HTTP 409 is reported while 410 is silent", async () => {
+  for (const [status, expectError] of [[409, "E_BUSY"], [410, null]]) {
+    let resolveCall;
+    const sent = [];
+    const window = load(async () => new Response(null, { status }), (text) => {
+      const msg = JSON.parse(text);
+      sent.push(msg);
+      if (msg.k === "call") return new Promise((resolve) => { resolveCall = () => resolve(JSON.stringify({ k: "result", id: msg.id, ok: true, value: {} })); });
+      return Promise.resolve("null");
+    });
+    const call = window.__tureen.invoke("echo.upload", {}, { streams: { data: new Uint8Array([1]) } });
+    await tick();
+    const id = sent.find((m) => m.k === "call").id;
+    window.__tureen_recv({ k: "upload-pull", call: id, port: "data", chunkBytes: 4096 });
+    await tick();
+    await tick();
+    const err = sent.find((m) => m.k === "upload-error");
+    if (expectError) {
+      assert.ok(err, "expected upload-error for " + status);
+      assert.equal(err.code, expectError);
+    } else {
+      assert.equal(err, undefined, "410 should be silent");
+    }
+    resolveCall();
+    await call;
+  }
+});
+
+test("dev origin uses the token-protected loopback base and window header", async () => {
+  const token = "0123456789abcdef0123456789abcdef";
+  const seen = [];
+  let resolveCall;
+  const sent = [];
+  const window = load(async (url, init) => {
+    seen.push({ url, headers: init.headers || {} });
+    if (url.includes("/upload?")) return new Response(null, { status: 204 });
+    if (url.includes("/call?")) return new Response(new Uint8Array([9]), { status: 200, headers: { "x-tureen-ok": "1" } });
+    return new Response(new Uint8Array([9]), { status: 200, headers: { "x-tureen-last": "1" } });
+  }, (text) => {
+    const msg = JSON.parse(text);
+    sent.push(msg);
+    if (msg.k === "call") return new Promise((resolve) => { resolveCall = () => resolve(JSON.stringify({ k: "result", id: msg.id, ok: true, value: {} })); });
+    return Promise.resolve("null");
+  }, {
+    __TUREEN_DEV_ASSET_ORIGIN: "http://127.0.0.1:4321",
+    __TUREEN_DEV_ASSET_TOKEN: token,
+    __tureen_label: "main",
+  });
+  const call = window.__tureen.invoke("hello.upload", {}, { streams: { data: new Uint8Array([1]) } });
+  await tick();
+  const id = sent.find((m) => m.k === "call").id;
+  window.__tureen_recv({ k: "upload-pull", call: id, port: "data", chunkBytes: 4096 });
+  await tick();
+  assert.ok(seen[0].url.startsWith(`http://127.0.0.1:4321/${token}/__tureen/upload?`));
+  assert.equal(seen[0].headers["X-Tureen-Window"], "main");
+  resolveCall();
+  await call;
+  // Output stream pulls use the same dev base and window header.
+  const reader = window.__tureen.stream(3).getReader();
+  const chunk = await reader.read();
+  assert.deepEqual(Array.from(chunk.value), [9]);
+  assert.ok(seen[1].url.startsWith(`http://127.0.0.1:4321/${token}/__tureen/stream/3/0?ack=0`));
+  assert.equal(seen[1].headers["X-Tureen-Window"], "main");
+  // Byte-channel binary call uses the dev base and header too.
+  seen.length = 0;
+  const bin = await window.__tureen.invoke("hello.reverse", {}, { body: new Uint8Array([1]), binary: true });
+  assert.deepEqual(Array.from(bin), [9]);
+  assert.ok(seen[0].url.startsWith(`http://127.0.0.1:4321/${token}/__tureen/call?env=`));
+  assert.equal(seen[0].headers["X-Tureen-Window"], "main");
 });

@@ -368,7 +368,8 @@
               "stall",
               "error",
               "partial",
-              "earlyResult"
+              "earlyResult",
+              "lateCredit"
             ]
           },
           "partialBytes": {

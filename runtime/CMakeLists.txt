@@ -562,6 +562,10 @@ if(TUREEN_CLI AND TUREEN_TESTS)
           -s "-screen 0 1280x800x24" python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/plugin_dev_reload.py"
           $<TARGET_FILE:tureen> $<TARGET_FILE:tureen-dev-runtime> $<TARGET_FILE:tureen-test-sidecar>
           "${CMAKE_CURRENT_SOURCE_DIR}/tests/sidecar")
+        add_test(NAME cli_plugin_dev_origin COMMAND ${TUREEN_DBUS_RUN_SESSION} -- ${TUREEN_XVFB_RUN} -a
+          -s "-screen 0 1280x800x24" python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/plugin_dev_origin.py"
+          $<TARGET_FILE:tureen> $<TARGET_FILE:tureen-dev-runtime> $<TARGET_FILE:tureen-example-hello-sidecar>
+          "${CMAKE_CURRENT_SOURCE_DIR}/../examples/native-extensions/hello")
       endif()
     endif()
   endif()

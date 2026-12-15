@@ -38,9 +38,9 @@ struct PluginCatalog {
 // package manifests and ops files are still validated (used by permissions
 // explain and doctor diagnostics).
 bool resolve_plugins(const std::string &project, const Manifest &m, std::vector<ResolvedPlugin> &out, Error &err,
-                     bool require_lock, bool allow_input_streams = false);
+                     bool require_lock);
 bool load_plugin_catalog(const std::string &project, const Manifest &m, PluginCatalog &cat, Error &err,
-                         bool require_lock, bool allow_input_streams = false);
+                         bool require_lock);
 // Validate capability permission names against core and loaded plugin
 // permissions (unknown plugin permissions are configuration errors).
 bool validate_plugin_capabilities(const Manifest &m, const PluginCatalog &cat, std::string &error);

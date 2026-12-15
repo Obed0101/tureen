@@ -25,10 +25,23 @@ namespace fs = std::filesystem;
 namespace {
 
 bool is_inside(const std::string &root, const std::string &path) {
+#if defined(_WIN32)
+  auto fold = [](char c) {
+    if (c == '/') c = '\\';
+    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  };
+  if (path.size() < root.size()) return false;
+  for (size_t i = 0; i < root.size(); i++)
+    if (fold(path[i]) != fold(root[i])) return false;
+  if (path.size() == root.size()) return true;
+  char next = path[root.size()];
+  return next == '/' || next == '\\';
+#else
   if (path == root) return true;
   if (path.size() <= root.size() || path.compare(0, root.size(), root) != 0) return false;
   char next = path[root.size()];
   return next == '/' || next == '\\';
+#endif
 }
 
 std::optional<std::string> canonical_inside(const std::string &root, const std::string &path) {
@@ -59,7 +72,7 @@ bool hash_bytes(const std::string &bytes, uint64_t &size, std::string &hash) {
 }
 
 bool resolve_package(const std::string &project_canon, const PluginSpec &spec, ResolvedPlugin &out,
-                     bool allow_input_streams, std::string &error) {
+                     std::string &error) {
   out = ResolvedPlugin{};
   out.spec = spec;
   std::string dir;
@@ -260,6 +273,24 @@ std::string pascal(const std::string &s) {
   return o;
 }
 
+bool ts_identifier(std::string_view s) {
+  if (s.empty()) return false;
+  unsigned char c0 = static_cast<unsigned char>(s[0]);
+  if (!(std::isalpha(c0) || c0 == '_' || c0 == '$')) return false;
+  for (size_t i = 1; i < s.size(); i++) {
+    unsigned char c = static_cast<unsigned char>(s[i]);
+    if (!(std::isalnum(c) || c == '_' || c == '$')) return false;
+  }
+  return true;
+}
+
+std::string ts_prop_name(const std::string &s) {
+  if (ts_identifier(s)) return s;
+  std::string o;
+  json::write_string(o, s);
+  return o;
+}
+
 std::string ts_schema(const plugin::Schema &s, int indent, bool result_ctx, bool raw_result) {
   auto type_of = [&](const plugin::Schema &x, int ind, bool res, bool raw) -> std::string {
     if (x.type == "any") return "unknown";
@@ -289,7 +320,7 @@ std::string ts_schema(const plugin::Schema &s, int indent, bool result_ctx, bool
       std::string pad(ind + 2, ' '), o = "{\n";
       for (const auto &p : x.properties) {
         if (p.schema->description.size()) o += pad + "/** " + p.schema->description + " */\n";
-        o += pad + p.name + (p.required ? "" : "?") + ": " + ts_schema(*p.schema, ind + 2, res, raw) + ";\n";
+        o += pad + ts_prop_name(p.name) + (p.required ? "" : "?") + ": " + ts_schema(*p.schema, ind + 2, res, raw) + ";\n";
       }
       return o + std::string(ind, ' ') + "}";
     }
@@ -363,13 +394,16 @@ std::string generate_ts(const plugin::Manifest &m, const plugin::OpsFile &ops, c
       std::string args_expr = has_params ? "params" : "{}";
       std::string stream_opt;
       if (!op.input_streams.empty()) {
-        o << "  const { ";
-        for (size_t i = 0; i < op.input_streams.size(); i++) o << op.input_streams[i] << ", ";
-        o << "...args } = params;\n";
-        args_expr = "args";
+        o << "  const args: Record<string, unknown> = { ...params };\n";
         stream_opt = "streams: { ";
-        for (size_t i = 0; i < op.input_streams.size(); i++)
-          stream_opt += (i ? ", " : "") + op.input_streams[i];
+        for (size_t i = 0; i < op.input_streams.size(); i++) {
+          std::string key;
+          json::write_string(key, op.input_streams[i]);
+          o << "  const _stream" << i << " = params[" << key << "];\n";
+          o << "  delete args[" << key << "];\n";
+          stream_opt += (i ? ", " : "") + ts_prop_name(op.input_streams[i]) + ": _stream" + std::to_string(i);
+        }
+        args_expr = "args";
         stream_opt += " }, ";
       }
       if (op.body) o << "  return invokeBinary(\"" << op.op << "\", " << args_expr
@@ -386,13 +420,16 @@ std::string generate_ts(const plugin::Manifest &m, const plugin::OpsFile &ops, c
     std::string args_expr = has_params ? "params" : "{}";
     std::string opts = "options";
     if (!op.input_streams.empty()) {
-      o << "  const { ";
-      for (size_t i = 0; i < op.input_streams.size(); i++) o << op.input_streams[i] << ", ";
-      o << "...args } = params;\n";
-      args_expr = "args";
+      o << "  const args: Record<string, unknown> = { ...params };\n";
       opts = "{ ...options, streams: { ";
-      for (size_t i = 0; i < op.input_streams.size(); i++)
-        opts += (i ? ", " : "") + op.input_streams[i];
+      for (size_t i = 0; i < op.input_streams.size(); i++) {
+        std::string key;
+        json::write_string(key, op.input_streams[i]);
+        o << "  const _stream" << i << " = params[" << key << "];\n";
+        o << "  delete args[" << key << "];\n";
+        opts += (i ? ", " : "") + ts_prop_name(op.input_streams[i]) + ": _stream" + std::to_string(i);
+      }
+      args_expr = "args";
       opts += " } }";
     }
     std::string call = (use_byte ? "invokeBinary<" : "invoke<") + raw_type + ">(\"" + op.op + "\", " +
@@ -478,7 +515,7 @@ const plugin::CompiledOps::Entry *PluginCatalog::find(std::string_view op) const
 }
 
 bool resolve_plugins(const std::string &project, const Manifest &m, std::vector<ResolvedPlugin> &out, Error &err,
-                     bool require_lock, bool allow_input_streams) {
+                     bool require_lock) {
   out.clear();
   auto root = real_path(project);
   if (!root) {
@@ -503,7 +540,7 @@ bool resolve_plugins(const std::string &project, const Manifest &m, std::vector<
     }
     ResolvedPlugin rp;
     std::string why;
-    if (!resolve_package(*root, spec, rp, allow_input_streams, why)) {
+    if (!resolve_package(*root, spec, rp, why)) {
       err = {"E_CONFIG", "tureen.json: " + why, "run `tureen doctor`", kConfig};
       return false;
     }
@@ -547,9 +584,9 @@ bool resolve_plugins(const std::string &project, const Manifest &m, std::vector<
 }
 
 bool load_plugin_catalog(const std::string &project, const Manifest &m, PluginCatalog &cat, Error &err,
-                         bool require_lock, bool allow_input_streams) {
+                         bool require_lock) {
   cat = PluginCatalog{};
-  if (!resolve_plugins(project, m, cat.resolved, err, require_lock, allow_input_streams)) return false;
+  if (!resolve_plugins(project, m, cat.resolved, err, require_lock)) return false;
   for (const auto &rp : cat.resolved) {
     auto table = std::make_unique<plugin::CompiledOps>();
     std::string why;

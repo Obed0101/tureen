@@ -3,10 +3,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <string_view>
 
@@ -72,12 +74,18 @@ bool token_equal(std::string_view a, std::string_view b) {
 const char *reason_phrase(int status) {
   switch (status) {
     case 200: return "OK";
+    case 204: return "No Content";
     case 206: return "Partial Content";
     case 400: return "Bad Request";
     case 403: return "Forbidden";
     case 404: return "Not Found";
     case 405: return "Method Not Allowed";
+    case 409: return "Conflict";
+    case 410: return "Gone";
+    case 413: return "Payload Too Large";
     case 416: return "Range Not Satisfiable";
+    case 501: return "Not Implemented";
+    case 503: return "Service Unavailable";
     default: return "Internal Server Error";
   }
 }
@@ -130,8 +138,9 @@ std::string AssetServer::make_token() {
   return out;
 }
 
-AssetServer::AssetServer(std::string token, std::string allow_origin, Authorizer authorize)
-    : token_(std::move(token)), allow_origin_(std::move(allow_origin)), authorize_(std::move(authorize)) {}
+AssetServer::AssetServer(std::string token, std::string allow_origin, Authorizer authorize, BridgeHandler bridge)
+    : token_(std::move(token)), allow_origin_(std::move(allow_origin)), authorize_(std::move(authorize)),
+      bridge_(std::move(bridge)) {}
 
 AssetServer::~AssetServer() { stop(); }
 
@@ -141,8 +150,9 @@ std::string AssetServer::common_headers() const {
   std::string h = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
                   "Cross-Origin-Resource-Policy: cross-origin\r\nAccess-Control-Allow-Origin: ";
   h += allow_origin_;
-  h += "\r\nAccess-Control-Allow-Methods: GET, HEAD\r\n"
-       "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n";
+  h += "\r\nAccess-Control-Allow-Methods: GET, HEAD, POST, OPTIONS\r\n"
+       "Access-Control-Allow-Headers: Content-Type, X-Tureen-Window\r\n"
+       "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, x-tureen-ok, x-tureen-last\r\n";
   return h;
 }
 
@@ -319,6 +329,10 @@ void AssetServer::stop() {
     close_socket(static_cast<NativeSocket>(listener_));
     listener_ = -1;
   }
+  {
+    std::unique_lock<std::mutex> lk(workers_mu_);
+    workers_cv_.wait(lk, [this] { return active_workers_ == 0; });
+  }
   port_ = 0;
 #if defined(_WIN32)
   WSACleanup();
@@ -342,8 +356,28 @@ void AssetServer::loop() {
     if (ready <= 0) continue;
     NativeSocket client = ::accept(listener, nullptr, nullptr);
     if (client == kNoSocket) continue;
-    serve(static_cast<std::intptr_t>(client));
-    close_socket(client);
+    {
+      std::lock_guard<std::mutex> lk(workers_mu_);
+      if (stop_.load()) {
+        close_socket(client);
+        break;
+      }
+      active_workers_++;
+    }
+    try {
+      std::thread([this, client] {
+        serve(static_cast<std::intptr_t>(client));
+        close_socket(client);
+        std::lock_guard<std::mutex> lk(workers_mu_);
+        if (active_workers_ > 0) active_workers_--;
+        workers_cv_.notify_all();
+      }).detach();
+    } catch (...) {
+      close_socket(client);
+      std::lock_guard<std::mutex> lk(workers_mu_);
+      if (active_workers_ > 0) active_workers_--;
+      workers_cv_.notify_all();
+    }
   }
 }
 
@@ -353,14 +387,23 @@ void AssetServer::serve(std::intptr_t raw) {
 
   std::string request;
   char buf[4096];
+  size_t header_end = std::string::npos;
   while (request.size() < kMaxRequest) {
     long n = static_cast<long>(::recv(client, buf, static_cast<int>(sizeof buf), 0));
     if (n <= 0) return;
     request.append(buf, static_cast<size_t>(n));
-    if (request.find("\r\n\r\n") != std::string::npos) break;
-    if (request.find("\n\n") != std::string::npos) break;
+    size_t rn = request.find("\r\n\r\n");
+    if (rn != std::string::npos) {
+      header_end = rn + 4;
+      break;
+    }
+    size_t nn = request.find("\n\n");
+    if (nn != std::string::npos) {
+      header_end = nn + 2;
+      break;
+    }
   }
-  if (request.size() >= kMaxRequest) return;
+  if (header_end == std::string::npos || request.size() >= kMaxRequest) return;
 
   size_t line_end = request.find('\n');
   if (line_end == std::string::npos) return;
@@ -377,38 +420,152 @@ void AssetServer::serve(std::intptr_t raw) {
   std::string method = line.substr(0, sp1);
   std::string target = line.substr(sp1 + 1, sp2 - sp1 - 1);
 
-  std::string range;
-  size_t pos = line_end + 1;
-  while (pos < request.size()) {
+  std::string range, headers_raw;
+  size_t content_length = 0;
+  size_t headers_begin = line_end + 1;
+  size_t headers_end = header_end >= 4 && request.compare(header_end - 4, 4, "\r\n\r\n") == 0 ? header_end - 4
+                                                                                                : header_end - 2;
+  if (headers_end > headers_begin) headers_raw = request.substr(headers_begin, headers_end - headers_begin);
+  size_t pos = headers_begin;
+  while (pos < headers_end) {
     size_t end = request.find('\n', pos);
-    if (end == std::string::npos) break;
+    if (end == std::string::npos || end > headers_end) end = headers_end;
     std::string_view header(request.data() + pos, end - pos);
     if (!header.empty() && header.back() == '\r') header.remove_suffix(1);
     size_t colon = header.find(':');
-    if (colon != std::string_view::npos && equals_ci(trim(header.substr(0, colon)), "range"))
-      range.assign(trim(header.substr(colon + 1)));
+    if (colon != std::string_view::npos) {
+      std::string_view name = trim(header.substr(0, colon));
+      std::string_view value = trim(header.substr(colon + 1));
+      if (equals_ci(name, "range")) range.assign(value);
+      if (equals_ci(name, "content-length")) {
+        size_t n = 0;
+        bool ok = !value.empty() && value.size() <= 12;
+        for (char c : value) {
+          if (c < '0' || c > '9') { ok = false; break; }
+          n = n * 10 + static_cast<size_t>(c - '0');
+        }
+        if (!ok || n > (256u << 20)) {
+          Response too = error_response(413, "body too large");
+          std::string out = "HTTP/1.1 413 Payload Too Large\r\n" + too.headers + "Connection: close\r\n\r\n" + too.body;
+          send_all(client, out);
+          return;
+        }
+        content_length = n;
+      }
+    }
     pos = end + 1;
   }
 
-  Prepared p = prepare(method, target, range);
-  std::string out = "HTTP/1.1 " + std::to_string(p.status) + " " + reason_phrase(p.status) + "\r\n" + p.headers +
-                    "Connection: close\r\n\r\n";
-  if (!send_all(client, out)) return;
-  if (method == "HEAD") return;
-  if (!p.file) {
-    send_all(client, p.body);
+  std::string body = request.substr(header_end);
+  while (body.size() < content_length) {
+    long n = static_cast<long>(::recv(client, buf, static_cast<int>(sizeof buf), 0));
+    if (n <= 0) return;
+    body.append(buf, static_cast<size_t>(n));
+  }
+  if (body.size() > content_length) body.resize(content_length);
+
+  auto send_response = [&](int status, const std::string &headers, const std::string &resp_body) {
+    std::string out = "HTTP/1.1 " + std::to_string(status) + " " + reason_phrase(status) + "\r\n" + headers +
+                      "Connection: close\r\n\r\n";
+    if (!send_all(client, out)) return;
+    if (method != "HEAD" && !resp_body.empty()) send_all(client, resp_body);
+  };
+
+  // Parse token and route: /<token>/__tureen/...
+  std::string_view tv(target);
+  std::string_view path = tv, query;
+  size_t q = tv.find('?');
+  if (q != std::string_view::npos) {
+    path = tv.substr(0, q);
+    query = tv.substr(q + 1);
+  }
+  if (method == "OPTIONS") {
+    Response r;
+    r.status = 204;
+    r.headers = common_headers() + "Content-Length: 0\r\n";
+    send_response(204, r.headers, "");
     return;
   }
-  // Large bodies are written in fixed chunks so one request never holds the
-  // whole file in memory. A closed client socket ends the loop.
-  uint8_t chunk[65536];
-  uint64_t off = 0;
-  while (off < p.length) {
-    size_t want = static_cast<size_t>(std::min<uint64_t>(sizeof chunk, p.length - off));
-    if (!p.file->read_into(p.offset + off, chunk, want)) return;
-    if (!send_all(client, reinterpret_cast<const char *>(chunk), want)) return;
-    off += want;
+
+  if (path.size() < 3 || path[0] != '/') return;
+  size_t slash = path.find('/', 1);
+  if (slash == std::string_view::npos) return;
+  std::string_view got = path.substr(1, slash - 1);
+  if (!token_equal(got, token_)) {
+    Response r = error_response(403, "forbidden");
+    send_response(r.status, r.headers, r.body);
+    return;
+  }
+  std::string_view route = path.substr(slash);
+  constexpr std::string_view kTureenRoute = "/__tureen/";
+  if (route.compare(0, kTureenRoute.size(), kTureenRoute) == 0 && route != "/__tureen/file") {
+    if (!bridge_) {
+      Response r = error_response(404, "not found");
+      send_response(r.status, r.headers, r.body);
+      return;
+    }
+    struct Reply {
+      std::mutex mu;
+      std::condition_variable cv;
+      bool done = false;
+      int status = 500;
+      std::string headers, body;
+    };
+    auto reply = std::make_shared<Reply>();
+    std::string route_target(route);
+    if (!query.empty()) route_target += "?" + std::string(query);
+    bridge_(method, route_target, headers_raw, body, [reply](int status, std::string headers, std::string resp_body) {
+      std::lock_guard<std::mutex> lk(reply->mu);
+      if (reply->done) return;
+      reply->status = status;
+      reply->headers = std::move(headers);
+      reply->body = std::move(resp_body);
+      reply->done = true;
+      reply->cv.notify_all();
+    });
+    std::unique_lock<std::mutex> lk(reply->mu);
+    while (!reply->done && !stop_.load())
+      reply->cv.wait_for(lk, std::chrono::milliseconds(25));
+    if (!reply->done) {
+      lk.unlock();
+      Response r = error_response(503, "dev bridge stopping");
+      send_response(r.status, r.headers, r.body);
+      return;
+    }
+    int status = reply->status;
+    std::string headers = common_headers() + reply->headers;
+    if (headers.find("Content-Length:") == std::string::npos)
+      headers += "Content-Length: " + std::to_string(reply->body.size()) + "\r\n";
+    std::string resp_body = std::move(reply->body);
+    lk.unlock();
+    send_response(status, headers, resp_body);
+    return;
+  }
+
+  // Existing asset/file route.
+  Prepared p = prepare(method, std::string(path) + (query.empty() ? "" : "?" + std::string(query)), range);
+  // Drop the duplicated Content-Type/headers? prepare handles file and errors.
+  {
+    std::string headers = p.headers;
+    if (p.status >= 400 && headers.find("Content-Type:") == std::string::npos) {
+      // error_response already set it.
+    }
+    std::string out = "HTTP/1.1 " + std::to_string(p.status) + " " + reason_phrase(p.status) + "\r\n" + headers +
+                      "Connection: close\r\n\r\n";
+    if (!send_all(client, out)) return;
+    if (method == "HEAD") return;
+    if (!p.file) {
+      send_all(client, p.body);
+      return;
+    }
+    uint8_t chunk[65536];
+    uint64_t off = 0;
+    while (off < p.length) {
+      size_t want = static_cast<size_t>(std::min<uint64_t>(sizeof chunk, p.length - off));
+      if (!p.file->read_into(p.offset + off, chunk, want)) return;
+      if (!send_all(client, reinterpret_cast<const char *>(chunk), want)) return;
+      off += want;
+    }
   }
 }
-
 }  // namespace tureen::dev

@@ -78,9 +78,6 @@ struct OpsFile {
 std::optional<Manifest> parse_manifest(std::string_view text, std::string &error);
 std::optional<OpsFile> parse_ops(std::string_view text, const std::string &expected_module, std::string &error);
 bool validate_package(const Manifest &m, const OpsFile &f, std::string &error);
-// M1 gate for the CLI/build: input stream ports are rejected clearly until
-// the bridge's JS-to-native streaming path exists.
-bool validate_m1_features(const OpsFile &f, std::string &error, bool allow_input_streams = false);
 
 // Compiled operation table with stable storage for ops::OpSpec pointers.
 class CompiledOps {
@@ -108,7 +105,6 @@ class CompiledOps {
 
   const Entry *find(std::string_view op) const;
   const std::map<std::string, std::unique_ptr<Entry>> &entries() const { return entries_; }
-  bool has_input_streams() const { return input_streams_; }
   bool has_event(std::string_view name) const;
   bool event_lossless(std::string_view name) const;
   bool validate_event(std::string_view name, const json::Value &payload, std::string &error) const;
@@ -118,7 +114,6 @@ class CompiledOps {
   struct Impl;
   std::unique_ptr<Impl> impl_;
   std::map<std::string, std::unique_ptr<Entry>> entries_;
-  bool input_streams_ = false;
 };
 
 // JSON Schema representation of a parsed plugin schema (for schema ops).

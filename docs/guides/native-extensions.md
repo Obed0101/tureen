@@ -254,14 +254,20 @@ Calls, events and streams:
 - Input streams are pulled from the page only while the sidecar has credit:
   the runtime posts a bounded `upload-pull` request to the bridge, the page
   reads at most `streamChunkBytes` from the source and POSTs one chunk to the
-  app scheme's `/__tureen/upload` route, and the runtime validates the
-  outstanding pull, sequence number and size before forwarding the chunk to
-  the sidecar. `ArrayBuffer`, typed arrays and `Blob` values are chunked in
-  the bridge; a `ReadableStream` advances only on demand. Page abort/error
-  sends `upload-error`/`upload-abort`; sidecar early close (`stream-close`)
-  cancels the page source, and idle input streams time out with `E_TIMEOUT`.
-  A successful result may leave input streams open in the Streaming call
-  context until their `LAST` frame or abort.
+  `/__tureen/upload` route, and the runtime validates the outstanding pull,
+  sequence number and size before forwarding the chunk to the sidecar.
+  `ArrayBuffer`, typed arrays and `Blob` values are chunked in the bridge; a
+  `ReadableStream` advances only on demand. Page abort/error sends
+  `upload-error`/`upload-abort`; sidecar early close (`stream-close`) cancels
+  the page source, and idle input streams time out with `E_TIMEOUT`. A
+  successful result may leave input streams open in the Streaming call
+  context until their `LAST` frame or abort. When the page is served from a
+  Vite dev origin (`frontend.devServer: "vite"` or `devUrl`), the bridge uses
+  the token-protected loopback dev server for the byte channel
+  (`/__tureen/call`, `/__tureen/upload`, `/__tureen/stream/*`) and sends the
+  window label header, so requests do not hit the Vite server. The
+  `cli_plugin_dev_origin` test verifies this routing against a loopback
+  dev-origin page.
 - A successful result may leave output streams open inside the live call
   context; events are delivered only while the context is Active or
   Streaming. Error, cancel, timeout, window close/navigation, crash or

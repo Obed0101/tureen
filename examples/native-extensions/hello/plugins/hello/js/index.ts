@@ -89,8 +89,10 @@ export interface UploadResult {
  * @since 0.6.0 (experimental)
  */
 export function upload(params: UploadParams, options?: CallOptions): Promise<UploadResult> {
-  const { data, ...args } = params;
-  return invoke<UploadResult>("hello.upload", args, { ...options, streams: { data } });
+  const args: Record<string, unknown> = { ...params };
+  const _stream0 = params["data"];
+  delete args["data"];
+  return invoke<UploadResult>("hello.upload", args, { ...options, streams: { data: _stream0 } });
 }
 
 export interface ProgressEvent {

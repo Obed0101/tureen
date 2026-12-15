@@ -7,7 +7,20 @@
   const wk = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tureen;
   const android = window.tureenAndroid;
   const cw = android || (window.chrome && window.chrome.webview);
-  const BASE = "/__tureen/";
+  const baseUrl = () => {
+    const origin = globalThis.__TUREEN_DEV_ASSET_ORIGIN;
+    const token = globalThis.__TUREEN_DEV_ASSET_TOKEN;
+    if (typeof origin === "string" && origin && typeof token === "string" && token)
+      return origin.replace(/\/+$/, "") + "/" + token + "/__tureen/";
+    return "/__tureen/";
+  };
+  const devFetchHeaders = () => {
+    const origin = globalThis.__TUREEN_DEV_ASSET_ORIGIN;
+    const token = globalThis.__TUREEN_DEV_ASSET_TOKEN;
+    if (typeof origin === "string" && origin && typeof token === "string" && token)
+      return { "X-Tureen-Window": String(globalThis.__tureen_label || "") };
+    return {};
+  };
 
   class TureenError extends Error {
     constructor(code, message, details, op) {
@@ -159,11 +172,18 @@
       if (st.offset >= st.pending.length) { st.pending = null; st.offset = 0; }
       return { bytes: piece, last: false };
     }
-    for (let tries = 0; tries < 16; tries++) {
+    let empty = 0;
+    for (;;) {
       const chunk = await st.next();
       if (chunk === null || chunk === undefined) return { bytes: new Uint8Array(0), last: true };
       const bytes = asBytes(chunk);
-      if (bytes.length === 0) continue;
+      if (bytes.length === 0) {
+        // A zero-length frame is only valid with LAST. Empty source chunks are
+        // skipped; yield periodically and fail clearly if a source never ends.
+        if (++empty > 1024) throw new TureenError("E_LIMIT", "stream produced too many empty chunks");
+        if ((empty & 31) === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+        continue;
+      }
       if (bytes.length > max) {
         st.pending = bytes;
         st.offset = max;
@@ -171,7 +191,6 @@
       }
       return { bytes: bytes.slice(), last: false };
     }
-    return { bytes: new Uint8Array(0), last: false };
   }
 
   async function uploadPull(msg) {
@@ -193,13 +212,16 @@
       if (st.aborted) return;
       const query = "call=" + encodeURIComponent(String(call)) + "&port=" + encodeURIComponent(port) +
                     "&seq=" + st.seq + "&last=" + (piece.last ? "1" : "0");
-      const res = await fetch(BASE + "upload?" + query, { method: "POST", body: piece.bytes, cache: "no-store" });
+      const res = await fetch(baseUrl() + "upload?" + query,
+        { method: "POST", body: piece.bytes, cache: "no-store", headers: devFetchHeaders() });
       if (st.aborted) return;
       if (!res.ok) {
         st.aborted = true;
         st.done = true;
         removeUpload(st);
-        if (res.status !== 409 && res.status !== 410)
+        // 410 means the runtime already closed this input stream; any other
+        // status (including 409 sequence/pull mismatch) must reach the runtime.
+        if (res.status !== 410)
           reportUploadError(st, statusCode(res.status), "upload failed with status " + res.status);
         return;
       }
@@ -213,6 +235,14 @@
         st.aborted = true;
         st.done = true;
         removeUpload(st);
+        if (st.reader) {
+          try {
+            const p = st.reader.cancel(e);
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          } catch (_) {
+            /* already errored/closed */
+          }
+        }
         reportUploadError(st, e && e.code ? e.code : "E_IO", e && e.message ? e.message : String(e));
       }
     } finally {
@@ -266,11 +296,12 @@
       if (opts.body === undefined && !opts.binary) return settle(parse(await send(JSON.stringify(env))));
       if (android) throw new TureenError("E_UNSUPPORTED", "no Android byte channel");
       // Byte channel: same-origin POST to the app scheme, no socket.
-      const url = BASE + "call?env=" + encodeURIComponent(JSON.stringify(env));
+      const url = baseUrl() + "call?env=" + encodeURIComponent(JSON.stringify(env));
       const res = await fetch(url, {
         method: "POST",
         body: opts.body === undefined ? new Uint8Array(0) : toBytes(opts.body),
         cache: "no-store",
+        headers: devFetchHeaders(),
       });
       if (res.headers.get("x-tureen-ok") === "1") return new Uint8Array(await res.arrayBuffer());
       if (!res.ok) throw new TureenError("E_INTERNAL", "byte channel status " + res.status);
@@ -326,7 +357,8 @@
   }
 
   const statusCode = (status) =>
-    status === 408 ? "E_TIMEOUT" : status === 410 ? "E_CANCELLED" : status === 413 ? "E_LIMIT" : status === 429 ? "E_LIMIT" :
+    status === 408 ? "E_TIMEOUT" : status === 409 ? "E_BUSY" : status === 410 ? "E_CANCELLED" :
+    status === 413 ? "E_LIMIT" : status === 429 ? "E_LIMIT" :
     status === 502 ? "E_PLUGIN_CRASHED" : status === 506 ? "E_PROTOCOL" :
     status === 404 ? "E_NOT_FOUND" : "E_INTERNAL";
 
@@ -340,7 +372,8 @@
     return new ReadableStream({
       async pull(controller) {
         // Requesting chunk `seq` acknowledges every chunk before it.
-        const res = await fetch(BASE + "stream/" + sid + "/" + seq + "?ack=" + seq, { cache: "no-store" });
+        const res = await fetch(baseUrl() + "stream/" + sid + "/" + seq + "?ack=" + seq,
+          { cache: "no-store", headers: devFetchHeaders() });
         if (!res.ok) {
           done = true;
           controller.error(new TureenError(statusCode(res.status), await res.text()));
@@ -355,7 +388,8 @@
         }
       },
       cancel() {
-        if (!done) fetch(BASE + "stream/" + sid + "/close?ack=" + seq, { cache: "no-store" }).catch(() => {});
+        if (!done) fetch(baseUrl() + "stream/" + sid + "/close?ack=" + seq,
+          { cache: "no-store", headers: devFetchHeaders() }).catch(() => {});
       },
     }, { highWaterMark: 0 });
   }

@@ -277,9 +277,29 @@ with tempfile.TemporaryDirectory() as td:
     check("generated binding accepts stream input union and passes streams option",
           code == 0 and
           "data: ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob" in gen_in_ts and
-          "const { data, ...args } = params;" in gen_in_ts and
-          "streams: { data }" in gen_in_ts and
+          'const _stream0 = params["data"];' in gen_in_ts and
+          "streams: { data: _stream0 }" in gen_in_ts and
           "Input streams: `data`" in gen_in_md, gen_in_ts[gen_in_ts.find("export function upload"):][:500])
+    # Non-identifier property names are quoted in generated TypeScript.
+    weird = root / "weirdprop"
+    shutil.copytree(inapp, weird, symlinks=True)
+    (weird / "tureen.lock").unlink(missing_ok=True)
+    ops_w = json.loads(ops_original)
+    ops_w["ops"].append({
+        "op": "echo.weird", "summary": "Weird input name.", "params": {
+            "type": "object", "properties": {"data-file": {"type": "stream"}}, "required": ["data-file"]},
+        "result": {"type": "object", "properties": {"content-type": {"type": "string"}},
+                   "required": ["content-type"]},
+        "permission": "echo:call", "platforms": ["linux"], "since": "0.6.0", "stability": "experimental"})
+    (weird / "plugins/echo/ops/echo.json").write_text(json.dumps(ops_w, indent=2))
+    gen_w = root / "gen-weird"
+    code, d, _, _ = run(["plugin", "generate", "echo", "--out", str(gen_w)], weird)
+    weird_ts = (gen_w / "js/index.ts").read_text() if (gen_w / "js/index.ts").exists() else ""
+    check("generated TypeScript quotes non-identifier property names",
+          code == 0 and '"data-file": ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | Blob' in weird_ts and
+          'const _stream0 = params["data-file"];' in weird_ts and
+          '"content-type": string;' in weird_ts,
+          weird_ts[weird_ts.find("export function weird"):][:500])
 
     # Strict tureen.json plugins map errors.
     bad = app / "bad"

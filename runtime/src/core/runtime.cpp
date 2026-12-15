@@ -111,13 +111,43 @@ class TaskPool {
 
 // ---- state ----------------------------------------------------------------------
 
+struct SchemeResponder {
+  std::function<void(int, const char *, const char *, const uint8_t *, size_t)> finish;
+  std::function<void(int, const char *)> fail;
+  bool done = false;
+  void ok(int status, const char *mime, const char *headers, const uint8_t *data, size_t len) {
+    if (done) return;
+    done = true;
+    if (finish) finish(status, mime, headers, data, len);
+  }
+  void error(int status, const char *message) {
+    if (done) return;
+    done = true;
+    if (fail) fail(status, message);
+  }
+};
+
+struct SchemeRequestData {
+  std::string method;
+  tureen_scheme_request *pal = nullptr;
+  const uint8_t *dev_body = nullptr;
+  size_t dev_body_len = 0;
+  std::shared_ptr<SchemeResponder> responder;
+  tureen_status read_body(const uint8_t *&data, size_t &len) const {
+    if (pal) return tureen_pal_scheme_body(pal, &data, &len);
+    data = dev_body;
+    len = dev_body_len;
+    return TUREEN_OK;
+  }
+};
+
 struct CallState {
   std::unique_ptr<json::Value> trace;
   int64_t started_ns = 0;
   int64_t id = 0;
   uint64_t window_id = 0;
   tureen_reply *reply = nullptr;            // message channel
-  tureen_scheme_request *scheme = nullptr;  // byte channel
+  std::shared_ptr<SchemeResponder> scheme;  // byte channel
   uint64_t timer = 0;
   std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
   bool done = false;  // main thread only
@@ -149,7 +179,7 @@ struct StreamState {
   bool finished = false;  // last chunk produced
   bool closed = false;
   std::map<uint64_t, Chunk> ready;                      // produced, not requested yet
-  std::map<uint64_t, tureen_scheme_request *> waiting;  // requested, not produced yet
+  std::map<uint64_t, std::shared_ptr<SchemeResponder>> waiting;  // requested, not produced yet
   uint64_t idle_timer = 0;
   std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
   // External (sidecar) streams: chunks are pushed by plugin callbacks and
@@ -687,15 +717,15 @@ struct RuntimeImpl {
       reply_now(c->reply, result_envelope(&id, r));
       c->reply = nullptr;
     } else if (c->scheme) {
+      auto responder = c->scheme;
+      c->scheme.reset();
       if (r.kind == Result::Kind::Bytes) {
-        tureen_pal_scheme_finish(c->scheme, 200, "application/octet-stream", "x-tureen-ok: 1\n",
-                                 reinterpret_cast<const uint8_t *>(r.bytes.data()), r.bytes.size());
+        responder->ok(200, "application/octet-stream", "x-tureen-ok: 1\n",
+                      reinterpret_cast<const uint8_t *>(r.bytes.data()), r.bytes.size());
       } else {
         std::string s = result_envelope(&id, r);
-        tureen_pal_scheme_finish(c->scheme, 200, "application/json", nullptr,
-                                 reinterpret_cast<const uint8_t *>(s.data()), s.size());
+        responder->ok(200, "application/json", nullptr, reinterpret_cast<const uint8_t *>(s.data()), s.size());
       }
-      c->scheme = nullptr;
     }
   }
 
@@ -1250,7 +1280,7 @@ struct RuntimeImpl {
     if (last) s->finished = true;
     auto wit = s->waiting.find(seq);
     if (wit != s->waiting.end()) {
-      tureen_scheme_request *req = wit->second;
+      auto req = wit->second;
       s->waiting.erase(wit);
       s->ready.emplace(seq, std::move(chunk));
       serve_chunk(*w, s, seq, req);
@@ -1260,7 +1290,7 @@ struct RuntimeImpl {
     }
     if (s->finished) {
       for (auto wit2 = s->waiting.begin(); wit2 != s->waiting.end();) {
-        tureen_pal_scheme_fail(wit2->second, 404, "past the end of the stream");
+        wit2->second->error(404, "past the end of the stream");
         wit2 = s->waiting.erase(wit2);
       }
     }
@@ -1456,7 +1486,7 @@ struct RuntimeImpl {
     s->on_credit = nullptr;
     s->on_page_cancel = nullptr;
     cancel_timer(s->idle_timer);
-    for (auto &kv : s->waiting) tureen_pal_scheme_fail(kv.second, fail_status ? fail_status : 410, "stream closed");
+    for (auto &kv : s->waiting) kv.second->error(fail_status ? fail_status : 410, "stream closed");
     s->waiting.clear();
     s->ready.clear();
     w.streams.erase(s->id);
@@ -1469,15 +1499,15 @@ struct RuntimeImpl {
   }
 
   void serve_chunk(WindowState &w, const std::shared_ptr<StreamState> &s, uint64_t seq,
-                   tureen_scheme_request *req) {
+                   const std::shared_ptr<SchemeResponder> &req) {
     auto it = s->ready.find(seq);
     if (it == s->ready.end()) {
       if (s->finished && seq >= s->next_seq) {
-        tureen_pal_scheme_fail(req, 404, "past the end of the stream");
+        req->error(404, "past the end of the stream");
         return;
       }
       if (seq < s->next_seq || s->waiting.count(seq)) {
-        tureen_pal_scheme_fail(req, 409, "chunk already requested");
+        req->error(409, "chunk already requested");
         return;
       }
       s->waiting[seq] = req;
@@ -1486,9 +1516,9 @@ struct RuntimeImpl {
     }
     Chunk c = std::move(it->second);
     s->ready.erase(it);
-    tureen_pal_scheme_finish(req, 200, s->mime.empty() ? "application/octet-stream" : s->mime.c_str(),
-                             c.last ? "x-tureen-last: 1\n" : "x-tureen-last: 0\n",
-                             reinterpret_cast<const uint8_t *>(c.data.data()), c.data.size());
+    req->ok(200, s->mime.empty() ? "application/octet-stream" : s->mime.c_str(),
+            c.last ? "x-tureen-last: 1\n" : "x-tureen-last: 0\n",
+            reinterpret_cast<const uint8_t *>(c.data.data()), c.data.size());
     if (c.last) close_stream(w, s, 0);
   }
 
@@ -1539,7 +1569,7 @@ struct RuntimeImpl {
     if (chunk.last) s->finished = true;
     auto wit = s->waiting.find(seq);
     if (wit != s->waiting.end()) {
-      tureen_scheme_request *req = wit->second;
+      auto req = wit->second;
       s->waiting.erase(wit);
       s->ready.emplace(seq, std::move(chunk));
       serve_chunk(*w, s, seq, req);
@@ -1550,7 +1580,7 @@ struct RuntimeImpl {
     if (s->finished) {
       // Requests beyond the end can never be served.
       for (auto it = s->waiting.begin(); it != s->waiting.end();) {
-        tureen_pal_scheme_fail(it->second, 404, "past the end of the stream");
+        it->second->error(404, "past the end of the stream");
         it = s->waiting.erase(it);
       }
       return;
@@ -1559,7 +1589,22 @@ struct RuntimeImpl {
   }
 
   // ---- scheme ----
-  void scheme_stream(WindowState &w, tureen_scheme_request *req, std::string_view rest, const std::string &query) {
+  SchemeRequestData make_pal_request(tureen_scheme_request *req) {
+    SchemeRequestData d;
+    const char *m = tureen_pal_scheme_method(req);
+    d.method = m ? m : "";
+    d.pal = req;
+    auto responder = std::make_shared<SchemeResponder>();
+    tureen_scheme_request *p = req;
+    responder->finish = [p](int status, const char *mime, const char *headers, const uint8_t *data, size_t len) {
+      tureen_pal_scheme_finish(p, status, mime, headers, data, len);
+    };
+    responder->fail = [p](int status, const char *message) { tureen_pal_scheme_fail(p, status, message); };
+    d.responder = std::move(responder);
+    return d;
+  }
+
+  void scheme_stream(WindowState &w, const SchemeRequestData &req, std::string_view rest, const std::string &query) {
     // rest: "<sid>/<seq>"
     size_t slash = rest.find('/');
     auto parse_u64 = [](std::string_view t, uint64_t &n) {
@@ -1573,7 +1618,7 @@ struct RuntimeImpl {
     };
     uint64_t sid = 0, seq = 0, ack = 0;
     if (slash == std::string_view::npos || !parse_u64(rest.substr(0, slash), sid)) {
-      tureen_pal_scheme_fail(req, 400, "bad stream request");
+      req.responder->error(400, "bad stream request");
       return;
     }
     if (rest.substr(slash + 1) == "close") {
@@ -1587,17 +1632,17 @@ struct RuntimeImpl {
         }
         close_stream(w, it->second, 410);
       }
-      tureen_pal_scheme_finish(req, 204, "text/plain", nullptr, nullptr, 0);
+      req.responder->ok(204, "text/plain", nullptr, nullptr, 0);
       return;
     }
     auto ack_s = query_param(query, "ack");
     if (!ack_s || !parse_u64(*ack_s, ack) || !parse_u64(rest.substr(slash + 1), seq)) {
-      tureen_pal_scheme_fail(req, 400, "bad stream request");
+      req.responder->error(400, "bad stream request");
       return;
     }
     auto it = w.streams.find(sid);
     if (it == w.streams.end()) {
-      tureen_pal_scheme_fail(req, 404, "no such stream");
+      req.responder->error(404, "no such stream");
       return;
     }
     auto s = it->second;
@@ -1613,7 +1658,7 @@ struct RuntimeImpl {
     }
     if (ack > s->next_seq || ack > seq || seq >= ack + lim.stream_window) {
       stats.credit_violations++;
-      tureen_pal_scheme_fail(req, 429, "E_LIMIT credit");
+      req.responder->error(429, "E_LIMIT credit");
       return;
     }
     if (ack > s->acked) {
@@ -1624,14 +1669,13 @@ struct RuntimeImpl {
     }
     cancel_timer(s->idle_timer);
     s->idle_timer = start_timer(lim.stream_idle_ms, TimerKind::StreamIdle, w.id, s->id);
-    serve_chunk(w, s, seq, req);
+    serve_chunk(w, s, seq, req.responder);
     if (!s->closed) pump(w, s);  // the new ack may have opened credit
   }
 
-  void scheme_upload(WindowState &w, tureen_scheme_request *req, const std::string &query) {
-    const char *method = tureen_pal_scheme_method(req);
-    if (!method || std::strcmp(method, "POST") != 0) {
-      tureen_pal_scheme_fail(req, 405, "POST only");
+  void scheme_upload(WindowState &w, const SchemeRequestData &req, const std::string &query) {
+    if (req.method != "POST") {
+      req.responder->error(405, "POST only");
       return;
     }
     auto parse_u64 = [](const std::string &text, uint64_t &n) {
@@ -1648,7 +1692,7 @@ struct RuntimeImpl {
     uint64_t call_id = 0, seq = 0;
     if (!call_s || !port || !seq_s || !last_s || port->empty() || port->size() > 128 ||
         !parse_u64(*call_s, call_id) || !parse_u64(*seq_s, seq) || (*last_s != "0" && *last_s != "1")) {
-      tureen_pal_scheme_fail(req, 400, "bad upload request");
+      req.responder->error(400, "bad upload request");
       return;
     }
     const bool last = *last_s == "1";
@@ -1664,35 +1708,35 @@ struct RuntimeImpl {
       break;
     }
     if (!found || !input || found->closing || (found->result_received && !found->result_ok)) {
-      tureen_pal_scheme_fail(req, 410, "input stream is closed");
+      req.responder->error(410, "input stream is closed");
       return;
     }
     if (input->closed || input->page_eof) {
-      tureen_pal_scheme_fail(req, 410, "input stream is closed");
+      req.responder->error(410, "input stream is closed");
       return;
     }
     if (!input->pull_in_flight) {
-      tureen_pal_scheme_fail(req, 409, "no upload pull outstanding");
+      req.responder->error(409, "no upload pull outstanding");
       return;
     }
     if (seq != input->next_seq) {
-      tureen_pal_scheme_fail(req, 409, "upload sequence mismatch");
+      req.responder->error(409, "upload sequence mismatch");
       return;
     }
     const uint8_t *data = nullptr;
     size_t len = 0;
-    tureen_status bs = tureen_pal_scheme_body(req, &data, &len);
+    tureen_status bs = req.read_body(data, len);
     if (bs == TUREEN_UNSUPPORTED) {
-      tureen_pal_scheme_fail(req, 501, "request bodies are not available on this engine");
+      req.responder->error(501, "request bodies are not available on this engine");
       return;
     }
     if (bs != TUREEN_OK) {
-      tureen_pal_scheme_fail(req, 400, "cannot read upload chunk");
+      req.responder->error(400, "cannot read upload chunk");
       return;
     }
     if (!found->entry || len > found->entry->model.stream_chunk_bytes) {
       stats.limit_rejects++;
-      tureen_pal_scheme_fail(req, 413, "upload chunk too large");
+      req.responder->error(413, "upload chunk too large");
       return;
     }
     std::string chunk(reinterpret_cast<const char *>(data), len);
@@ -1710,22 +1754,21 @@ struct RuntimeImpl {
         !found->plugin->supervisor->write_input_chunk(found->host_call_id, input->sidecar_stream, std::move(chunk), last,
                                                        err)) {
       int status = err.code == code::kCancelled ? 410 : err.code == code::kLimit ? 413 : 409;
-      tureen_pal_scheme_fail(req, status, err.message.empty() ? "cannot write input chunk" : err.message.c_str());
+      req.responder->error(status, err.message.empty() ? "cannot write input chunk" : err.message.c_str());
       return;
     }
-    tureen_pal_scheme_finish(req, 204, "text/plain", nullptr, nullptr, 0);
+    req.responder->ok(204, "text/plain", nullptr, nullptr, 0);
   }
 
-  void scheme_call(WindowState &w, tureen_scheme_request *req, const std::string &query) {
-    const char *method = tureen_pal_scheme_method(req);
-    if (!method || std::strcmp(method, "POST") != 0) {
-      tureen_pal_scheme_fail(req, 405, "POST only");
+  void scheme_call(WindowState &w, const SchemeRequestData &req, const std::string &query) {
+    if (req.method != "POST") {
+      req.responder->error(405, "POST only");
       return;
     }
     auto env = query_param(query, "env");
     auto fail_json = [&](const json::Value *id, const char *c, const char *m) {
       std::string s = result_envelope(id, Result::error(c, m));
-      tureen_pal_scheme_finish(req, 200, "application/json", nullptr, reinterpret_cast<const uint8_t *>(s.data()),
+      req.responder->ok(200, "application/json", nullptr, reinterpret_cast<const uint8_t *>(s.data()),
                                s.size());
     };
     if (!env) {
@@ -1745,7 +1788,7 @@ struct RuntimeImpl {
     }
     const uint8_t *data = nullptr;
     size_t len = 0;
-    tureen_status bs = tureen_pal_scheme_body(req, &data, &len);
+    tureen_status bs = req.read_body(data, len);
     if (bs == TUREEN_UNSUPPORTED) {
       fail_json(e.id, code::kUnsupported, "request bodies are not available on this engine");
       return;
@@ -1756,7 +1799,7 @@ struct RuntimeImpl {
       return;
     }
     auto c = std::make_shared<CallState>();
-    c->scheme = req;
+    c->scheme = req.responder;
     if (len) c->body.assign(reinterpret_cast<const char *>(data), len);
     dispatch_call(w, e, std::move(c), "tureen://app");
   }
@@ -3142,16 +3185,19 @@ void Runtime::handle_scheme(tureen_window *pw, tureen_scheme_request *req) {
   if (path.compare(0, kIpc.size(), kIpc) == 0) {
     std::string_view rest = std::string_view(path).substr(kIpc.size());
     if (rest == "call") {
-      im.scheme_call(*w, req, query);
+      auto exchange = im.make_pal_request(req);
+      im.scheme_call(*w, exchange, query);
       return;
     }
     if (rest == "upload") {
-      im.scheme_upload(*w, req, query);
+      auto exchange = im.make_pal_request(req);
+      im.scheme_upload(*w, exchange, query);
       return;
     }
     constexpr std::string_view kStream = "stream/";
     if (rest.substr(0, kStream.size()) == kStream) {
-      im.scheme_stream(*w, req, rest.substr(kStream.size()), query);
+      auto exchange = im.make_pal_request(req);
+      im.scheme_stream(*w, exchange, rest.substr(kStream.size()), query);
       return;
     }
     if (rest == "file") {
@@ -3162,6 +3208,62 @@ void Runtime::handle_scheme(tureen_window *pw, tureen_scheme_request *req) {
     return;
   }
   im.scheme_asset(req, path);
+}
+
+void Runtime::handle_dev_http(uint64_t window_id, const std::string &method, const std::string &url,
+                              const std::string &headers, const std::string &body,
+                              std::function<void(int, const std::string &, const std::string &)> done) {
+  (void)headers;
+  RuntimeImpl &im = *impl_;
+  WindowState *w = im.window(window_id);
+  if (!w) {
+    done(404, "Content-Type: text/plain\r\n", "not found\n");
+    return;
+  }
+  std::string path, query;
+  if (!split_app_url(url, path, query)) {
+    done(404, "Content-Type: text/plain\r\n", "not found\n");
+    return;
+  }
+  constexpr std::string_view kIpc = "/__tureen/";
+  if (path.compare(0, kIpc.size(), kIpc) != 0) {
+    done(404, "Content-Type: text/plain\r\n", "not found\n");
+    return;
+  }
+  std::string_view rest = std::string_view(path).substr(kIpc.size());
+  auto responder = std::make_shared<SchemeResponder>();
+  responder->finish = [done](int status, const char *mime, const char *h, const uint8_t *data, size_t len) {
+    std::string out_headers;
+    if (mime && *mime) out_headers += std::string("Content-Type: ") + mime + "\r\n";
+    if (h) {
+      for (const char *p = h; *p;) {
+        const char *nl = std::strchr(p, '\n');
+        size_t n = nl ? static_cast<size_t>(nl - p) : std::strlen(p);
+        while (n && p[n - 1] == '\r') n--;
+        if (n) out_headers.append(p, n).append("\r\n");
+        p += n + (nl ? 1 : 0);
+        if (!nl) break;
+      }
+    }
+    std::string out_body;
+    if (data && len) out_body.assign(reinterpret_cast<const char *>(data), len);
+    done(status, out_headers, out_body);
+  };
+  responder->fail = [done](int status, const char *message) {
+    std::string b = message ? message : "";
+    b += "\n";
+    done(status, "Content-Type: text/plain\r\n", b);
+  };
+  SchemeRequestData exchange;
+  exchange.method = method;
+  exchange.dev_body = reinterpret_cast<const uint8_t *>(body.data());
+  exchange.dev_body_len = body.size();
+  exchange.responder = responder;
+  constexpr std::string_view kStream = "stream/";
+  if (rest == "call") im.scheme_call(*w, exchange, query);
+  else if (rest == "upload") im.scheme_upload(*w, exchange, query);
+  else if (rest.substr(0, kStream.size()) == kStream) im.scheme_stream(*w, exchange, rest.substr(kStream.size()), query);
+  else responder->error(404, "not found");
 }
 
 bool Runtime::handle_navigate(tureen_window *, const char *url) {

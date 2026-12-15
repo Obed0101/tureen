@@ -173,7 +173,9 @@ TEST(registry_generation_and_staging) {
 #endif
   std::vector<PluginBuildInfo> infos;
   std::string registry;
-  CHECK(build_plugin_registry(app.string(), *m, host_target, "", infos, registry, e));
+  bool reg_ok = build_plugin_registry(app.string(), *m, host_target, "", infos, registry, e);
+  if (!reg_ok) std::fprintf(stderr, "build_plugin_registry failed: %s: %s\n", e.code.c_str(), e.message.c_str());
+  CHECK(reg_ok);
   CHECK(infos.size() == 1 && infos[0].binary_rel == host_binary_rel);
   auto reg = json::parse(registry);
   CHECK(reg.ok() && reg.value.get("plugins") && reg.value.get("plugins")->items().size() == 1);

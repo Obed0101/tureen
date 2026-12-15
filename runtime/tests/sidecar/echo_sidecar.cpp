@@ -8,8 +8,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 #include <deque>
 #include <map>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -125,6 +127,7 @@ struct Sidecar {
     bool result_sent = false;
     bool sent_stream_close = false;
     bool ack_received = false;
+    bool delayed_credit = false;
   };
   std::map<uint64_t, UploadState> uploads;
   std::map<uint32_t, uint64_t> upload_stream_to_call;
@@ -285,6 +288,18 @@ struct Sidecar {
     u.bytes += static_cast<int64_t>(payload.size());
     u.chunks++;
     for (unsigned char c : payload) u.checksum = u.checksum * 31u + c;
+    if (u.mode == "lateCredit" && !u.delayed_credit) {
+      u.delayed_credit = true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    }
+    if (u.mode == "lateCredit" && !last) {
+      json::Value cr = json::Value::object();
+      cr.set("k", json::Value::string("stream-credit"));
+      cr.set("stream", json::Value::number(static_cast<int64_t>(h.stream)));
+      cr.set("n", json::Value::number(1));
+      send_control(cr);
+      return;
+    }
     if (u.mode == "error" && !u.result_sent) {
       u.result_sent = true;
       send_error(u.call_id, "E_IO", "upload failed");

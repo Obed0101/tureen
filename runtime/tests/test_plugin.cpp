@@ -341,7 +341,7 @@ struct DirectSupervisor {
 };
 
 const char *kHelperOps =
-    R"({"module":"helper","summary":"x","tier":"plugin","permissions":{"helper:call":"x"},"ops":[{"op":"helper.ping","summary":"x","params":{"type":"object","properties":{"text":{"type":"string"}}},"result":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"permission":"helper:call","platforms":["linux","macos","windows"],"since":"0.6.0","stability":"experimental"},{"op":"helper.body","summary":"x","params":{"type":"object","properties":{}},"result":{"type":"object","properties":{"len":{"type":"integer"}},"required":["len"]},"permission":"helper:call","platforms":["linux","macos","windows"],"body":true,"since":"0.6.0","stability":"experimental"}]})";
+    R"({"module":"helper","summary":"x","tier":"plugin","permissions":{"helper:call":"x"},"ops":[{"op":"helper.deferFail","summary":"x","params":{"type":"object","properties":{}},"result":{"type":"null"},"permission":"helper:call","platforms":["linux","macos","windows"],"since":"0.6.0","stability":"experimental"},{"op":"helper.deferOk","summary":"x","params":{"type":"object","properties":{}},"result":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"permission":"helper:call","platforms":["linux","macos","windows"],"since":"0.6.0","stability":"experimental"},{"op":"helper.ping","summary":"x","params":{"type":"object","properties":{"text":{"type":"string"}}},"result":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"permission":"helper:call","platforms":["linux","macos","windows"],"since":"0.6.0","stability":"experimental"},{"op":"helper.body","summary":"x","params":{"type":"object","properties":{}},"result":{"type":"object","properties":{"len":{"type":"integer"}},"required":["len"]},"permission":"helper:call","platforms":["linux","macos","windows"],"body":true,"since":"0.6.0","stability":"experimental"}]})";
 
 
 struct UploadPump {
@@ -446,7 +446,6 @@ TEST(model_validation) {
   CHECK(man.has_value());
   if (ops && man) {
     CHECK(plugin::validate_package(*man, *ops, err));
-    CHECK(plugin::validate_m1_features(*ops, err));
     plugin::CompiledOps compiled;
     CHECK(compiled.build("echo", *ops, err));
     const auto *call = compiled.find("echo.call");
@@ -481,7 +480,6 @@ TEST(model_validation) {
         R"({"module":"t","summary":"x","tier":"plugin","permissions":{"t:p":"x"},"ops":[{"op":"t.a","summary":"x","params":{"type":"object","properties":{"s":{"type":"stream"}},"required":["s"]},"result":{"type":"null"},"permission":"t:p","platforms":["linux"],"since":"0.6.0","stability":"experimental"}]})",
         "t", e);
     CHECK(input_ops.has_value());
-    if (input_ops) CHECK(plugin::validate_m1_features(*input_ops, e));
   }
   CHECK(bad_ops(R"({"module":"t","summary":"x","tier":"plugin","permissions":{"t:p":"x"},"ops":[{"op":"t.a","summary":"x","params":{"type":"object","properties":{"s":{"type":"stream"},"x":{"type":"string"}},"required":["s","x"]},"result":{"type":"null"},"permission":"t:p","platforms":["linux"],"body":true,"since":"0.6.0","stability":"experimental"}]})"));
   CHECK(bad_ops(R"({"module":"t","summary":"x","tier":"plugin","permissions":{"t:p":"x"},"ops":[{"op":"t.a","summary":"x","params":{"type":"object","properties":{"p":{"type":"string"}},"required":["p"]},"result":{"type":"null"},"permission":"t:p","scope":{"name":"t","kind":"path","param":"p","acceptsUserGrants":["fs:execute"]},"platforms":["linux"],"since":"0.6.0","stability":"experimental"}]})"));
@@ -1484,6 +1482,53 @@ TEST(input_stream_validation_idle_and_navigation) {
     CHECK(!pump.aborts.empty() && pump.aborts[0] == "E_CANCELLED");
     CHECK_EQ(f.rt->stats().calls_alive, 0u);
   }
+}
+
+
+TEST(input_stream_cancel_and_navigation_credit_race) {
+  for (bool navigate : {false, true}) {
+    Fixture f;
+    std::vector<std::string> chunks(4, std::string(4096, 'r'));
+    int t = fake::send(f.w, upload_call_msg(1, R"({"mode":"lateCredit"})"));
+    UploadPump pump(f, 1, chunks);
+    pump.wait_for([&] { return pump.pulls >= 1; }, 2000);
+    // Cancel the call/window before the sidecar's delayed stream-credit is
+    // sent; the credit then arrives after the stream was closed/removed.
+    if (navigate)
+      fake::new_document(f.w);
+    else
+      fake::send(f.w, R"({"k":"cancel","id":1})");
+    CHECK(pump.wait_reply(t, 3000));
+    CHECK(contains(fake::reply(t).value_or(""), "E_CANCELLED"));
+    pump.wait_for([&] { return false; }, 300);
+    CHECK_EQ(f.rt->plugin_state("echo"), std::string("ready"));
+    CHECK(contains(f.call_op("echo.call", R"({"text":"after-race"})", 0, 2),
+                   R"("value":{"text":"after-race"})"));
+  }
+}
+
+
+TEST(sidecar_helper_deferred_sync_result) {
+  DirectSupervisor d(kHelperOps, "helper", TUREEN_TEST_HELPER_SIDECAR);
+  const auto *okop = d.compiled.find("helper.deferOk");
+  const auto *failop = d.compiled.find("helper.deferFail");
+  CHECK(okop && failop);
+  if (!okop || !failop) return;
+  uint64_t id = 0;
+  sidecar::StreamSetup setup;
+  sidecar::CallError err;
+  CHECK(d.sup->start_call(*okop, json::Value::object(), "", id, setup, err));
+  CHECK(d.wait_results(1));
+  auto results = d.snapshot();
+  CHECK(results.size() == 1 && results[0].ok);
+  d.sup->close_call(id);
+  CHECK(d.sup->start_call(*failop, json::Value::object(), "", id, setup, err));
+  CHECK(d.wait_results(2));
+  results = d.snapshot();
+  CHECK(results.size() == 2 && !results[1].ok && results[1].code == "E_BUSY");
+  d.sup->close_call(id);
+  CHECK_EQ(d.sup->state_name(), std::string("ready"));
+  d.sup.reset();
 }
 
 TEST_MAIN

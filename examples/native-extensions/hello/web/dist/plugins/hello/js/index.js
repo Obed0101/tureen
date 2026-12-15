@@ -41,8 +41,10 @@ export function reverse(params = {}, data, options) {
  * @since 0.6.0 (experimental)
  */
 export function upload(params, options) {
-    const { data, ...args } = params;
-    return invoke("hello.upload", args, { ...options, streams: { data } });
+    const args = { ...params };
+    const _stream0 = params["data"];
+    delete args["data"];
+    return invoke("hello.upload", args, { ...options, streams: { data: _stream0 } });
 }
 /**
  * Progress chunks produced by hello.repeat.

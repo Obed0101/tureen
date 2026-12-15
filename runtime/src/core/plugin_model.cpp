@@ -512,12 +512,6 @@ bool validate_package(const Manifest &m, const OpsFile &f, std::string &error) {
   return true;
 }
 
-bool validate_m1_features(const OpsFile &, std::string &, bool) {
-  // M2 implements JS-to-native input stream ports; the old M1 gate is kept as
-  // a compatibility no-op for callers that still pass the feature flag.
-  return true;
-}
-
 // ---- compiled dynamic table -------------------------------------------------------
 
 struct CompiledOps::Impl {
@@ -630,7 +624,6 @@ bool CompiledOps::build(const std::string &plugin_name, const OpsFile &file, std
     return false;
   }
   entries_.clear();
-  input_streams_ = false;
   impl_->strings.clear();
   impl_->schemas.clear();
   impl_->fields.clear();
@@ -672,7 +665,6 @@ bool CompiledOps::build(const std::string &plugin_name, const OpsFile &file, std
     e->spec.platforms = op.platform_mask;
     e->spec.blocking = op.blocking;
     e->spec.body = op.body;
-    if (!op.input_streams.empty()) input_streams_ = true;
     // Keep strings referenced by spec/schema alive in impl_->strings; copy
     // summary/since fields used by Entry point into stable storage above.
     entries_[op.op] = std::move(e);

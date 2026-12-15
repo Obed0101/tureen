@@ -633,6 +633,7 @@ struct Supervisor::Impl : std::enable_shared_from_this<Supervisor::Impl> {
   std::map<uint32_t, uint64_t> stream_to_call;
   std::deque<uint32_t> stream_tombstones;
   std::set<uint32_t> stream_tombstone_set;
+  std::set<uint32_t> input_tombstone_set;
 
   int crash_count = 0;
   Clock::time_point crash_window_start{};
@@ -686,19 +687,24 @@ struct Supervisor::Impl : std::enable_shared_from_this<Supervisor::Impl> {
     }
   }
 
-  void add_tombstone_locked(uint32_t id) {
-    if (stream_tombstone_set.insert(id).second) {
-      stream_tombstones.push_back(id);
-      while (stream_tombstones.size() > 256) {
-        stream_tombstone_set.erase(stream_tombstones.front());
-        stream_tombstones.pop_front();
-      }
+  void add_tombstone_locked(uint32_t id, bool input = false) {
+    if (!stream_tombstone_set.insert(id).second) {
+      if (input) input_tombstone_set.insert(id);
+      return;
+    }
+    stream_tombstones.push_back(id);
+    if (input) input_tombstone_set.insert(id);
+    while (stream_tombstones.size() > 256) {
+      uint32_t old = stream_tombstones.front();
+      stream_tombstone_set.erase(old);
+      input_tombstone_set.erase(old);
+      stream_tombstones.pop_front();
     }
   }
 
   void clear_call_locked(Call &c, bool tombstone_streams) {
     for (auto &kv : c.streams) {
-      if (tombstone_streams) add_tombstone_locked(kv.first);
+      if (tombstone_streams) add_tombstone_locked(kv.first, kv.second->input);
       stream_to_call.erase(kv.first);
       active_streams = active_streams > 0 ? active_streams - 1 : 0;
     }
@@ -1470,7 +1476,7 @@ void Supervisor::Impl::handle_control(std::shared_ptr<Impl> self, const std::sha
         Stream &s = *skv.second;
         s.closed = true;
         s.sender_done = true;
-        add_tombstone_locked(s.id);
+        add_tombstone_locked(s.id, s.input);
       }
       uint64_t host_id = c.host_id;
       if (cb.on_result) out.push_back([cb = cb, host_id, res] { cb.on_result(host_id, res); });
@@ -1530,18 +1536,26 @@ void Supervisor::Impl::handle_control(std::shared_ptr<Impl> self, const std::sha
       }
       Call *owner = nullptr;
       Stream *s = find_stream_locked(static_cast<uint32_t>(st), &owner);
-      if (!s || !s->input) {
+      if (!s) {
+        // Credits for input streams already closed/cancelled can be in flight
+        // until the sidecar processes cancel/stream-close or its terminal
+        // result arrives; bounded input tombstones absorb that race.
+        if (input_tombstone_set.count(static_cast<uint32_t>(st))) return;
+        fail("credit for a non-input or unknown stream");
+        return;
+      }
+      if (!s->input) {
         fail("credit for a non-input or closed stream");
         return;
       }
+      if (owner->cancelled) return;
       if (s->closed) {
-        // A credit sent before the sidecar processed our stream-close can be
-        // in flight; absorb it until the close is acknowledged.
+        // A credit sent before the sidecar processed our stream-close or call
+        // cancel can be in flight; absorb it until the close is acknowledged.
         if (s->abort_sent && !s->abort_acked) return;
         fail("credit for a closed stream");
         return;
       }
-      if (owner->cancelled) return;
       if (s->credit + n > s->window) {
         fail("stream-credit exceeds the stream window");
         return;
@@ -1590,7 +1604,7 @@ void Supervisor::Impl::handle_control(std::shared_ptr<Impl> self, const std::sha
         s->ready_notified = false;
         s->data.clear();
         s->offset = 0;
-        add_tombstone_locked(s->id);
+        add_tombstone_locked(s->id, true);
         Value ack = Value::object();
         ack.set("k", Value::string("stream-close"));
         ack.set("stream", Value::number(static_cast<int64_t>(s->id)));
@@ -1920,10 +1934,13 @@ void Supervisor::cancel_call(uint64_t call_id) {
     s.sender_done = true;
     s.ready_notified = false;
     if (s.input) {
+      s.abort_sent = true;
+      s.abort_acked = false;
+      s.abort_code = "E_CANCELLED";
       s.data.clear();
       s.offset = 0;
     }
-    im.add_tombstone_locked(s.id);
+    im.add_tombstone_locked(s.id, s.input);
     if (!s.input && im.cb.on_stream_error && c.result_received && c.result_ok) {
       uint64_t host_id = c.host_id;
       uint32_t sid = s.id;
@@ -1953,9 +1970,7 @@ void Supervisor::close_call(uint64_t call_id) {
   c.host_closed = true;
   if (c.cancelled && !c.result_received) {
     // Keep a bounded tombstone until the sidecar's terminal result arrives.
-    for (auto &kv : c.streams) {
-      if (!kv.second->input) im.add_tombstone_locked(kv.first);
-    }
+    for (auto &kv : c.streams) im.add_tombstone_locked(kv.first, kv.second->input);
     c.port_streams.clear();
     for (auto &kv : c.streams) im.stream_to_call.erase(kv.first);
     size_t removed = c.streams.size();
