@@ -1530,8 +1530,15 @@ void Supervisor::Impl::handle_control(std::shared_ptr<Impl> self, const std::sha
       }
       Call *owner = nullptr;
       Stream *s = find_stream_locked(static_cast<uint32_t>(st), &owner);
-      if (!s || !s->input || s->closed) {
+      if (!s || !s->input) {
         fail("credit for a non-input or closed stream");
+        return;
+      }
+      if (s->closed) {
+        // A credit sent before the sidecar processed our stream-close can be
+        // in flight; absorb it until the close is acknowledged.
+        if (s->abort_sent && !s->abort_acked) return;
+        fail("credit for a closed stream");
         return;
       }
       if (owner->cancelled) return;

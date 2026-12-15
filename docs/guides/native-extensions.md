@@ -32,7 +32,8 @@ Not implemented or verified yet:
   packages. Desktop WebView engine checks for M2 on Windows and macOS are
   still **UNVERIFIED**; Linux uses WebKitGTK in `cli_plugin_example`.
 - **M4: media-scale benchmark and soak results.** No performance claim is
-  made here.
+  made here; the benchmark needs a reference media sidecar and dedicated
+  disposable benchmark builders under the benchmark methodology.
 - **In-process C ABI loading.** The frozen ABI header remains for later
   trusted low-latency plugins; there is no loader.
 - **OS sandboxing.** A sidecar runs with the user's privileges. Crash and

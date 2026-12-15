@@ -1139,9 +1139,9 @@ TEST(user_grants_extended) {
     o.configure_grants = true;
     o.app_data = dir.path + "/data";
     Fixture f(o);
-    std::string secret = slash_path(o.app_data + "/.tureen/grants.json");
-    CHECK(f.rt->add_session_grant(f.wid, "fs:read", "fs", secret, false) != 0);
-    auto r = f.call_op("echo.path", "{\"path\":\"" + secret + "\"}");
+    std::string private_file = slash_path(o.app_data + "/.tureen/grants.json");
+    CHECK(f.rt->add_session_grant(f.wid, "fs:read", "fs", private_file, false) != 0);
+    auto r = f.call_op("echo.path", "{\"path\":\"" + private_file + "\"}");
     CHECK(contains(r, "E_PERMISSION_DENIED") && contains(r, "reserved-path"));
   }
 #if !defined(_WIN32)

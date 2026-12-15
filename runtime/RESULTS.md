@@ -480,7 +480,7 @@ a Linux development host on 2026-12-15, not yet on the hosted CI matrix.
 | Sidecar protocol/package fuzzer | `fuzz_sidecar` builds and runs in the libFuzzer inventory | **VERIFIED** for the local smoke run; hosted nightly pending | `runtime/fuzz/fuzz_sidecar.cpp` |
 | JS-to-native input stream ports (M2) | Page `ReadableStream`/bytes sources upload through pull-demand `upload-pull` messages and `/__tureen/upload`; sidecar credits, backpressure, page cancel/error, sidecar early close, idle timeout and call/context lifetime covered by `plugin_runtime` (25 cases), `bridge_upload` (5 tests), `cli_plugin` and the WebKitGTK example (2 MiB lazy upload, partial consume, AbortSignal) | **VERIFIED** on Linux; Windows/macOS desktop engine checks **UNVERIFIED** | `runtime/tests/test_plugin.cpp`, `runtime/tests/bridge_upload.mjs`, `runtime/tests/cli/plugin_example.py` |
 | Windows sidecar backend and macOS POSIX run (M3) | Backend code exists; no Windows or macOS run yet in this branch | **UNVERIFIED** | `runtime/src/plugins/sidecar_supervisor.cpp` |
-| Media-scale benchmark (M4) | Not run | **UNVERIFIED** | — |
+| Media-scale benchmark (M4) | Not run in this environment: needs a reference media sidecar and dedicated disposable Linux/macOS/Windows benchmark builders under `BENCHMARK_METHODOLOGY` (1080p/4K frame, chunk/window matrix, CPU/memory/cancellation/crash-recovery reports); local host measurements are not publishable evidence | **UNVERIFIED** | — |
 
 ## Findings during implementation
 
