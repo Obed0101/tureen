@@ -29,7 +29,8 @@ expects a file at `web/index.html`:
 | `bundle.resources` | Array of at most 256 project-relative files or directories. The build copies them under `Contents/Resources` on macOS and under the app root on Linux and Windows, keeping the relative path. |
 | `bundle.icon`, `bundle.copyright` | A project-relative `.icns` file and a single-line copyright string. The build copies the icon into `Contents/Resources` and writes `CFBundleIconFile` and `NSHumanReadableCopyright`. |
 | `bundle.macos` | `minimumSystemVersion` (`LSMinimumSystemVersion`, a dotted version, default `11.0`) and `category` (`LSApplicationCategoryType`, for example `public.app-category.video`). |
-| `$schema`, `plugins` | The parser accepts a string for `$schema` and an object for `plugins`. Acceptance does not load a plugin. |
+| `$schema` | Optional string. |
+| `plugins` | Object mapping plugin names to `{ "path": "plugins/<name>", "start": "lazy" \| "eager" }`. Paths stay inside the project; packages are validated and pinned with `tureen plugin lock`. See [native extensions](native-extensions.md). |
 
 Bundle paths are relative to the project, cannot contain `..`, and must name
 an existing file or directory when you build. `tureen doctor` reports missing

@@ -1,6 +1,6 @@
 # 0017. Sidecar-first native extensions
 
-- Status: **Proposed** (2026-12-15)
+- Status: **Accepted** (2026-12-15)
 - Date: 2026-12-15
 
 ## Context

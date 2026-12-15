@@ -1,9 +1,15 @@
 # Plugin System
 
-Status: **Draft**. [ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)
-proposes the sidecar-first design below. Nothing in this document beyond the
-existing C ABI v1 header is implemented; the sidecar supervisor, protocol,
-package locking and plugin operation registry are **not implemented**.
+Status: **Milestone 1 implemented on Linux** (2026-12-15). [ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)
+defines the sidecar-first design below. The package model, operation
+registry, lockfile v2, `.tpak` format 2, POSIX sidecar host, output streams,
+whole-body/bytes calls, events, generated TypeScript bindings, CLI commands
+and the C++ helper/example are implemented. JS-to-native input stream ports
+(milestone 2), the Windows backend check (milestone 3, backend code written
+but **UNVERIFIED**), the media benchmark (milestone 4) and in-process C ABI
+loading remain **not implemented** or **UNVERIFIED** as described under
+[implementation plan](#implementation-plan). The practical guide is
+[docs/guides/native-extensions.md](../../docs/guides/native-extensions.md).
 
 ## Goals
 
@@ -1360,8 +1366,8 @@ package binaries rather than compiling native code inside `tureen dev`.
 
 ## Implementation plan
 
-Milestones are sequential; each has explicit gates. No runtime or production
-code is added by this design PR.
+Milestones are sequential; each has explicit gates. Milestone 1 is
+implemented; the remaining milestones are tracked below.
 
 ### Milestone 1: Package model, operation registry and POSIX sidecar host
 

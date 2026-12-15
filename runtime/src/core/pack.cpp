@@ -6,7 +6,9 @@ namespace tureen::pack {
 namespace {
 
 constexpr std::string_view kMagic = "TUREENPK";
-constexpr uint32_t kFormat = 1;
+constexpr uint32_t kFormat1 = 1;
+constexpr uint32_t kFormat2 = 2;
+constexpr size_t kMaxPluginsBytes = 4u << 20;
 constexpr size_t kEntryFixed = 1 + 8 + 8 + 8 + 32;
 
 struct Reader {
@@ -64,7 +66,7 @@ std::optional<Pack> parse(std::string_view buf, std::string &error) {
     error = "not a Tureen asset pack";
     return std::nullopt;
   }
-  if (!r.num(format) || format != kFormat) {
+  if (!r.num(format) || (format != kFormat1 && format != kFormat2)) {
     error = "unsupported pack format";
     return std::nullopt;
   }
@@ -74,6 +76,14 @@ std::optional<Pack> parse(std::string_view buf, std::string &error) {
   }
   Pack p;
   p.manifest = std::string(s);
+  if (format == kFormat2) {
+    uint32_t plen = 0;
+    if (!r.num(plen) || plen > kMaxPluginsBytes || !r.take(plen, s)) {
+      error = "truncated plugin registry in pack header";
+      return std::nullopt;
+    }
+    p.plugins = std::string(s);
+  }
   p.entries.reserve(std::min<size_t>(count, (buf.size() - r.pos) / (2 + kEntryFixed) + 1));
   for (uint32_t i = 0; i < count; i++) {
     Entry e;
@@ -113,7 +123,8 @@ std::optional<Pack> parse(std::string_view buf, std::string &error) {
   return p;
 }
 
-std::optional<std::string> write(std::string_view manifest, std::vector<Input> inputs, std::string &error) {
+static std::optional<std::string> write_impl(std::string_view manifest, const std::string *plugins,
+                                             std::vector<Input> inputs, std::string &error) {
   std::sort(inputs.begin(), inputs.end(), [](const Input &a, const Input &b) { return a.path < b.path; });
   for (size_t i = 0; i < inputs.size(); i++) {
     const Input &in = inputs[i];
@@ -135,11 +146,19 @@ std::optional<std::string> write(std::string_view manifest, std::vector<Input> i
     error = "too many assets";
     return std::nullopt;
   }
+  if (plugins && plugins->size() > kMaxPluginsBytes) {
+    error = "plugin registry too large";
+    return std::nullopt;
+  }
   std::string out(kMagic);
-  put<uint32_t>(out, kFormat);
+  put<uint32_t>(out, plugins ? kFormat2 : kFormat1);
   put<uint32_t>(out, static_cast<uint32_t>(inputs.size()));
   put<uint32_t>(out, static_cast<uint32_t>(manifest.size()));
   out += manifest;
+  if (plugins) {
+    put<uint32_t>(out, static_cast<uint32_t>(plugins->size()));
+    out += *plugins;
+  }
   uint64_t offset = 0;
   for (const Input &in : inputs) {
     put<uint16_t>(out, static_cast<uint16_t>(in.path.size()));
@@ -153,6 +172,16 @@ std::optional<std::string> write(std::string_view manifest, std::vector<Input> i
   }
   for (const Input &in : inputs) out += in.stored;
   return out;
+}
+
+std::optional<std::string> write(std::string_view manifest, std::vector<Input> inputs, std::string &error) {
+  return write_impl(manifest, nullptr, std::move(inputs), error);
+}
+
+std::optional<std::string> write_v2(std::string_view manifest, std::string_view plugins,
+                                    std::vector<Input> inputs, std::string &error) {
+  std::string p(plugins);
+  return write_impl(manifest, &p, std::move(inputs), error);
 }
 
 }  // namespace tureen::pack

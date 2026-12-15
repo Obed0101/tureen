@@ -51,6 +51,7 @@ class Value {
 
   Value &push(Value v);
   Value &set(std::string key, Value v);  // appends; caller avoids duplicates
+  Value &put(std::string key, Value v);  // replaces an existing key or appends
 
  private:
   Kind kind_ = Kind::Null;

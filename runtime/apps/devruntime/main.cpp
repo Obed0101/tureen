@@ -336,10 +336,6 @@ class DevHost {
       error = "Preview (" TUREEN_PREVIEW_PROFILE ") lacks " + module + "; use " + needed;
       return false;
     };
-    if (m->has_plugins) {
-      error = "native plugins require a custom dev build";
-      return false;
-    }
     for (const auto &setting : m->modules.fields())
       if (!available(setting.first)) return false;
     for (const auto &cap : m->capabilities) {
@@ -373,6 +369,28 @@ class DevHost {
     p.case_insensitive_paths = true;
 #endif
     rt.set_policy(std::move(p));
+    rt.set_app_info(m->app.id, m->app.version, dirs.app_data, dirs.resource);
+    std::string plugin_registry = "{\"plugins\":[]}";
+    if (m->has_plugins) {
+      const char *rp = std::getenv("TUREEN_PLUGIN_REGISTRY");
+      if (!rp || !*rp) {
+        error = "plugins are declared but tureen dev prepared no plugin registry";
+        return false;
+      }
+      auto data = tureen::read_beneath(project, ".tureen/plugins.resolved.json", 8u << 20);
+      if (!data) {
+        error = "cannot read .tureen/plugins.resolved.json; run `tureen plugin lock`";
+        return false;
+      }
+      plugin_registry = std::move(*data);
+    }
+    {
+      std::string perr = rt.configure_plugins(plugin_registry, project);
+      if (!perr.empty()) {
+        error = "plugins: " + perr;
+        return false;
+      }
+    }
     rt.set_csp(replay ? "default-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; worker-src 'none'; base-uri 'none'"
                       : m->csp ? *m->csp : tureen::Runtime::default_csp());
     manifest = std::move(*m);
@@ -444,7 +462,7 @@ class DevHost {
     static const Value kEmpty = Value::object();
     const Value &args = msg.get("args") && msg.get("args")->is_object() ? *msg.get("args") : kEmpty;
 
-    if (op == "ipc" || op == "permissions" || op == "events") {
+    if (op == "ipc" || op == "permissions" || op == "events" || op == "plugins") {
       auto number = [&](const char *k, int64_t fallback) {
         const auto *v = args.get(k);
         return v ? v->as_int().value_or(fallback) : fallback;
@@ -693,6 +711,12 @@ int main(int argc, char **argv) {
   h.rt.set_dev_trace([&h](Value v) {
     v.set("monotonicUs", Value::number(tureen_pal_now_ns() / 1000));
     h.history.add(std::move(v));
+  });
+  h.rt.set_plugin_logger([&h](const std::string &level, const std::string &message) {
+    Value v = Value::object();
+    v.set("level", Value::string(level));
+    v.set("message", Value::string(message));
+    h.event("plugin-log", std::move(v));
   });
   h.rt.add_init_script(std::string(reinterpret_cast<const char *>(tureen_dev_bridge_js), tureen_dev_bridge_js_len));
   if (!h.replay) tureen::register_core_modules(h.rt, h.manifest.app, h.dirs);

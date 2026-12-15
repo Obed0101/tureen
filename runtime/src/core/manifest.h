@@ -75,6 +75,12 @@ struct BundleSpec {
   BundleMacos macos;
 };
 
+struct PluginSpec {
+  std::string name;
+  std::string path;   // project-relative package directory
+  std::string start = "lazy";  // "lazy" or "eager"
+};
+
 struct Manifest {
   AppInfo app;
   FrontendSpec frontend;
@@ -83,6 +89,7 @@ struct Manifest {
   std::optional<std::string> csp;
   BundleSpec bundle;
   json::Value modules;  // "modules": checked by parse_module_config
+  std::vector<PluginSpec> plugins;
   bool has_plugins = false;
 };
 
@@ -102,5 +109,8 @@ bool valid_dev_url(std::string_view url);
 // Reverse-DNS app id: at least two dot-separated segments of
 // [A-Za-z0-9-], each starting with a letter, at most 128 bytes.
 bool valid_app_id(std::string_view id);
+
+// Plugin package name: lowercase [a-z][a-z0-9-]{0,31}, not a core module.
+bool valid_plugin_name(std::string_view name);
 
 }  // namespace tureen

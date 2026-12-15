@@ -18,6 +18,7 @@
 #include "session_decode.h"
 #include "ui.h"
 #if defined(TUREEN_DIST)
+#include "plugin.h"
 #include "store.h"
 #endif
 #if defined(TUREEN_PAIRING)
@@ -127,7 +128,7 @@ const char *kActHelp =
 const char *kScreenshotHelp =
     "Usage: tureen screenshot [--window <label>] [--out <file.png>] [--json]\n";
 const char *kLogsHelp =
-    "Usage: tureen logs [--since <cursor>] [--level error|warn|info|debug] [--source console|runtime|vite]\n"
+    "Usage: tureen logs [--since <cursor>] [--level error|warn|info|debug] [--source console|runtime|vite|plugin]\n"
     "                   [--limit <n>] [--follow] [--json]\n";
 const char *kReloadHelp = "Usage: tureen reload [--level 2|3] [--json]\n";
 const char *kEvalHelp = "Usage: tureen eval <expression> [--window <label>] [--json]\n";
@@ -147,7 +148,7 @@ const char *kSessionHelp =
 int inspect_main(const std::vector<std::string> &argv) {
   int code = 0;
   auto c = client(argv, {}, {"--since", "--limit", "--level"}, code,
-      "Usage: tureen inspect [sessions|elements|console|ipc|permissions|updates|events|storage|performance]\n"
+      "Usage: tureen inspect [sessions|elements|console|ipc|permissions|updates|events|plugins|storage|performance]\n"
       "  [--window label] [--level level] [--since cursor] [--limit n] [--session id] [--json]\n"
       "Without a panel, prints a private URL to open in your browser. Do not share it.\n");
   if (!c) return code;
@@ -481,6 +482,11 @@ Value project_json(const std::string &dir, const Manifest &m) {
   if (!m.frontend.dev_url.empty()) f.set("devUrl", Value::string(m.frontend.dev_url));
   p.set("frontend", std::move(f));
   p.set("capabilities", Value::number(static_cast<int64_t>(m.capabilities.size())));
+  if (!m.plugins.empty()) {
+    Value pl = Value::array();
+    for (const auto &x : m.plugins) pl.push(Value::string(x.name));
+    p.set("plugins", std::move(pl));
+  }
   return p;
 }
 
@@ -663,6 +669,18 @@ int doctor_main(const std::vector<std::string> &argv) {
     if (entries && !failures)
       add("bundle", 0, std::to_string(entries) + (entries == 1 ? " bundle path exists" : " bundle paths exist"));
   }
+#if defined(TUREEN_DIST)
+  if (m && !m->plugins.empty()) {
+    Error pe;
+    PluginCatalog cat;
+    if (!load_plugin_catalog(*dir, *m, cat, pe, true)) {
+      add("plugins", 2, "plugins: " + pe.message, pe.fix, kConfig);
+    } else {
+      add("plugins", 0, std::to_string(m->plugins.size()) + " plugin package" +
+                             (m->plugins.size() == 1 ? "" : "s") + " verified against tureen.lock");
+    }
+  }
+#endif
   // Frontend
   if (m) {
     std::string vite = join_path(*dir, "node_modules/.bin/vite");

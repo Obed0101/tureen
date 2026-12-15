@@ -11,6 +11,12 @@ to this repository. Human contributors should read
   devices, a Mac, an external audit or a signed release
   ([runtime results](runtime/RESULTS.md)). Runtime code lives in `runtime/`,
   the CLI in `cli/`, the TypeScript SDK in `sdk/api/`.
+- Sidecar native extensions (ADR 0017, [guide](docs/guides/native-extensions.md))
+  are implemented for milestone 1 on Linux (package model, lockfile v2,
+  `.tpak` format 2, POSIX supervisor, generated TypeScript bindings, C++
+  helper and example). JS-to-native input stream ports (M2) are **not
+  implemented**; the Windows supervisor backend is implemented but
+  **UNVERIFIED**; the media-scale benchmark (M4) has not been run.
 - Operation definitions live in `runtime/ops/`. Never edit generated files
   (`runtime/src/generated/`, `sdk/api/src/` except `core.ts`,
   `docs/reference/`); change the definitions and run the `generate` target.

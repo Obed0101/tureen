@@ -12,6 +12,9 @@
 #include "manifest.h"
 #include "ops.h"
 #include "policy.h"
+#if defined(TUREEN_DIST)
+#include "plugin.h"
+#endif
 
 namespace tureen::cli {
 
@@ -135,21 +138,51 @@ int list(const Options &o) {
   int code = 0;
   auto m = load_manifest(o, false, code);
   if (!m) return code;
-  json::Value out = json::Value::array();
+  struct PermRow {
+    std::string name, module, description, origin;
+    std::vector<std::string> ops;
+  };
+  std::vector<PermRow> rows;
   for (size_t i = 0; i < ops::kPermissionCount; i++) {
     const ops::PermissionSpec &p = ops::kPermissions[i];
+    PermRow row{p.name, p.module, p.description, "core", {}};
+    for (size_t k = 0; k < ops::kOpCount; k++)
+      if (std::strcmp(ops::kOps[k].permission, p.name) == 0) row.ops.push_back(ops::kOps[k].op);
+    rows.push_back(std::move(row));
+  }
+#if defined(TUREEN_DIST)
+  PluginCatalog cat;
+  if (!m->plugins.empty() || o.config_given) {
+    std::string dir = ".";
+    size_t slash = o.config.find_last_of("/\\");
+    if (slash != std::string::npos) dir = o.config.substr(0, slash);
+    Error pe;
+    if (!load_plugin_catalog(dir, *m, cat, pe, false)) {
+      std::fprintf(stderr, "tureen permissions: %s\n", pe.message.c_str());
+      return 3;
+    }
+    for (const auto &rp : cat.resolved) {
+      std::map<std::string, std::vector<std::string>> by_perm;
+      for (const auto &op : rp.ops.ops) by_perm[op.permission].push_back(op.op);
+      for (const auto &p : rp.ops.permissions)
+        rows.push_back({p.first, rp.manifest.name, p.second, "plugin:" + rp.manifest.name, by_perm[p.first]});
+    }
+  }
+#endif
+  json::Value out = json::Value::array();
+  for (const auto &p : rows) {
     json::Value e = json::Value::object();
     e.set("permission", json::Value::string(p.name));
     e.set("module", json::Value::string(p.module));
     e.set("description", json::Value::string(p.description));
+    e.set("origin", json::Value::string(p.origin));
     json::Value opsv = json::Value::array();
-    for (size_t k = 0; k < ops::kOpCount; k++)
-      if (std::strcmp(ops::kOps[k].permission, p.name) == 0) opsv.push(json::Value::string(ops::kOps[k].op));
+    for (const auto &op : p.ops) opsv.push(json::Value::string(op));
     e.set("operations", std::move(opsv));
     json::Value granted = json::Value::array();
     for (const auto &c : m->capabilities) {
       bool grants = false, denies = false;
-      std::string mod_all = std::string(p.module) + ":*";
+      std::string mod_all = p.module + ":*";
       for (const auto &g : c.permissions) grants |= g == p.name || g == mod_all;
       for (const auto &d : c.deny) denies |= d == p.name || d == mod_all;
       if (grants || denies) {
@@ -188,9 +221,30 @@ int explain(const Options &o) {
   if (o.positional.size() != 1) return usage_error("explain needs exactly one operation name");
   const std::string &name = o.positional[0];
   const ops::OpSpec *spec = ops::find(name);
+  std::string origin = "core";
+  int code = 0;
+  auto m = load_manifest(o, true, code);
+  if (!m) return code;
+#if defined(TUREEN_DIST)
+  PluginCatalog cat;
+  if (!m->plugins.empty() || !spec) {
+    std::string dir = ".";
+    size_t slash = o.config.find_last_of("/\\");
+    if (slash != std::string::npos) dir = o.config.substr(0, slash);
+    Error pe;
+    if (!load_plugin_catalog(dir, *m, cat, pe, false)) {
+      std::fprintf(stderr, "tureen permissions: %s\n", pe.message.c_str());
+      return 3;
+    }
+    if (const auto *pe = cat.find(name)) {
+      spec = &pe->spec;
+      origin = "plugin:" + std::string(spec->module);
+    }
+  }
+#endif
   if (!spec) {
     std::fprintf(stderr,
-                 "tureen permissions: \"%s\" is not a core operation. Operations that an app registers "
+                 "tureen permissions: \"%s\" is not a registered operation. Operations that an app registers "
                  "itself need no permission.\n",
                  name.c_str());
     return 2;
@@ -200,9 +254,6 @@ int explain(const Options &o) {
   if (!ops::check_format("window-label", o.window)) return usage_error("bad window label \"" + o.window + "\"");
   auto args = json::parse(o.args);
   if (!args.ok() || !args.value.is_object()) return usage_error("--args must be a JSON object");
-  int code = 0;
-  auto m = load_manifest(o, true, code);
-  if (!m) return code;
 
   policy::Policy p;
   p.capabilities = m->capabilities;
@@ -212,6 +263,7 @@ int explain(const Options &o) {
 
   json::Value out = json::Value::object();
   out.set("op", json::Value::string(name));
+  out.set("operationOrigin", json::Value::string(origin));
   out.set("window", json::Value::string(o.window));
   out.set("origin", json::Value::string(o.origin));
   out.set("platform", json::Value::string(platform));
@@ -254,6 +306,7 @@ int explain(const Options &o) {
   } else {
     std::printf("%s from window \"%s\" (%s, %s): %s\n", name.c_str(), o.window.c_str(), o.origin.c_str(),
                 platform.c_str(), allowed ? "ALLOWED" : "DENIED");
+    std::printf("  operation origin: %s\n", origin.c_str());
     std::printf("  permission: %s\n", d.permission.empty() ? "(none)" : d.permission.c_str());
     std::printf("  reason:     %s\n", invalid ? "invalid-arguments" : d.reason.c_str());
     if (invalid) std::printf("  error:      %s\n", invalid->c_str());

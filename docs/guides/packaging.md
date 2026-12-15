@@ -29,6 +29,19 @@ Signing the runtime manifest is distinct from OS package signing.
 Maintainers producing the signed runtime origin follow
 [releasing](releasing.md).
 
+Projects with `plugins` in `tureen.json` also need a valid `tureen.lock`
+version 2 written by `tureen plugin lock`. `tureen build` resolves and
+verifies each package against the lock, embeds the canonical plugin
+registry in the `.tpak` payload (format 2), and stages the target sidecar
+binaries under `sidecars/<plugin>/` next to the runtime executable
+(`Contents/MacOS` in a macOS bundle) with mode `0755`. Staged sizes and
+BLAKE3 hashes are checked again before archiving; a missing or changed
+binary fails with `E_CONFIG` or `E_LOCK_MISMATCH`. `--sign-command` runs
+for the main executable and each staged sidecar (`$TUREEN_SIGN_PLUGIN`
+names the plugin), and macOS `--codesign` covers staged sidecars because it
+signs every Mach-O file in the bundle. See
+[native extensions](native-extensions.md#packaging-and-signing).
+
 ## macOS app and DMG
 
 On macOS, `tureen build --format app` (the default) produces a zipped `.app`

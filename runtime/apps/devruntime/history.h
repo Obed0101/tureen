@@ -26,11 +26,26 @@ class History {
     int64_t cursor = next_;
     for (auto &row : rows_) {
       const auto &v = row.first;
-      auto seq = *v.get("seq")->as_int();
-      if (seq < since || (!window.empty() && v.get("window")->text() != window)) continue;
-      auto &kind = v.get("kind")->text();
-      if ((panel == "ipc" && kind == "event") || (panel == "permissions" && !v.get("decision")) ||
-          (panel == "events" && kind != "event")) continue;
+      const auto *seqv = v.get("seq");
+      if (!seqv || !seqv->is_number()) continue;
+      auto seq = *seqv->as_int();
+      if (seq < since) continue;
+      if (!window.empty()) {
+        const auto *wv = v.get("window");
+        if (!wv || !wv->is_string() || wv->text() != window) continue;
+      }
+      const auto *kindv = v.get("kind");
+      if (!kindv || !kindv->is_string()) continue;
+      const std::string &kind = kindv->text();
+      if (panel == "plugins") {
+        if (kind != "plugin") continue;
+      } else if (panel == "events") {
+        if (kind != "event") continue;
+      } else if (panel == "ipc" && kind == "event") {
+        continue;
+      } else if (panel == "permissions" && !v.get("decision")) {
+        continue;
+      }
       if (entries.items().size() == limit) { cursor = seq; break; }
       entries.push(v);
     }

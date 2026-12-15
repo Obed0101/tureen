@@ -206,6 +206,21 @@ Exit 7. The calling window has no capability that grants the operation, or a
 deny rule or scope matched. See why with
 `tureen permissions explain <operation>`.
 
+### E_PLUGIN_CRASHED
+
+Exit 1 from a sidecar operation. The sidecar process exited or crashed while
+a call or stream was active. In-flight calls fail; the runtime restarts the
+plugin with bounded backoff, then quarantines it after repeated crashes.
+See `tureen logs`.
+
+### E_PROTOCOL
+
+Exit 1 from a sidecar operation. The sidecar sent a malformed frame or
+control message, failed the handshake/version/ops check, or returned an
+invalid result or event. The runtime terminates and quarantines the plugin
+for the app session. Check the sidecar package and run `tureen plugin
+verify`.
+
 ### E_RECORDING
 
 Exit 3. The recording passed to `tureen replay` is missing or invalid.

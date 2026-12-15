@@ -166,7 +166,7 @@ Examples:
 ## inspect
 
 ```text
-Usage: tureen inspect [sessions|elements|console|ipc|permissions|updates|events|storage|performance]
+Usage: tureen inspect [sessions|elements|console|ipc|permissions|updates|events|plugins|storage|performance]
   [--window label] [--level level] [--since cursor] [--limit n] [--session id] [--json]
 Without a panel, prints a private URL to open in your browser. Do not share it.
 
@@ -177,7 +177,7 @@ Examples:
 ## logs
 
 ```text
-Usage: tureen logs [--since <cursor>] [--level error|warn|info|debug] [--source console|runtime|vite]
+Usage: tureen logs [--since <cursor>] [--level error|warn|info|debug] [--source console|runtime|vite|plugin]
                    [--limit <n>] [--follow] [--json]
 
 Examples:
@@ -218,6 +218,26 @@ Exit codes: 0 allowed, 1 denied or invalid arguments, 2 usage error, 3 configura
 Examples:
   tureen permissions list
   tureen permissions explain window.setTitle --window main --args '{"title":"x"}'
+```
+
+## plugin
+
+```text
+Usage:
+  tureen plugin lock [<name>] [--project <dir>] [--json]
+  tureen plugin verify [<name>] [--project <dir>] [--json]
+  tureen plugin list [--project <dir>] [--json]
+  tureen plugin generate <name> [--out <dir>] [--api <specifier>] [--project <dir>] [--json]
+
+Plugins are local packages under tureen.json `plugins` (tureen-plugin.json + ops/<name>.json +
+prebuilt/<target>/ binaries). `lock` validates them and writes tureen.lock version 2 with
+BLAKE3 hashes; `verify` checks the lock without writing; `generate` writes TypeScript
+bindings (js/index.ts) and docs (<name>.md).
+
+Examples:
+  tureen plugin lock
+  tureen plugin verify --json
+  tureen plugin generate media
 ```
 
 ## publish

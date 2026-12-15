@@ -1,0 +1,13 @@
+{
+  "app": {
+    "id": "com.example.pluginhello",
+    "name": "Plugin hello",
+    "version": "0.1.0"
+  },
+  "windows": [{ "label": "main", "title": "Plugin hello" }],
+  "frontend": { "root": "web", "devServer": "none" },
+  "capabilities": [
+    { "id": "main", "windows": ["main"], "permissions": ["hello:call", "hello:stream"] }
+  ],
+  "plugins": { "hello": { "path": "plugins/hello", "start": "lazy" } }
+}

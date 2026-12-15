@@ -141,6 +141,7 @@ Next: [your first app](docs/guides/getting-started.md) ·
 [CLI reference](docs/guides/cli.md) ·
 [configuration](docs/guides/configuration.md) ·
 [modules](docs/guides/modules.md) ·
+[native extensions](docs/guides/native-extensions.md) ·
 [packaging](docs/guides/packaging.md) ·
 [testing](docs/guides/testing.md)
 
@@ -194,14 +195,26 @@ with evidence in [`runtime/results/`](runtime/results/).
   Windows). **VERIFIED on Linux:** an unprivileged client with no shell or
   compiler fetched the runtime from a signed origin and packaged an app
   ([report](benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md#product-10-decisions)).
-  Not yet shown on a Windows or macOS host. Native plugins are optional,
-  through a frozen [C ABI](specs/decisions/0011-plugin-c-abi-v1.md).
+  Not yet shown on a Windows or macOS host. Native extensions are optional
+  sidecar processes with a package manifest, lockfile v2 pins and generated
+  TypeScript bindings ([guide](docs/guides/native-extensions.md)); the
+  in-process [C ABI](specs/decisions/0011-plugin-c-abi-v1.md) is reserved
+  for later.
 - **A prebuilt, signed runtime.** Runtimes are downloaded once into a
   per-user store, checked against minisign signatures and BLAKE3 hashes,
   shared by every project and garbage-collected under a size budget.
   Tampered blobs, manifests and signatures are rejected (**VERIFIED** on
   Linux). Builds from the same inputs are byte-identical. The signing
   pipeline has only been rehearsed with a throwaway key.
+- **Native extensions without forking the runtime.** A sidecar package is
+  declared in `tureen.json`, pinned by size and BLAKE3 in `tureen.lock`,
+  validated against the same capability and scope model as core modules
+  and called from generated TypeScript bindings. The C++ helper
+  ([`sdk/cpp/tureen_sidecar.hpp`](sdk/cpp/tureen_sidecar.hpp)) and the
+  [hello example](examples/native-extensions/hello/README.md) exercise JSON
+  calls, output streams, events and whole bytes end to end in WebKitGTK on
+  Linux (M1; JS-to-native input streams are **not implemented** and the
+  Windows backend is **UNVERIFIED**).
 - **An agent-ready dev loop.** `tureen mcp serve --stdio` exposes 27 MCP
   tools (logs, snapshots with element refs, actions, eval, screenshots,
   tests, edits) in about 4,400 tokens of schema. A scripted client
@@ -339,7 +352,7 @@ Details and versions are in the
 | | Tureen | Tauri 2 | Electron | Wails 3 | Neutralinojs | Flutter | React Native |
 |---|---|---|---|---|---|---|---|
 | UI rendered by | System WebView | System WebView | Bundled Chromium | System WebView | System WebView (window mode) | Own engine (Impeller) | Native platform views |
-| App logic in | TS/JS; optional native plugins | Rust, plus your frontend | JS/TS on bundled Node.js | Go | JS; extensions in any language | Dart | JS/TS |
+| App logic in | TS/JS; optional sidecar native extensions | Rust, plus your frontend | JS/TS on bundled Node.js | Go | JS; extensions in any language | Dart | JS/TS |
 | Native toolchain to build an app | None for conventional apps (Linux verified) | Rust and Cargo, plus a C toolchain per OS: Microsoft C++ Build Tools (Windows), Xcode or its Command Line Tools (macOS), `build-essential` and WebKitGTK headers (Linux) | None; uses prebuilt Electron | Go, plus platform libraries | None; prebuilt binaries | Flutter SDK, plus the Android SDK, Xcode or Visual Studio C++ per target | Android Studio, Xcode; a framework can build for you |
 | Bridge in production | Custom scheme and message handlers, no socket | Custom protocol and message handlers, no socket | Chromium IPC | Intercepted `fetch` to a runtime path, no localhost server | Local HTTP and an authenticated WebSocket by default | Not a WebView bridge | Not a WebView bridge |
 | Mobile | Android and iOS implemented, **not run on a phone** | iOS and Android | No | Experimental in v3 | No | Yes | Yes, its primary target |
@@ -365,7 +378,11 @@ Where the others are stronger today:
   [2026-12-10 run](benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md).
   Tureen's lead in the latest run holds only on machines without a GPU.
 - **Native power.** Tauri, Wails and Flutter make custom native code a
-  first-class path. In Tureen it is an optional plugin through a C ABI.
+  first-class path. In Tureen it is an optional sidecar plugin package with
+  a lockfile and generated bindings (M1 on Linux; input streams and full
+  cross-platform verification are not done yet), and an in-process C ABI
+  for later. It needs a separate native build only when an app actually
+  uses native code.
 
 ## Platform status
 
@@ -399,13 +416,16 @@ keep gigabytes of build output per project. The trade-offs are listed in
 
 **Do I need Rust or a C++ compiler?**
 Never Rust. To package an app, no compiler: `tureen build` uses a
-prebuilt runtime (verified on Linux). Today you still compile the CLI
-and the dev runtime once from source, because there is no release yet
-and the first release will not include the dev runtime.
+prebuilt runtime (verified on Linux). Writing a native extension sidecar
+needs a compiler for that sidecar, but conventional apps do not include
+one. Today you still compile the CLI and the dev runtime once from source,
+because there is no release yet and the first release will not include the
+dev runtime.
 
 **Why is the runtime written in C++?**
-For small binaries, direct access to each platform's WebView API and a
-stable C ABI for plugins. The code is built with hardening flags, run
+For small binaries and direct access to each platform's WebView API. Native
+extensions use a framed sidecar protocol (and a frozen C ABI remains for
+later in-process plugins). The code is built with hardening flags, run
 under ASan and UBSan, and fuzzed in CI. The reasoning and the languages
 that were prototyped are in [ADR 0004](specs/decisions/0004-runtime-language.md).
 

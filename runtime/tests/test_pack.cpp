@@ -36,6 +36,28 @@ TEST(round_trip_and_lookup) {
   CHECK(empty && empty->size == 0);
 }
 
+TEST(format2_plugin_registry) {
+  std::string err;
+  auto packed = pack::write_v2("{\"app\":{}}", "{\"plugins\":[{\"name\":\"echo\"}]}", {in("index.html", "x")}, err);
+  CHECK(packed.has_value());
+  if (!packed) return;
+  CHECK_EQ((*packed)[8], char(2));
+  auto p = pack::parse(*packed, err);
+  CHECK(p.has_value());
+  if (p) {
+    CHECK_EQ(p->manifest, std::string("{\"app\":{}}"));
+    CHECK_EQ(p->plugins, std::string("{\"plugins\":[{\"name\":\"echo\"}]}"));
+    CHECK(p->find("index.html") != nullptr);
+  }
+  // Format 1 still parses as no plugins.
+  auto v1 = sample();
+  auto p1 = pack::parse(v1, err);
+  CHECK(p1.has_value() && p1->plugins.empty());
+  // Truncated/trailing corruption in the format-2 plugin blob fails.
+  std::string cut = packed->substr(0, packed->size() - 3);
+  CHECK(!pack::parse(cut, err).has_value());
+}
+
 TEST(deterministic_order) {
   std::string err;
   auto a = pack::write("m", {in("z", "1"), in("a", "2")}, err);

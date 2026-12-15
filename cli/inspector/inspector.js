@@ -4,7 +4,7 @@
   history.replaceState(null, "", location.pathname);
   const $ = id => document.getElementById(id);
   const names = {sessions:"Sessions & devices", elements:"Elements", console:"Console", ipc:"IPC",
-    permissions:"Permissions", updates:"Updates", events:"Events", storage:"Storage", performance:"Performance"};
+    permissions:"Permissions", updates:"Updates", events:"Events", plugins:"Plugins", storage:"Storage", performance:"Performance"};
   let panel = "sessions", cursor = 0, generation = 0;
   const el = (tag, text) => {
     const n = document.createElement(tag);

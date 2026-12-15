@@ -20,6 +20,7 @@ an empty input. IPC harnesses use the fake PAL, not a live WebView.
 | policy | Manifest, glob pattern plus candidate, URL scope and path normalization | [policy](corpus/policy/) |
 | replay | JSON recording validated as a replay tape; no playback | [replay](corpus/replay/) |
 | scheme | Method byte, relative URL and optional newline-delimited body; exercise fake requests and stream reads | Empty |
+| sidecar | 16-byte sidecar frame header plus control payload; strict header/size limits, control JSON round-trip and plugin manifest/ops parsing | [sidecar](corpus/sidecar/) |
 | session | Session registration, replies and base64 screenshots decoded in memory | [session](corpus/session/) |
 | source_map | Source map JSON or raw mappings string supplied to the VLQ decoder | [source_map](corpus/source_map/) |
 | update | Update manifest body, app identity, target and file records; no signing or installation | [update](corpus/update/) |

@@ -1,0 +1,13 @@
+{
+  "name": "hello",
+  "version": "1.0.0",
+  "kind": "sidecar",
+  "abi": 1,
+  "minRuntime": "0.6.0",
+  "ops": "ops/hello.json",
+  "permissions": ["hello:call", "hello:stream"],
+  "targets": {
+    "linux-x64": "prebuilt/linux-x64/hello-sidecar"
+  },
+  "license": "MIT OR Apache-2.0"
+}

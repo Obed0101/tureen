@@ -132,6 +132,11 @@
     }
   }
 
+  const statusCode = (status) =>
+    status === 408 ? "E_TIMEOUT" : status === 410 ? "E_CANCELLED" : status === 429 ? "E_LIMIT" :
+    status === 502 ? "E_PLUGIN_CRASHED" : status === 506 ? "E_PROTOCOL" :
+    status === 404 ? "E_NOT_FOUND" : "E_INTERNAL";
+
   // ---- native -> page streams (pull model with credit, E3) ----
   function stream(id) {
     let seq = 0;
@@ -145,7 +150,7 @@
         const res = await fetch(BASE + "stream/" + sid + "/" + seq + "?ack=" + seq, { cache: "no-store" });
         if (!res.ok) {
           done = true;
-          controller.error(new TureenError(res.status === 429 ? "E_LIMIT" : "E_INTERNAL", await res.text()));
+          controller.error(new TureenError(statusCode(res.status), await res.text()));
           return;
         }
         const last = res.headers.get("x-tureen-last") === "1";

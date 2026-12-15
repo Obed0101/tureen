@@ -35,6 +35,7 @@
 #include "macos_build.h"
 #include "manifest.h"
 #include "pack.h"
+#include "plugin.h"
 #include "read_beneath.h"
 #include "store.h"
 #include "worker.h"
@@ -532,6 +533,16 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     return worker_build(*a, *dir, *text, files, out_dir, slug_of(*m) + "-" + m->app.version + "-" + target + ext, target);
 #endif
   }
+  if (!m->plugins.empty() && a->has("--worker"))
+    return report({"E_UNSUPPORTED", "remote worker builds do not stage plugin packages yet",
+                   "build locally or remove plugins for a worker build", kEnvironment}, json_out);
+  std::vector<PluginBuildInfo> plugin_infos;
+  std::string plugin_registry;
+  if (!m->plugins.empty()) {
+    if (!build_plugin_registry(*dir, *m, target, "", plugin_infos, plugin_registry, err)) return report(err, json_out);
+  } else {
+    plugin_registry = "{\"plugins\":[]}";
+  }
   std::vector<pack::Input> inputs;
   uint64_t raw_bytes = 0;
   ZSTD_CCtx *cctx = ZSTD_createCCtx();
@@ -560,7 +571,7 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   ZSTD_freeCCtx(cctx);
   size_t asset_count = inputs.size();
   std::string manifest_text = *text;
-  auto packed = pack::write(manifest_text, std::move(inputs), merr);
+  auto packed = pack::write_v2(manifest_text, plugin_registry, std::move(inputs), merr);
   if (!packed) return report({"E_ASSETS", merr, "", kConfig}, json_out);
 
   // 3. Runtime from the store (lockfile first).
@@ -649,6 +660,13 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     if (!stage_bundle(*m, *dir, stage, exe_dir_rel, top, false, merr))
       return report({"E_BUNDLE", merr, "check bundle paths in tureen.json", kConfig}, json_out);
   }
+  // Sidecar extension binaries live under sidecars/<plugin>/ in the runtime
+  // executable directory (Contents/MacOS on macOS). Re-check the staged bytes.
+  if (!plugin_infos.empty()) {
+    std::string exe_dir_rel = os == "macos" ? mac_layout.exe_rel : std::string(top);
+    exe_dir_rel = fs::path(exe_dir_rel).parent_path().generic_string();
+    if (!stage_plugin_binaries(plugin_infos, stage, exe_dir_rel, err)) return report(err, json_out);
+  }
   bool signed_ok = false;
   int codesign_binaries = 0, codesign_bundles = 0;
   if (codesign_identity) {
@@ -661,15 +679,21 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     signed_ok = true;
   }
   if (auto sign = a->get("--sign-command")) {
-    std::string what = join_path(stage, os == "macos" ? top : exe_rel);
+    std::string exe_dir_rel = os == "macos" ? mac_layout.exe_rel : std::string(exe_rel);
+    exe_dir_rel = fs::path(exe_dir_rel).parent_path().generic_string();
+    auto targets = build_sign_targets(stage, os == "macos" ? top : exe_rel, exe_dir_rel, plugin_infos);
+    for (const auto &t : targets) {
+      std::vector<std::string> env_add{"TUREEN_SIGN_TARGET=" + target};
+      if (!t.second.empty()) env_add.push_back("TUREEN_SIGN_PLUGIN=" + t.second);
 #if defined(_WIN32)
-    int rc = run_shell(*sign, stage, {what}, {"TUREEN_SIGN_TARGET=" + target});
+      int rc = run_shell(*sign, stage, {t.first}, env_add);
 #else
-    int rc = run_shell(*sign + " \"$1\"", stage, {what}, {"TUREEN_SIGN_TARGET=" + target});
+      int rc = run_shell(*sign + " \"$1\"", stage, {t.first}, env_add);
 #endif
-    if (rc != 0)
-      return report({"E_SIGN_FAILED", "--sign-command failed (exit " + std::to_string(rc) + ")", "", kFailure},
-                    json_out);
+      if (rc != 0)
+        return report({"E_SIGN_FAILED", "--sign-command failed (exit " + std::to_string(rc) + ")", "", kFailure},
+                      json_out);
+    }
     signed_ok = true;
   }
   // Read the stage back (a signer may have changed files) in a fixed order.
@@ -826,6 +850,19 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
       b.set("resources", std::move(res));
       if (!m->bundle.icon.empty()) b.set("icon", Value::string(m->bundle.icon));
       v.set("bundle", std::move(b));
+    }
+    if (!plugin_infos.empty()) {
+      Value pl = Value::array();
+      for (const auto &pi : plugin_infos) {
+        Value pv = Value::object();
+        pv.set("name", Value::string(pi.name));
+        pv.set("version", Value::string(pi.version));
+        pv.set("binary", Value::string(pi.binary_rel));
+        pv.set("bytes", Value::number(static_cast<int64_t>(pi.size)));
+        pv.set("blake3", Value::string(pi.blake3));
+        pl.push(std::move(pv));
+      }
+      v.set("plugins", std::move(pl));
     }
     v.set("signed", Value::boolean(signed_ok));
     if (codesign_identity || a->has("--sign-command") || notary_profile)

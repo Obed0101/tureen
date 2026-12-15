@@ -1,0 +1,139 @@
+{
+  "module": "hello",
+  "summary": "Reference C++ sidecar: JSON call, output stream, event and whole bytes.",
+  "tier": "plugin",
+  "permissions": {
+    "hello:call": "Call JSON and whole-bytes operations.",
+    "hello:stream": "Stream text chunks to the page."
+  },
+  "ops": [
+    {
+      "op": "hello.greet",
+      "summary": "Return a greeting for a name.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Name to greet."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "permission": "hello:call",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "hello.repeat",
+      "summary": "Return metadata and stream the text once per requested chunk.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "chunks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "text",
+          "chunks"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "data": {
+            "type": "stream",
+            "description": "The text, one chunk per repetition."
+          }
+        },
+        "required": [
+          "count",
+          "data"
+        ]
+      },
+      "permission": "hello:stream",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "streamChunkBytes": 4096,
+      "streamWindow": 2,
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "hello.reverse",
+      "summary": "Reverse a whole request body into a whole-result bytes value.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "type": "bytes"
+      },
+      "permission": "hello:call",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "body": true,
+      "streamChunkBytes": 4096,
+      "streamWindow": 2,
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "hello.progress",
+      "summary": "Progress chunks produced by hello.repeat.",
+      "lossless": true,
+      "payload": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n"
+        ]
+      }
+    }
+  ]
+}

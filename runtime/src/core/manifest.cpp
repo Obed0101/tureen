@@ -74,6 +74,19 @@ bool valid_project_path(std::string_view p) {
   return true;
 }
 
+bool valid_plugin_name(std::string_view name) {
+  if (name.empty() || name.size() > 32 || name[0] < 'a' || name[0] > 'z') return false;
+  for (char c : name)
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+  static const char *const kReserved[] = {
+      "app", "window", "event", "path", "os", "fs", "dialog", "clipboard", "shell",
+      "notification", "menu", "tray", "shortcut", "process", "http", "websocket",
+      "store", "sql", "deeplink", "dragdrop", "updater", "log", "devbridge", "tureen"};
+  for (const char *r : kReserved)
+    if (name == r) return false;
+  return true;
+}
+
 bool valid_dev_url(std::string_view u) {
   for (std::string_view h : {std::string_view("http://127.0.0.1:"), std::string_view("http://localhost:"),
                              std::string_view("http://[::1]:")}) {
@@ -220,6 +233,59 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::string &error
     return std::nullopt;
   }
   Manifest m;
+  std::vector<std::string> plugin_names;
+  // Parse plugins first so capabilities may name declared plugin permissions
+  // (<plugin>:*). The exact permission set is validated once plugin ops load.
+  if (const json::Value *pv = pr.value.get("plugins")) {
+    if (!pv->is_object()) {
+      error = "plugins: expected an object";
+      return std::nullopt;
+    }
+    for (const auto &kv : pv->fields()) {
+      const std::string &name = kv.first;
+      std::string where = "plugins." + name;
+      if (!valid_plugin_name(name)) {
+        error = where + ": expected a lowercase plugin name that is not a core module";
+        return std::nullopt;
+      }
+      if (!kv.second.is_object()) {
+        error = where + ": expected an object with a path";
+        return std::nullopt;
+      }
+      PluginSpec ps;
+      ps.name = name;
+      bool has_path = false;
+      for (const auto &f : kv.second.fields()) {
+        std::string w = where + "." + f.first;
+        if (f.first == "path") {
+          std::string path;
+          if (!get_string(f.second, w, path, error, 512)) return std::nullopt;
+          if (path == "." || !valid_project_path(path)) {
+            error = w + ": expected a project-relative directory inside the project";
+            return std::nullopt;
+          }
+          ps.path = std::move(path);
+          has_path = true;
+        } else if (f.first == "start") {
+          if (!f.second.is_string() || (f.second.text() != "lazy" && f.second.text() != "eager")) {
+            error = w + ": expected \"lazy\" or \"eager\"";
+            return std::nullopt;
+          }
+          ps.start = f.second.text();
+        } else {
+          error = w + ": unknown key";
+          return std::nullopt;
+        }
+      }
+      if (!has_path) {
+        error = where + ".path: required";
+        return std::nullopt;
+      }
+      plugin_names.push_back(name);
+      m.plugins.push_back(std::move(ps));
+    }
+    m.has_plugins = !m.plugins.empty();
+  }
   for (const auto &kv : pr.value.fields()) {
     const std::string &k = kv.first;
     const json::Value &v = kv.second;
@@ -346,7 +412,7 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::string &error
         m.windows.push_back(std::move(s));
       }
     } else if (k == "capabilities") {
-      auto caps = policy::parse_capabilities(v, error);
+      auto caps = policy::parse_capabilities(v, error, &plugin_names);
       if (!caps) return std::nullopt;
       m.capabilities = std::move(*caps);
     } else if (k == "security") {
@@ -473,11 +539,7 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::string &error
         }
       }
     } else if (k == "plugins") {
-      if (!v.is_object()) {
-        error = k + ": expected an object";
-        return std::nullopt;
-      }
-      m.has_plugins = !v.fields().empty();
+      // Parsed above before capabilities so plugin permissions can resolve.
     } else {
       error = k + ": unknown key";
       return std::nullopt;

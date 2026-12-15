@@ -93,8 +93,11 @@ struct Decision {
 Decision decide(const Policy &p, const Request &r);
 
 // Parses the "capabilities" array of tureen.json. On error returns nullopt
-// and sets `error` to a message that names the offending key.
-std::optional<std::vector<Capability>> parse_capabilities(const json::Value &v, std::string &error);
+// and sets `error` to a message that names the offending key. `plugin_names`
+// lists declared plugins whose <name>:* permissions are provisionally known
+// before the plugin ops files are loaded; tools validate the exact set later.
+std::optional<std::vector<Capability>> parse_capabilities(const json::Value &v, std::string &error,
+                                                          const std::vector<std::string> *plugin_names = nullptr);
 
 // Glob match. With `sep` set, "*" and "?" stop at `sep` and "**" crosses it;
 // without, "*" and "**" match anything.

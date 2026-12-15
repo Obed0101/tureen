@@ -60,3 +60,10 @@ AGENTS.local.md
 # Phase 1 experiment work directories (toolchains, builds)
 experiments/**/_work/
 .venv/
+
+# Native extension example build artifacts (the compiled page JS is committed
+# so the example runs without a TypeScript toolchain)
+examples/native-extensions/hello/tureen.lock
+examples/native-extensions/hello/plugins/hello/prebuilt/
+!examples/native-extensions/hello/web/dist/
+!examples/native-extensions/hello/web/dist/**

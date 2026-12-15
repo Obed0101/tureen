@@ -21,6 +21,28 @@ const PermissionSpec *find_permission(std::string_view name) {
   return nullptr;
 }
 
+bool known_permission(std::string_view name, const std::vector<std::string> *plugin_names) {
+  if (find_permission(name)) return true;
+  if (name.size() > 2 && name.compare(name.size() - 2, 2, ":*") == 0) {
+    std::string_view module = name.substr(0, name.size() - 2);
+    for (size_t i = 0; i < kPermissionCount; i++)
+      if (module == kPermissions[i].module) return true;
+    if (plugin_names)
+      for (const auto &p : *plugin_names)
+        if (module == p) return true;
+    return false;
+  }
+  if (plugin_names) {
+    size_t colon = name.find(':');
+    if (colon != std::string_view::npos && colon > 0) {
+      std::string_view module = name.substr(0, colon);
+      for (const auto &p : *plugin_names)
+        if (module == p) return true;
+    }
+  }
+  return false;
+}
+
 uint32_t current_platform() {
 #if defined(__ANDROID__)
   return kAndroid;
@@ -114,6 +136,7 @@ static const char *type_name(Type t) {
     case Type::Number: return "number";
     case Type::String: return "string";
     case Type::Bytes: return "bytes";
+    case Type::Stream: return "stream";
     case Type::Object: return "object";
     case Type::Array: return "array";
   }
@@ -159,6 +182,8 @@ std::optional<std::string> validate(const Schema &s, const json::Value &v, const
     }
     case Type::Bytes:
       return where + ": bytes travel on the byte channel, not in JSON";
+    case Type::Stream:
+      return where + ": streams are opened on their own channel, not in JSON";
     case Type::Array: {
       if (!v.is_array()) return expected("array");
       if (s.max_items && v.items().size() > s.max_items)

@@ -8,12 +8,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "json.h"
 
 namespace tureen::ops {
 
-enum class Type : uint8_t { Any, Null, Boolean, Integer, Number, String, Bytes, Object, Array };
+enum class Type : uint8_t { Any, Null, Boolean, Integer, Number, String, Bytes, Stream, Object, Array };
 
 struct Field;
 
@@ -50,11 +51,15 @@ enum Platform : uint32_t {
   kIos = 1u << 4,
 };
 
+// Bitmask of fs user grants a plugin path scope may accept.
+enum GrantFlag : uint8_t { kGrantNone = 0, kGrantFsRead = 1u << 0, kGrantFsWrite = 1u << 1 };
+
 struct ScopeSpec {
   const char *name = nullptr;   // capability "scopes" key; nullptr: no scope
   const char *kind = nullptr;   // "path", "url" or "value"
   const char *param = nullptr;  // top-level parameter whose value is checked
   bool required = false;        // true: deny unless an allow rule matches
+  uint8_t grant_flags = kGrantNone;  // acceptsUserGrants opt-in (plugin path scopes)
 };
 
 struct OpSpec {
@@ -86,6 +91,9 @@ extern const size_t kPermissionCount;
 
 const OpSpec *find(std::string_view op);
 const PermissionSpec *find_permission(std::string_view name);
+// True if a capability permission name is known from core definitions or a
+// declared plugin name (for capability parsing before plugin ops load).
+bool known_permission(std::string_view name, const std::vector<std::string> *plugin_names = nullptr);
 uint32_t current_platform();
 const char *platform_name(uint32_t p);
 

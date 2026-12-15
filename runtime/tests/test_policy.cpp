@@ -350,9 +350,12 @@ TEST(manifest_parse) {
   } else {
     CHECK(false);
   }
-  for (bool declared : {false, true}) {
-    auto with_plugins = parse_manifest(declared ? R"({"plugins":{"custom":{}}})" : R"({"plugins":{}})", error);
-    CHECK(with_plugins && with_plugins->has_plugins == declared);
+  {
+    auto with_plugins = parse_manifest(R"({"plugins":{"echo":{"path":"plugins/echo"}}})", error);
+    CHECK(with_plugins && with_plugins->has_plugins && with_plugins->plugins.size() == 1 &&
+          with_plugins->plugins[0].start == "lazy");
+    auto empty_plugins = parse_manifest(R"({"plugins":{}})", error);
+    CHECK(empty_plugins && !empty_plugins->has_plugins);
   }
   auto bad = [&](const char *text, const char *want) {
     error.clear();

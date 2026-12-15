@@ -61,7 +61,7 @@ struct Tool {
 inline std::vector<Tool> tools() {
   std::vector<Tool> t;
   t.push_back({"tureen_inspector_query", "Read inspector panel",
-               "Read local sessions, elements, console, ipc, permissions, updates, events, storage or performance.", true,
+               "Read local sessions, elements, console, ipc, permissions, updates, events, plugins, storage or performance.", true,
                schema({SESSION_PROPS, {"panel", "string"}, {"window", "string"}, {"level", "level"},
                        {"since", "integer"}, {"limit", "integer"}}, {"panel"})});
   t.push_back({"tureen_project_info", "Project info",

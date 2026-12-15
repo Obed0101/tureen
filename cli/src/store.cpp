@@ -33,8 +33,10 @@
 
 #include "blake3.h"
 #include "http.h"
+#include "manifest.h"
 #include "minisign.h"
 #include "pack.h"
+#include "plugin_model.h"
 
 #ifndef TUREEN_TRUSTED_KEYS
 #define TUREEN_TRUSTED_KEYS ""
@@ -1013,50 +1015,142 @@ int import_dir(const Store &s, const std::string &dir, Value &report, Error &err
 
 // ---------------------------------------------------------------- lockfile
 
-std::optional<std::vector<LockEntry>> read_lockfile(const std::string &project, Error &err) {
+std::optional<Lockfile> read_lockfile_full(const std::string &project, Error &err) {
   std::string path = join_path(project, "tureen.lock");
-  if (!is_file(path)) return std::vector<LockEntry>{};
+  if (!is_file(path)) return Lockfile{1, {}, {}};
   auto raw = read_file(path, 1u << 20);
-  return parse_lockfile(raw.value_or(""), err);
-}
-
-std::optional<std::vector<LockEntry>> parse_lockfile(std::string_view raw, Error &err) {
-  std::vector<LockEntry> out;
-  auto pr = json::parse(raw, json::Limits{1u << 20});
-  const Value *rs = pr.ok() ? pr.value.get("runtimes") : nullptr;
-  const Value *ver = pr.ok() ? pr.value.get("lockfileVersion") : nullptr;
-  if (!rs || !rs->is_array() || !ver || ver->as_int() != 1) {
-    err = {"E_LOCKFILE", "tureen.lock is not a valid version 1 lockfile", "delete it and run `tureen runtime fetch`",
-           kConfig};
+  if (!raw) {
+    err = {"E_LOCKFILE", "cannot read tureen.lock", "check the file permissions", kConfig};
     return std::nullopt;
   }
+  return parse_lockfile_full(*raw, err);
+}
+
+std::optional<Lockfile> parse_lockfile_full(std::string_view raw, Error &err) {
+  auto bad = [&](const std::string &msg) -> std::optional<Lockfile> {
+    err = {"E_LOCKFILE", "tureen.lock " + msg, "fix or delete tureen.lock, then run `tureen runtime fetch`", kConfig};
+    return std::nullopt;
+  };
+  auto pr = json::parse(raw, json::Limits{1u << 20});
+  if (!pr.ok() || !pr.value.is_object()) return bad("is not a valid JSON lockfile");
+  const Value &root = pr.value;
+  const Value *ver = root.get("lockfileVersion");
+  if (!ver || !ver->is_number() || !ver->as_int()) return bad("has a missing or invalid lockfileVersion");
+  int64_t version = *ver->as_int();
+  if (version != 1 && version != 2) return bad("uses an unsupported lockfileVersion (this CLI understands 1 and 2)");
+  std::set<std::string> allowed;
+  if (version == 1) {
+    allowed = {"lockfileVersion", "runtimes"};
+  } else {
+    allowed = {"lockfileVersion", "runtimes", "plugins"};
+  }
+  for (const auto &f : root.fields())
+    if (!allowed.count(f.first))
+      return bad(std::string("has an unknown ") + (version == 1 ? "" : "or invalid ") + "key \"" + f.first + "\"");
+  const Value *rs = root.get("runtimes");
+  if (!rs || !rs->is_array()) return bad("has no runtimes array");
+  const Value *ps = root.get("plugins");
+  if (version == 2 && (!ps || !ps->is_array())) return bad("is version 2 but has no plugins array");
+  Lockfile out;
+  out.version = static_cast<int>(version);
   for (const Value &e : rs->items()) {
+    if (!e.is_object()) return bad("has an invalid runtime entry");
+    for (const auto &f : e.fields())
+      if (f.first != "name" && f.first != "version" && f.first != "target" && f.first != "profile" &&
+          f.first != "flavor" && f.first != "manifest")
+        return bad("has an unknown runtime entry key \"" + f.first + "\"");
     LockEntry l;
     l.id = {text_or(e, "name"), text_or(e, "version"), text_or(e, "target"), text_or(e, "profile"),
             text_or(e, "flavor")};
     l.manifest = text_or(e, "manifest");
     if (!valid_name(l.id.name, 32) || !valid_version(l.id.version) ||
         (!valid_target(l.id.target) && l.id.target != "ios-arm64") ||
-        !valid_name(l.id.profile, 32) || !valid_name(l.id.flavor, 32) || !valid_hex32(l.manifest)) {
-      err = {"E_LOCKFILE", "tureen.lock has an invalid entry", "delete it and run `tureen runtime fetch`", kConfig};
-      return std::nullopt;
+        !valid_name(l.id.profile, 32) || !valid_name(l.id.flavor, 32) || !valid_hex32(l.manifest))
+      return bad("has an invalid runtime entry");
+    out.runtimes.push_back(std::move(l));
+  }
+  if (version == 1) return out;
+  std::set<std::string> plugin_names;
+  for (const Value &e : ps->items()) {
+    if (!e.is_object()) return bad("has an invalid plugin entry");
+    for (const auto &f : e.fields())
+      if (f.first != "name" && f.first != "version" && f.first != "abi" && f.first != "manifest" &&
+          f.first != "files")
+        return bad("has an unknown plugin entry key \"" + f.first + "\"");
+    PluginLockEntry p;
+    p.name = text_or(e, "name");
+    p.version = text_or(e, "version");
+    p.manifest = text_or(e, "manifest");
+    const Value *abi = e.get("abi");
+    if (!valid_name(p.name, 32) || !plugin::valid_version(p.version) || !valid_hex32(p.manifest) || !abi ||
+        !abi->is_number() || !abi->as_int() || *abi->as_int() < 1 || *abi->as_int() > 1000 ||
+        !plugin_names.insert(p.name).second)
+      return bad("has an invalid plugin entry");
+    p.abi = static_cast<int>(*abi->as_int());
+    const Value *files = e.get("files");
+    if (!files || !files->is_array() || files->items().empty() || files->items().size() > 128)
+      return bad("has an invalid plugin files array for \"" + p.name + "\"");
+    std::set<std::string> paths;
+    for (const Value &f : files->items()) {
+      if (!f.is_object()) return bad("has an invalid plugin file entry");
+      for (const auto &k : f.fields())
+        if (k.first != "path" && k.first != "target" && k.first != "size" && k.first != "blake3")
+          return bad("has an unknown plugin file key \"" + k.first + "\"");
+      PluginFilePin pin;
+      pin.path = text_or(f, "path");
+      pin.target = text_or(f, "target");
+      pin.blake3 = text_or(f, "blake3");
+      const Value *size = f.get("size");
+      if (!plugin::valid_package_path(pin.path) || !paths.insert(pin.path).second ||
+          (!pin.target.empty() && !plugin::valid_target_name(pin.target)) || !valid_hex32(pin.blake3) || !size ||
+          !size->is_number() || !size->as_int() || *size->as_int() <= 0)
+        return bad("has an invalid plugin file pin for \"" + p.name + "\"");
+      pin.size = static_cast<uint64_t>(*size->as_int());
+      p.files.push_back(std::move(pin));
     }
-    out.push_back(std::move(l));
+    out.plugins.push_back(std::move(p));
   }
   return out;
 }
 
-bool write_lockfile(const std::string &project, std::vector<LockEntry> entries, Error &err) {
-  std::sort(entries.begin(), entries.end(), [](const LockEntry &a, const LockEntry &b) {
+bool write_lockfile_full(const std::string &project, const Lockfile &lock, Error &err) {
+  auto runtimes = lock.runtimes;
+  std::sort(runtimes.begin(), runtimes.end(), [](const LockEntry &a, const LockEntry &b) {
     return std::tie(a.id.name, a.id.target, a.id.flavor) < std::tie(b.id.name, b.id.target, b.id.flavor);
   });
-  std::string out = "{\n  \"lockfileVersion\": 1,\n  \"runtimes\": [";
-  for (size_t i = 0; i < entries.size(); i++) {
-    Value o = id_json(entries[i].id);
-    o.set("manifest", Value::string(entries[i].manifest));
+  auto plugins = lock.plugins;
+  std::sort(plugins.begin(), plugins.end(), [](const PluginLockEntry &a, const PluginLockEntry &b) {
+    return a.name < b.name;
+  });
+  std::string out = "{\n  \"lockfileVersion\": 2,\n  \"runtimes\": [";
+  for (size_t i = 0; i < runtimes.size(); i++) {
+    Value o = id_json(runtimes[i].id);
+    o.set("manifest", Value::string(runtimes[i].manifest));
     out += (i ? ",\n    " : "\n    ") + json::write(o);
   }
-  out += entries.empty() ? "]\n}\n" : "\n  ]\n}\n";
+  out += runtimes.empty() ? "],\n  \"plugins\": [" : "\n  ],\n  \"plugins\": [";
+  for (size_t i = 0; i < plugins.size(); i++) {
+    const PluginLockEntry &p = plugins[i];
+    Value o = Value::object();
+    o.set("name", Value::string(p.name));
+    o.set("version", Value::string(p.version));
+    o.set("abi", Value::number(p.abi));
+    o.set("manifest", Value::string(p.manifest));
+    auto files = p.files;
+    std::sort(files.begin(), files.end(), [](const PluginFilePin &a, const PluginFilePin &b) { return a.path < b.path; });
+    Value fa = Value::array();
+    for (const auto &f : files) {
+      Value fv = Value::object();
+      fv.set("path", Value::string(f.path));
+      if (!f.target.empty()) fv.set("target", Value::string(f.target));
+      fv.set("size", Value::number(static_cast<int64_t>(f.size)));
+      fv.set("blake3", Value::string(f.blake3));
+      fa.push(std::move(fv));
+    }
+    o.set("files", std::move(fa));
+    out += (i ? ",\n    " : "\n    ") + json::write(o);
+  }
+  out += plugins.empty() ? "]\n}\n" : "\n  ]\n}\n";
   std::string path = join_path(project, "tureen.lock");
   auto old = read_file(path, 1u << 20);
   if (old && *old == out) return true;
@@ -1067,14 +1161,35 @@ bool write_lockfile(const std::string &project, std::vector<LockEntry> entries, 
   return true;
 }
 
+std::optional<std::vector<LockEntry>> read_lockfile(const std::string &project, Error &err) {
+  auto full = read_lockfile_full(project, err);
+  if (!full) return std::nullopt;
+  return full->runtimes;
+}
+
+std::optional<std::vector<LockEntry>> parse_lockfile(std::string_view raw, Error &err) {
+  auto full = parse_lockfile_full(raw, err);
+  if (!full) return std::nullopt;
+  return full->runtimes;
+}
+
+bool write_lockfile(const std::string &project, std::vector<LockEntry> entries, Error &err) {
+  Lockfile lock;
+  lock.version = 2;
+  lock.runtimes = std::move(entries);
+  return write_lockfile_full(project, lock, err);
+}
+
 bool lock_artifact(const Store &s, const std::string &project, const Artifact &a, Error &err, bool persistent) {
-  auto lock = read_lockfile(project, err);
+  auto lock = read_lockfile_full(project, err);
   if (!lock) return false;
+  lock->version = 2;
   std::vector<LockEntry> next;
-  for (const LockEntry &l : *lock)
+  for (const LockEntry &l : lock->runtimes)
     if (!(l.id.name == a.id.name && l.id.target == a.id.target && l.id.flavor == a.id.flavor)) next.push_back(l);
   next.push_back({a.id, a.hash});
-  if (!write_lockfile(project, next, err)) return false;
+  lock->runtimes = std::move(next);
+  if (!write_lockfile_full(project, *lock, err)) return false;
   if (!persistent) return true;
   Error e;
   if (auto l = s.lock(true, e)) s.register_project(project);

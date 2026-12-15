@@ -226,6 +226,20 @@ class Runtime {
   // Sorted module prefixes from the handlers registered in this process.
   std::vector<std::string> registered_modules() const;
   void set_assets(AssetLookup lookup);
+  // Metadata passed to sidecar hello handshakes (configure before plugins).
+  void set_app_info(const std::string &app_id, const std::string &app_version, const std::string &app_data_dir,
+                    const std::string &resource_dir);
+  // Configure sidecar extensions from a canonical plugin registry (dev or
+  // .tpak format 2). Relative binary paths resolve against `base_dir`.
+  // Returns an empty string on success, otherwise a configuration error.
+  std::string configure_plugins(const std::string &registry_json, const std::string &base_dir);
+  // Lifecycle/stderr log sink (called on the main thread).
+  void set_plugin_logger(std::function<void(const std::string &level, const std::string &message)> fn);
+  // Stop and reap all sidecar processes (called automatically on destruction).
+  void shutdown_plugins();
+  // Introspection for tests and the inspector.
+  std::string plugin_state(const std::string &name) const;
+  std::vector<std::string> plugin_names() const;
   void set_authorizer(Authorizer a);
   // Capabilities for operations with a spec (runtime/ops). Without a policy
   // every such operation is denied. Operations registered without a spec

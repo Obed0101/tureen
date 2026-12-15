@@ -52,7 +52,9 @@ inline bool g_packaged = false;
 // Loads the embedded tureen.json: capabilities with the scope variables of
 // this user, the CSP and the core modules. TUREEN_DEV=1 puts the decision
 // trace into permission errors.
-inline std::optional<tureen::Manifest> configure(tureen::Runtime &rt, std::string_view manifest_text) {
+inline std::optional<tureen::Manifest> configure(tureen::Runtime &rt, std::string_view manifest_text,
+                                                 std::string_view plugin_registry = {},
+                                                 std::string_view plugin_base_dir = {}) {
   std::string error;
   auto m = tureen::parse_manifest(manifest_text, error);
   if (!m) {
@@ -67,8 +69,19 @@ inline std::optional<tureen::Manifest> configure(tureen::Runtime &rt, std::strin
   p.case_insensitive_paths = true;
 #endif
   rt.set_policy(std::move(p));
+  rt.set_app_info(m->app.id, m->app.version, dirs.app_data, dirs.resource);
   rt.set_dev_mode(env_flag("TUREEN_DEV"));
   if (m->csp) rt.set_csp(*m->csp);
+  if (!plugin_registry.empty()) {
+    std::string perr = rt.configure_plugins(std::string(plugin_registry), std::string(plugin_base_dir));
+    if (!perr.empty()) {
+      std::fprintf(stderr, "tureen: plugins: %s\n", perr.c_str());
+      return std::nullopt;
+    }
+  } else if (m->has_plugins) {
+    std::fprintf(stderr, "tureen: plugins: this app payload has no resolved plugin registry (build it with `tureen build`)\n");
+    return std::nullopt;
+  }
   tureen::register_core_modules(rt, m->app, dirs);
 #if defined(TUREEN_STD_MODULES)
   auto config = tureen::parse_module_config(m->modules, error);
@@ -142,8 +155,9 @@ inline void apply_window_spec(const tureen::WindowSpec &w, tureen::WindowOptions
 // (all passed), 1 (a check failed) or 3 (watchdog). The caller has set the
 // asset lookup.
 inline int run_manifest(tureen::Runtime &rt, tureen::WindowOptions opts, std::string_view manifest_text,
-                        uint32_t watchdog_ms = 120000) {
-  auto manifest = configure(rt, manifest_text);
+                        uint32_t watchdog_ms = 120000, std::string_view plugin_registry = {},
+                        std::string_view plugin_base_dir = {}) {
+  auto manifest = configure(rt, manifest_text, plugin_registry, plugin_base_dir);
   if (!manifest) return g_forwarded ? 0 : 2;
   if (!manifest->windows.empty()) {
     const tureen::WindowSpec &w = manifest->windows.front();
@@ -204,11 +218,13 @@ inline int run_manifest(tureen::Runtime &rt, tureen::WindowOptions opts, std::st
 }
 
 // The sample apps: assets and tureen.json embedded at build time.
-inline int run(tureen::Runtime &rt, tureen::WindowOptions opts, uint32_t watchdog_ms = 120000) {
+inline int run(tureen::Runtime &rt, tureen::WindowOptions opts, uint32_t watchdog_ms = 120000,
+               std::string_view plugin_registry = {}, std::string_view plugin_base_dir = {}) {
   use_embedded_assets(rt);
   return run_manifest(
       rt, opts,
-      std::string_view(reinterpret_cast<const char *>(tureen_app_manifest), tureen_app_manifest_len), watchdog_ms);
+      std::string_view(reinterpret_cast<const char *>(tureen_app_manifest), tureen_app_manifest_len), watchdog_ms,
+      plugin_registry, plugin_base_dir);
 }
 
 }  // namespace app

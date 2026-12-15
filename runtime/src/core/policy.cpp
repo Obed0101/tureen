@@ -306,16 +306,36 @@ Decision decide(const Policy &p, const Request &r) {
           if (fold(prefix[i], ci) != fold(root[i], ci)) return false;
         return true;  // cannot prove that this deny is disjoint from the tree
       };
+      const bool accept_fs_read = kind == "path" && (s->grant_flags & ops::kGrantFsRead);
+      const bool accept_fs_write = kind == "path" && (s->grant_flags & ops::kGrantFsWrite);
       for (const Capability *c : applicable) {
         auto it = c->scopes.find(s->name);
-        if (it == c->scopes.end()) continue;
-        for (const auto &pat : it->second.deny)
-          if (match(pat) || possible_descendant(pat) ||
-              (kind == "url" && scope_pattern_match(p, pat, value, '/', false))) {
-            d.capability = c->id;
-            d.rule = pat;
-            return deny(reason::kScopeDenied, "deny rule \"" + pat + "\" of capability \"" + c->id + "\" matches");
+        if (it != c->scopes.end()) {
+          for (const auto &pat : it->second.deny)
+            if (match(pat) || possible_descendant(pat) ||
+                (kind == "url" && scope_pattern_match(p, pat, value, '/', false))) {
+              d.capability = c->id;
+              d.rule = pat;
+              return deny(reason::kScopeDenied, "deny rule \"" + pat + "\" of capability \"" + c->id + "\" matches");
+            }
+        }
+        if (accept_fs_read || accept_fs_write) {
+          // Deny wins across the accepted fs permissions and their scope rules.
+          if (accept_fs_read && denies(*c, "fs:read"))
+            return deny(reason::kDenied, "capability \"" + c->id + "\" denies \"fs:read\"");
+          if (accept_fs_write && denies(*c, "fs:write"))
+            return deny(reason::kDenied, "capability \"" + c->id + "\" denies \"fs:write\"");
+          auto fs = c->scopes.find("fs");
+          if (fs != c->scopes.end()) {
+            for (const auto &pat : fs->second.deny)
+              if (match(pat) || possible_descendant(pat)) {
+                d.capability = c->id;
+                d.rule = pat;
+                return deny(reason::kScopeDenied,
+                            "deny rule \"" + pat + "\" of capability \"" + c->id + "\" matches");
+              }
           }
+        }
       }
       bool any_allow = false;
       auto literal = [&](const std::string &lit, bool tree) {
@@ -337,8 +357,31 @@ Decision decide(const Policy &p, const Request &r) {
       std::vector<const Capability *> allowing = granting;
       for (const Capability *c : applicable)
         if (c->session && grants(*c, r.permission)) allowing.push_back(c);
+      bool accepted_grant_available = false;
+      if (accept_fs_read || accept_fs_write) {
+        for (const Capability *c : applicable) {
+          if (!c->session) continue;
+          bool accepted = (accept_fs_read && grants(*c, "fs:read")) ||
+                          (accept_fs_write && grants(*c, "fs:write"));
+          if (!accepted) continue;
+          bool permission_granted = false;
+          for (const Capability *g : granting)
+            if ((accept_fs_read && grants(*g, "fs:read")) ||
+                (accept_fs_write && grants(*g, "fs:write")))
+              permission_granted = true;
+          if (permission_granted) {
+            accepted_grant_available = true;
+            allowing.push_back(c);
+          }
+        }
+      }
       for (const Capability *c : allowing) {
         auto it = c->scopes.find(s->name);
+        if (it == c->scopes.end() && c->session && accepted_grant_available) {
+          // A session/persisted fs grant accepted by a plugin path scope.
+          if ((accept_fs_read && grants(*c, "fs:read")) || (accept_fs_write && grants(*c, "fs:write")))
+            it = c->scopes.find("fs");
+        }
         if (it == c->scopes.end()) continue;
         for (const auto &lit : it->second.exact) {
           any_allow = true;
@@ -428,19 +471,10 @@ bool string_list(const json::Value *v, std::vector<std::string> &out, const std:
   return true;
 }
 
-bool known_permission(const std::string &name) {
-  if (ops::find_permission(name)) return true;
-  if (name.size() > 2 && name.compare(name.size() - 2, 2, ":*") == 0) {
-    std::string module = name.substr(0, name.size() - 2);
-    for (size_t i = 0; i < ops::kPermissionCount; i++)
-      if (module == ops::kPermissions[i].module) return true;
-  }
-  return false;
-}
-
 }  // namespace
 
-std::optional<std::vector<Capability>> parse_capabilities(const json::Value &v, std::string &error) {
+std::optional<std::vector<Capability>> parse_capabilities(const json::Value &v, std::string &error,
+                                                          const std::vector<std::string> *plugin_names) {
   if (!v.is_array()) {
     error = "capabilities: expected an array";
     return std::nullopt;
@@ -485,7 +519,7 @@ std::optional<std::vector<Capability>> parse_capabilities(const json::Value &v, 
         auto &list = k == "deny" ? cap.deny : cap.permissions;
         if (!string_list(&x, list, w, error)) return std::nullopt;
         for (const auto &perm : list)
-          if (!known_permission(perm)) {
+          if (!ops::known_permission(perm, plugin_names)) {
             error = w + ": unknown permission \"" + perm + "\"";
             return std::nullopt;
           }

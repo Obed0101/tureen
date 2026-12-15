@@ -136,14 +136,33 @@ std::optional<Artifact> ensure(const Store &s, const ArtifactId &id, const std::
 // Imports every signed manifest found in an origin directory.
 int import_dir(const Store &s, const std::string &dir, json::Value &report, Error &err);
 
-// tureen.lock
+// tureen.lock (version 2; version 1 runtime-only locks remain readable)
 struct LockEntry {
   ArtifactId id;
   std::string manifest;  // blake3 hex of the signed manifest
 };
+struct PluginFilePin {
+  std::string path;    // package-relative, '/' separated
+  std::string target;  // empty for the ops file, target name for binaries
+  uint64_t size = 0;
+  std::string blake3;  // lowercase hex of the file bytes
+};
+struct PluginLockEntry {
+  std::string name, version;
+  int abi = 0;
+  std::string manifest;  // lowercase hex BLAKE3 of tureen-plugin.json
+  std::vector<PluginFilePin> files;
+};
+struct Lockfile {
+  int version = 1;
+  std::vector<LockEntry> runtimes;
+  std::vector<PluginLockEntry> plugins;
+};
+std::optional<Lockfile> parse_lockfile_full(std::string_view raw, Error &err);
+std::optional<Lockfile> read_lockfile_full(const std::string &project, Error &err);
+bool write_lockfile_full(const std::string &project, const Lockfile &lock, Error &err);
 std::optional<std::vector<LockEntry>> parse_lockfile(std::string_view raw, Error &err);
 std::optional<std::vector<LockEntry>> read_lockfile(const std::string &project, Error &err);
-std::optional<std::vector<LockEntry>> parse_lockfile(std::string_view raw, Error &err);
 bool write_lockfile(const std::string &project, std::vector<LockEntry> entries, Error &err);
 // Records `a` in the project's lockfile (replacing the entry for the same
 // name, target and flavor) and registers the project as a GC root.

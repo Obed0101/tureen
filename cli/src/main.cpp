@@ -16,6 +16,7 @@
 #include "ui.h"
 #if defined(TUREEN_DIST)
 #include "build.h"
+#include "plugin.h"
 #include "publish.h"
 #include "store.h"
 #if !defined(_WIN32)
@@ -177,8 +178,9 @@ int dispatch(const std::string &cmd, std::vector<std::string> rest) {
   }
   if (cmd == "mcp") return mcp_main(rest);
   if (cmd == "agent" || cmd == "schema") return agent_main(rest, cmd == "schema");
-  if (cmd == "worker" || cmd == "build" || cmd == "publish" || cmd == "runtime" || cmd == "cache" || cmd == "store" || cmd == "clean") {
+  if (cmd == "worker" || cmd == "build" || cmd == "publish" || cmd == "runtime" || cmd == "cache" || cmd == "store" || cmd == "clean" || cmd == "plugin") {
 #if defined(TUREEN_DIST)
+    if (cmd == "plugin") return plugin_main(rest);
 #if defined(_WIN32)
     if (cmd == "worker")
       return report({"E_UNSUPPORTED", "`tureen worker` is not implemented on Windows", "", kEnvironment},

@@ -1,0 +1,15 @@
+{
+  "name": "echo",
+  "version": "1.0.0",
+  "kind": "sidecar",
+  "abi": 1,
+  "minRuntime": "0.6.0",
+  "ops": "ops/echo.json",
+  "permissions": ["echo:call", "echo:stream"],
+  "targets": {
+    "linux-x64": "prebuilt/linux-x64/echo-sidecar",
+    "macos-arm64": "prebuilt/macos-arm64/echo-sidecar",
+    "windows-x64": "prebuilt/windows-x64/echo-sidecar.exe"
+  },
+  "license": "MIT"
+}

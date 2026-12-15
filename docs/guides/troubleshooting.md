@@ -10,6 +10,10 @@
 | Operation returns `E_UNSUPPORTED` | Check whether the module is in the packaged profile and the platform service is implemented. | A broader permission cannot supply missing code. Windows and macOS desktop services are not implemented. |
 | Offline build cannot find a runtime | Check `tureen runtime list` against the target, flavor and profile. | Fetch the matching signed runtime before retrying offline. |
 | Signature check fails | Check the origin and the public key pinned into the CLI. | Fix the origin, artifact or trust configuration; do not bypass verification. |
+| `E_LOCK_MISMATCH` for a plugin | Run `tureen plugin verify`; compare `tureen.lock` with the plugin package. | Rebuild the sidecar, run `tureen plugin lock`, and check that the locked target exists. Version 1 locks migrate on the next lock. |
+| Sidecar fails with `E_PROTOCOL` or `E_PLUGIN_CRASHED` | Read `tureen logs` and `tureen inspect plugins`; run `tureen plugin verify`. | Fix the sidecar handshake, frame format, result schema or crash. A protocol violation quarantines the plugin for the session; a crash restarts with backoff and quarantines after repeated crashes. |
+| `JS-to-native input stream ports are not implemented yet` | The operation has a `params` property with `"type": "stream"`. | Use a `body: true` request body or wait for M2; output streams and whole bytes work now. |
+| `tureen plugin generate` or `lock` rejects a plugin path | Check for symlinks that leave the project or package, unknown keys and duplicate names. | Keep manifests, ops files and target binaries inside their directories and run `tureen doctor`. |
 
 For session selection and diagnostics see the [CLI reference](cli.md).
 Every error code is explained in the [error index](errors.md); errors print

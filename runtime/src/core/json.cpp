@@ -68,6 +68,16 @@ Value &Value::push(Value v) {
   return items_.back();
 }
 
+Value &Value::put(std::string key, Value v) {
+  for (auto &f : fields_)
+    if (f.first == key) {
+      f.second = std::move(v);
+      return *this;
+    }
+  fields_.emplace_back(std::move(key), std::move(v));
+  return *this;
+}
+
 Value &Value::set(std::string key, Value v) {
   fields_.emplace_back(std::move(key), std::move(v));
   return fields_.back().second;

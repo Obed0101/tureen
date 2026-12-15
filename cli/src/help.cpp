@@ -69,6 +69,10 @@ const std::vector<Command> kCommands = {
      "tureen build\n"
      "tureen build --format deb --json\n"
      "tureen build --target macos-arm64 --format dmg --codesign \"Developer ID Application: Example\""},
+    {"plugin", "Build and store", "lock | verify | list | generate: local sidecar plugin packages",
+     "tureen plugin lock\n"
+     "tureen plugin verify --json\n"
+     "tureen plugin generate media"},
     {"publish", "Build and store", "Sign an update from a build artifact for modules.updater",
      "tureen publish release/my-app-1.1.0-linux-x64.tar.gz --key updates.key\n"
      "tureen publish release/my-app-1.1.0-windows-x64.zip --key updates.key --out site --json"},

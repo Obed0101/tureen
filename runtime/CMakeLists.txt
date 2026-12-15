@@ -95,7 +95,7 @@ endif()
 # ---- policy: operation specs, capabilities, tureen.json, app directories ----
 # No PAL dependency: the CLI links it too.
 add_library(tureen_policy STATIC
-  src/core/ops.cpp src/core/policy.cpp src/core/manifest.cpp src/core/app_dirs.cpp "${TUREEN_GENERATED_OPS}")
+  src/core/ops.cpp src/core/policy.cpp src/core/manifest.cpp src/core/plugin_model.cpp src/core/app_dirs.cpp "${TUREEN_GENERATED_OPS}")
 target_link_libraries(tureen_policy PUBLIC tureen_json)
 if(WIN32)
   target_link_libraries(tureen_policy PUBLIC shell32 ole32)
@@ -107,8 +107,9 @@ target_include_directories(tureen_pack PUBLIC src/core)
 
 # ---- core (platform independent) ----
 add_library(tureen_core STATIC src/core/util.cpp src/core/asset_file.cpp src/core/grant_store.cpp
-  src/core/window_state.cpp src/core/runtime.cpp "${BRIDGE_CPP}")
-target_include_directories(tureen_core PUBLIC include src/core)
+  src/core/window_state.cpp src/core/runtime.cpp src/plugins/sidecar_protocol.cpp
+  src/plugins/sidecar_supervisor.cpp "${BRIDGE_CPP}")
+target_include_directories(tureen_core PUBLIC include src/core src/plugins)
 target_link_libraries(tureen_core PUBLIC tureen_policy Threads::Threads)
 
 # ---- modules: core (app, window, event, path, os), and the Phase 6 standard
@@ -134,7 +135,7 @@ endfunction()
 
 # ---- third-party C libraries (zstd, BLAKE3), pinned in cmake/deps.cmake ----
 set(TUREEN_NEED_ZSTD OFF)
-if((TUREEN_APPS AND NOT TUREEN_PAL STREQUAL "none") OR TUREEN_CLI)
+if((TUREEN_APPS AND NOT TUREEN_PAL STREQUAL "none") OR TUREEN_CLI OR TUREEN_TESTS)
   set(TUREEN_NEED_ZSTD ON)
 endif()
 option(TUREEN_FETCH_DEPS "Fetch zstd and BLAKE3 (needed for tureen-runtime and the store)" ${TUREEN_NEED_ZSTD})
@@ -142,6 +143,10 @@ if(TUREEN_FETCH_DEPS)
   include(cmake/deps.cmake)
   tureen_zstd()
   tureen_blake3()
+endif()
+if(TARGET tureen_blake3)
+  target_link_libraries(tureen_core PUBLIC tureen_blake3)
+  target_compile_definitions(tureen_core PUBLIC TUREEN_PLUGIN_BLAKE3)
 endif()
 
 # The updater verifies minisign signatures (OpenSSL) and BLAKE3 hashes.
@@ -358,7 +363,7 @@ if(TUREEN_CLI)
               -DFILE=${CMAKE_CURRENT_SOURCE_DIR}/../cli/src/package.sh -P "${EMBED}"
       DEPENDS ../cli/src/package.sh "${EMBED}" VERBATIM)
     add_library(tureen_dist STATIC ../cli/src/store.cpp ../cli/src/store_cmd.cpp ../cli/src/build.cpp
-      ../cli/src/publish.cpp ../cli/src/minisign.cpp ../cli/src/http.cpp "${package_cpp}")
+      ../cli/src/plugin.cpp ../cli/src/publish.cpp ../cli/src/minisign.cpp ../cli/src/http.cpp "${package_cpp}")
     if(WIN32)
       target_compile_definitions(tureen_dist PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
       target_link_libraries(tureen_dist PUBLIC ws2_32 crypt32)
@@ -398,6 +403,29 @@ if(TUREEN_TESTS)
   target_link_libraries(test_plugin_abi PRIVATE ${CMAKE_DL_LIBS})
   add_test(NAME plugin_abi COMMAND test_plugin_abi $<TARGET_FILE:example_plugin>)
   add_test(NAME plugin_v1_baseline COMMAND test_plugin_abi $<TARGET_FILE:baseline_plugin>)
+  # Reference sidecar fixture for protocol, lifecycle and stream tests.
+  add_executable(tureen-test-sidecar tests/sidecar/echo_sidecar.cpp src/plugins/sidecar_protocol.cpp)
+  target_include_directories(tureen-test-sidecar PRIVATE src/core src/plugins)
+  target_link_libraries(tureen-test-sidecar PRIVATE tureen_json)
+  if(NOT WIN32)
+    add_executable(tureen-example-hello-sidecar
+      ../examples/native-extensions/hello/plugins/hello/sidecar/hello_sidecar.cpp)
+    target_include_directories(tureen-example-hello-sidecar PRIVATE ../sdk/cpp)
+  endif()
+  add_executable(test_plugin tests/test_plugin.cpp)
+  target_link_libraries(test_plugin PRIVATE tureen_core tureen_fake_pal tureen_pack)
+  target_include_directories(test_plugin PRIVATE tests)
+  target_compile_definitions(test_plugin PRIVATE TUREEN_TEST_SIDECAR="$<TARGET_FILE:tureen-test-sidecar>"
+    TUREEN_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  add_test(NAME plugin_runtime COMMAND test_plugin)
+  if(TUREEN_DIST AND NOT WIN32)
+    add_executable(test_plugin_dist tests/test_plugin_dist.cpp ../cli/src/common.cpp ../cli/src/ui.cpp)
+    target_link_libraries(test_plugin_dist PRIVATE tureen_dist)
+    target_include_directories(test_plugin_dist PRIVATE ../cli/src tests)
+    target_compile_definitions(test_plugin_dist PRIVATE TUREEN_TEST_SIDECAR="$<TARGET_FILE:tureen-test-sidecar>"
+      TUREEN_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME plugin_dist COMMAND test_plugin_dist)
+  endif()
   add_library(tureen_fake_pal STATIC tests/fake_pal.cpp tests/fake_pal_modules.cpp)
   target_include_directories(tureen_fake_pal PUBLIC include tests)
   target_link_libraries(tureen_fake_pal PUBLIC Threads::Threads)
@@ -426,6 +454,7 @@ if(TUREEN_TESTS)
   if(TUREEN_NODE)
     add_test(NAME asset_url COMMAND ${TUREEN_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_url.mjs)
     add_test(NAME bridge_tauri COMMAND ${TUREEN_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/tests/bridge_tauri.mjs)
+    add_test(NAME bridge_stream COMMAND ${TUREEN_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/tests/bridge_stream.mjs)
   endif()
   # Update slots and the launcher, with a stand-in for the packaged runtime.
   add_executable(update_standin tests/update_standin.cpp)
@@ -515,12 +544,26 @@ if(TUREEN_CLI AND TUREEN_TESTS)
       add_test(NAME cli_store COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/store.sh" $<TARGET_FILE:tureen>
         $<TARGET_FILE:tureen-release>)
     endif()
+    if(TARGET tureen-test-sidecar AND TUREEN_DIST)
+      add_test(NAME cli_plugin COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/plugin.py"
+        $<TARGET_FILE:tureen> $<TARGET_FILE:tureen-test-sidecar> "${CMAKE_CURRENT_SOURCE_DIR}/tests/sidecar")
+    endif()
+    if(TARGET tureen-dev-runtime AND TARGET tureen-example-hello-sidecar AND TUREEN_DIST)
+      find_program(TUREEN_XVFB_RUN xvfb-run)
+      find_program(TUREEN_DBUS_RUN_SESSION dbus-run-session)
+      if(TUREEN_XVFB_RUN AND TUREEN_DBUS_RUN_SESSION AND NOT APPLE)
+        add_test(NAME cli_plugin_example COMMAND ${TUREEN_DBUS_RUN_SESSION} -- ${TUREEN_XVFB_RUN} -a
+          -s "-screen 0 1280x800x24" python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/plugin_example.py"
+          $<TARGET_FILE:tureen> $<TARGET_FILE:tureen-dev-runtime> $<TARGET_FILE:tureen-example-hello-sidecar>
+          "${CMAKE_CURRENT_SOURCE_DIR}/../examples/native-extensions/hello")
+      endif()
+    endif()
   endif()
 endif()
 
 # ---- fuzzers ----
 if(TUREEN_FUZZ)
-  foreach(f json envelope scheme path policy pack mcp_frame source_map grants)
+  foreach(f json envelope scheme path policy pack mcp_frame source_map grants sidecar)
     add_executable(fuzz_${f} fuzz/fuzz_${f}.cpp)
     target_compile_options(fuzz_${f} PRIVATE -fsanitize=fuzzer)
     target_link_options(fuzz_${f} PRIVATE -fsanitize=fuzzer)

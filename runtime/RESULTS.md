@@ -464,6 +464,22 @@ signature is a maintainer step ([releasing](../docs/guides/releasing.md)).
 | CLI installers and package recipes | `install.sh`, the npm wrapper, `.deb`, `.rpm`, AUR `tureen-bin`, the AUR source package and the Nix flake installed and ran the CLI from a candidate signed with a throwaway key; altered, foreign-key and other-version downloads were refused. The AUR source package builds against OpenSSL 4.0 | Linux methods **VERIFIED** (Debian 13 host; Arch Linux, Fedora 45 and Nix containers); Homebrew, `install.ps1`, Scoop and winget **UNVERIFIED** | [install.txt](results/linux/install.txt), [install-aur-source.txt](results/linux/install-aur-source.txt), [installing](../docs/guides/installing.md#status) |
 | Full benchmark report and 1.0 criteria | 2 of 6 criteria met on Linux (storage, agent loop); the others are not met or lack data | **reported** | [Tureen versus Tauri](../benchmarks/results/2026-12-10-tureen-vs-tauri-linux.md#product-10-decisions) |
 
+## Native extensions (ADR 0017)
+
+Milestone 1 sidecar extensions were implemented after the runs above. These
+rows record the test suite added with the implementation; they were run on
+a Linux development host on 2026-12-15, not yet on the hosted CI matrix.
+
+| Check | Result | Status | Evidence |
+|---|---|---|---|
+| Package model, strict plugin manifests/ops, registry limits, lockfile v2 parsing/migration, registry generation and binary staging | `test_plugin` (17 cases), `test_plugin_dist` (2 cases) and `cli_plugin` pass | **VERIFIED** on Linux locally; hosted CI pending | `plugin_runtime`, `plugin_dist`, `cli_plugin` in `ctest` |
+| POSIX supervisor: handshake, JSON/body/bytes calls, output stream credits, cancel/timeout, crash backoff/quarantine, protocol violations, stderr bounds, shutdown process-group kill, window-scoped cancellation, user-grant policy | `test_plugin` passes; ASan/UBSan build passes | **VERIFIED** on Linux locally; hosted CI pending | `runtime/tests/test_plugin.cpp` |
+| C++ helper, generated TypeScript bindings and WebKitGTK example self-test | `cli_plugin_example` locks, verifies, regenerates bindings, typechecks, invokes the sidecar from TypeScript in WebKitGTK and checks inspector/log metadata | **VERIFIED** on Linux under Xvfb; hosted CI pending | `runtime/tests/cli/plugin_example.py`, `examples/native-extensions/hello` |
+| Sidecar protocol/package fuzzer | `fuzz_sidecar` builds and runs in the libFuzzer inventory | **VERIFIED** for the local smoke run; hosted nightly pending | `runtime/fuzz/fuzz_sidecar.cpp` |
+| JS-to-native input stream ports (M2) | Rejected with a clear error by CLI and runtime | **not implemented** | `plugin_model::validate_m1_features`, `cli_plugin` |
+| Windows sidecar backend and macOS POSIX run (M3) | Backend code exists; no Windows or macOS run yet | **UNVERIFIED** | `runtime/src/plugins/sidecar_supervisor.cpp` |
+| Media-scale benchmark (M4) | Not run | **UNVERIFIED** | — |
+
 ## Findings during implementation
 
 - WebKitGTK's `webkit_uri_scheme_response_set_http_headers` replaces every

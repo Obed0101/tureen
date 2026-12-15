@@ -1,0 +1,370 @@
+{
+  "module": "echo",
+  "summary": "Test sidecar operations for the protocol and lifecycle tests.",
+  "tier": "plugin",
+  "permissions": {
+    "echo:call": "Call JSON and body test operations.",
+    "echo:stream": "Stream output chunks."
+  },
+  "ops": [
+    {
+      "op": "echo.path",
+      "summary": "Check a filesystem path accepted through an opted-in user grant.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "permission": "echo:call",
+      "scope": {
+        "name": "echo",
+        "kind": "path",
+        "param": "path",
+        "required": true,
+        "acceptsUserGrants": [
+          "fs:read"
+        ]
+      },
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "echo.pathStrict",
+      "summary": "Check a path with a scope that does not accept user grants.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "tureen-path",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "permission": "echo:call",
+      "scope": {
+        "name": "echo.strict",
+        "kind": "path",
+        "param": "path",
+        "required": true
+      },
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "echo.macOnly",
+      "summary": "Operation declared only for macOS; other targets must omit it from welcome.",
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "permission": "echo:call",
+      "platforms": [
+        "macos"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "echo.call",
+      "summary": "Echo text and select test actions (ok, event, eventAfter, hang, crash, badresult, protocol).",
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "event",
+              "eventAfter",
+              "hang",
+              "crash",
+              "badresult",
+              "protocol",
+              "unknownEvent",
+              "badEvent",
+              "duplicateResult",
+              "badJson",
+              "extraResult",
+              "badError",
+              "noise"
+            ]
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "permission": "echo:call",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "echo.stream",
+      "summary": "Return metadata and stream the requested number of chunks.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "chunks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "stall": {
+            "type": "boolean"
+          },
+          "fail": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "boolean"
+          },
+          "eventAfter": {
+            "type": "boolean"
+          },
+          "crash": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chunks"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "data": {
+            "type": "stream",
+            "description": "Generated binary chunks."
+          }
+        },
+        "required": [
+          "count",
+          "data"
+        ]
+      },
+      "permission": "echo:stream",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "streamChunkBytes": 4096,
+      "streamWindow": 2,
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "echo.twoStreams",
+      "summary": "Return one stream that sends chunks and one that stalls until closed.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "chunks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "chunks"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "a": {
+            "type": "stream",
+            "description": "Chunks that complete."
+          },
+          "b": {
+            "type": "stream",
+            "description": "A stream that never sends data."
+          }
+        },
+        "required": [
+          "count",
+          "a",
+          "b"
+        ]
+      },
+      "permission": "echo:stream",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "streamChunkBytes": 4096,
+      "streamWindow": 2,
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "echo.bodylen",
+      "summary": "Read a request body stream and return its byte length.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "len": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "len"
+        ]
+      },
+      "permission": "echo:call",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "body": true,
+      "streamChunkBytes": 4096,
+      "streamWindow": 2,
+      "since": "0.6.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "echo.reverse",
+      "summary": "Reverse a request body into a whole bytes result.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string"
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "resultFirst",
+              "error"
+            ]
+          }
+        }
+      },
+      "result": {
+        "type": "bytes"
+      },
+      "permission": "echo:call",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "body": true,
+      "streamChunkBytes": 4096,
+      "streamWindow": 2,
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "echo.progress",
+      "summary": "Progress for a live call context.",
+      "lossless": false,
+      "payload": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n"
+        ]
+      }
+    }
+  ]
+}

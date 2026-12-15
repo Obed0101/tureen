@@ -199,5 +199,6 @@ int main(int argc, char **argv) {
     if (!ok || !tureen::update::signal_ready(ready)) std::_Exit(2);
   };
 #endif
-  return app::run_manifest(rt, opts, manifest);
+  fs::path exe_dir = self_path().parent_path();
+  return app::run_manifest(rt, opts, manifest, 120000, assets->pack().plugins, exe_dir.u8string());
 }

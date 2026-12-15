@@ -3,10 +3,11 @@
 //
 // Layout, all integers little endian:
 //   "TUREENPK"            8 bytes magic
-//   u32 format            1
+//   u32 format            1 (no plugin registry) or 2 (adds plugin registry)
 //   u32 entry count
 //   u32 manifest length   tureen.json as written by the developer (JSONC)
 //   manifest bytes
+//   [format 2] u32 plugin registry length, canonical registry JSON bytes
 //   entries, sorted by path, unique:
 //     u16 path length, path bytes (no leading slash)
 //     u8  encoding (0 stored, 1 zstd frame)
@@ -37,6 +38,7 @@ struct Entry {
 
 struct Pack {
   std::string manifest;
+  std::string plugins;         // canonical plugin registry JSON (format 2), empty for format 1
   std::vector<Entry> entries;  // sorted by path
   std::string_view data;       // data section, points into the parsed buffer
 
@@ -60,8 +62,11 @@ struct Input {
   std::string blake3;  // 32 raw bytes
 };
 
-// Sorts the inputs and writes the pack. Fails on duplicate or invalid paths.
+// Sorts the inputs and writes a format 1 pack. Fails on duplicate or invalid paths.
 std::optional<std::string> write(std::string_view manifest, std::vector<Input> inputs, std::string &error);
+// Writes a format 2 pack carrying the canonical plugin registry JSON.
+std::optional<std::string> write_v2(std::string_view manifest, std::string_view plugins,
+                                    std::vector<Input> inputs, std::string &error);
 
 bool valid_entry_path(std::string_view p);
 

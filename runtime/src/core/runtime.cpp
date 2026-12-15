@@ -8,10 +8,12 @@
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #if !defined(_WIN32)
@@ -21,6 +23,8 @@
 #endif
 
 #include "asset_file.h"
+#include "plugin_model.h"
+#include "sidecar_supervisor.h"
 #include "window_state.h"
 
 namespace tureen {
@@ -116,7 +120,9 @@ struct CallState {
   std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
   bool done = false;  // main thread only
   std::function<void()> on_cancel;
-  void request_cancel() {
+  std::string cancel_code = "E_CANCELLED";
+  void request_cancel(const char *why = "E_CANCELLED") {
+    cancel_code = why ? why : "E_CANCELLED";
     cancel->store(true, std::memory_order_release);
     auto fn = std::move(on_cancel);
     if (fn) fn();
@@ -144,6 +150,12 @@ struct StreamState {
   std::map<uint64_t, tureen_scheme_request *> waiting;  // requested, not produced yet
   uint64_t idle_timer = 0;
   std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
+  // External (sidecar) streams: chunks are pushed by plugin callbacks and
+  // credit is returned to the supervisor as the page consumes them.
+  bool external = false;
+  std::function<void(uint64_t chunks)> on_credit;
+  std::function<void(const std::string &code)> on_page_cancel;
+  std::function<void()> on_closed;
 };
 
 struct EventRate {
@@ -176,6 +188,36 @@ struct WindowState {
 struct OpEntry {
   OpOptions opts;
   Handler handler;
+};
+
+struct PluginRuntime {
+  std::string name, version, start = "lazy";
+  int abi = 1;
+  std::string binary_path;
+  uint64_t binary_size = 0;
+  std::string binary_blake3;
+  plugin::OpsFile ops_file;
+  std::unique_ptr<plugin::CompiledOps> compiled;
+  std::unique_ptr<sidecar::Supervisor> supervisor;
+};
+
+struct PluginCallContext {
+  uint64_t host_call_id = 0;
+  PluginRuntime *plugin = nullptr;
+  const plugin::CompiledOps::Entry *entry = nullptr;
+  uint64_t window_id = 0;
+  int64_t page_call_id = 0;
+  std::shared_ptr<CallState> call;
+  bool result_received = false;
+  bool result_ok = false;
+  bool closing = false;
+  std::map<std::string, uint64_t> port_page_streams;  // public port -> page stream id
+  std::map<uint64_t, uint32_t> page_stream_to_sidecar;  // page stream id -> sidecar stream id
+  std::set<uint64_t> open_page_streams;
+  uint64_t generation = 0;
+  int64_t stream_bytes = 0;
+  int64_t stream_chunks = 0;
+  int64_t credits_granted = 0;
 };
 
 enum class TimerKind : uint8_t { CallTimeout, StreamIdle, EventFlush, WindowState };
@@ -308,10 +350,16 @@ struct RuntimeImpl {
   Runtime *rt = nullptr;
   Limits lim;
   std::unordered_map<std::string, OpEntry> ops;
+  std::map<std::string, std::unique_ptr<PluginRuntime>> plugins;
+  std::map<std::string, PluginRuntime *> plugin_ops;
+  std::map<uint64_t, std::shared_ptr<PluginCallContext>> plugin_calls;
+  std::function<void(const std::string &, const std::string &)> plugin_logger;
   std::map<std::string, std::vector<std::function<void(uint64_t, const json::Value &)>>> listeners;
   AssetLookup assets;
   Authorizer authorize;
   policy::Policy policy;
+  std::string app_id = "dev.tureen.app", app_version = "0.0.0";
+  std::string app_data, resources;
   bool dev_mode = false;
   std::function<void(json::Value)> dev_trace;
   std::function<void()> last_window_closed;
@@ -472,7 +520,7 @@ struct RuntimeImpl {
         if (it == w->calls.end()) return;
         auto c = it->second;
         c->timer = 0;
-        c->request_cancel();
+        c->request_cancel(code::kTimeout);
         stats.timed_out++;
         finish(c, Result::error(code::kTimeout, "timed out"));
         return;
@@ -481,6 +529,11 @@ struct RuntimeImpl {
         auto it = w->streams.find(t.key);
         if (it == w->streams.end()) return;
         it->second->idle_timer = 0;
+        if (it->second->on_page_cancel) {
+          auto fn = std::move(it->second->on_page_cancel);
+          it->second->on_page_cancel = nullptr;
+          fn(code::kTimeout);
+        }
         close_stream(*w, it->second, 408);
         return;
       }
@@ -561,10 +614,17 @@ struct RuntimeImpl {
   // The origin is fixed by handle_message and the scheme handler, which only
   // accept the app origin (and, in dev runtimes, the loopback dev server
   // origin that stands in for it); it never comes from the message.
-  std::optional<Result> check_call(const WindowState &w, const std::string &name, const json::Value &args,
+  std::optional<Result> check_call(const WindowState &w, const std::string &name, json::Value &args,
                                    json::Value *trace) {
     const ops::OpSpec *spec = ops::find(name);
+    const plugin::CompiledOps::Entry *pe = nullptr;
+    if (!spec) {
+      auto found = find_plugin_op(name);
+      pe = found.second;
+      spec = pe ? &pe->spec : nullptr;
+    }
     if (spec) {
+      if (trace && pe) trace->set("plugin", json::Value::string(std::string(pe->model.op.substr(0, pe->model.op.find('.')))));
       if (!(spec->platforms & ops::current_platform()))
         return Result::error(code::kUnsupported, name + " is not available on this platform");
       policy::Request req;
@@ -584,12 +644,66 @@ struct RuntimeImpl {
         trace->set("decision", std::move(decision));
       };
       if (d.allowed) {
-        if (auto err = ops::validate(*spec->params, args)) {
+        if (pe) {
+          std::string err;
+          if (!pe->validate_params(args, err)) {
+            record();
+            stats.invalid++;
+            return Result::error(code::kInvalidArgument, err);
+          }
+        } else if (auto err = ops::validate(*spec->params, args)) {
           record();
           stats.invalid++;
           return Result::error(code::kInvalidArgument, *err);
         }
         if (spec->scope.name) {
+          if (pe && spec->scope.kind && std::strcmp(spec->scope.kind, "path") == 0) {
+            // Resolve symlinks and . / .. before the policy check, then send
+            // the canonical path to the sidecar. Runtime-private paths are
+            // reserved even when an allow rule or user grant matches.
+            const json::Value *v = args.get(spec->scope.param);
+            if (!v) {
+              record();
+              stats.invalid++;
+              return Result::error(code::kInvalidArgument,
+                                   std::string("params.") + spec->scope.param + ": missing path");
+            }
+            if (!v->is_string()) {
+              record();
+              stats.invalid++;
+              return Result::error(code::kInvalidArgument,
+                                   std::string("params.") + spec->scope.param + ": expected string");
+            }
+            auto canonical = asset::canonical_path(v->text());
+            if (!canonical) {
+              record();
+              stats.denied++;
+              return Result::error(code::kInvalidArgument,
+                                   std::string("params.") + spec->scope.param + ": expected an absolute path");
+            }
+            bool ci = policy.case_insensitive_paths;
+            auto fold = [ci](char c) {
+              return ci ? static_cast<char>(std::tolower(static_cast<unsigned char>(c))) : c;
+            };
+            auto under = [&](const std::string &path, const std::string &parent) {
+              if (parent == "/") return true;
+              if (path.size() < parent.size()) return false;
+              for (size_t i = 0; i < parent.size(); i++)
+                if (fold(path[i]) != fold(parent[i])) return false;
+              return path.size() == parent.size() || path[parent.size()] == '/';
+            };
+            for (const auto &base : private_paths) {
+              if (!under(*canonical, base)) continue;
+              stats.denied++;
+              return Result::error(code::kPermissionDenied,
+                                   "permission \"" + std::string(spec->permission) + "\" denied (reserved-path)");
+            }
+            json::Value updated = json::Value::object();
+            std::string param = spec->scope.param;
+            for (const auto &f : args.fields())
+              updated.set(f.first, f.first == param ? json::Value::string(*canonical) : f.second);
+            args = std::move(updated);
+          }
           req.scope = &spec->scope;
           req.args = &args;
           // Window operations without a label act on the calling window.
@@ -644,7 +758,7 @@ struct RuntimeImpl {
       reject_code = code::kLimit;
       reject_msg = "too many calls in flight";
       stats.limit_rejects++;
-    } else if (!ops.count(e.op)) {
+    } else if (!ops.count(e.op) && !find_plugin_op(e.op).first) {
       reject_code = code::kUnsupported;
       reject_msg = "unknown operation";
     }
@@ -657,6 +771,10 @@ struct RuntimeImpl {
     c->args = e.args ? *e.args : json::Value::object();
     if (auto denied = check_call(w, e.op, c->args, c->trace.get())) {
       finish(c, std::move(*denied));
+      return;
+    }
+    if (auto found = find_plugin_op(e.op); found.first && found.second) {
+      dispatch_plugin_call(w, e, *found.first, *found.second, c);
       return;
     }
     const OpEntry &op = ops[e.op];
@@ -685,6 +803,54 @@ struct RuntimeImpl {
     }
     Request req{c->args, c->body, w.id, CancelToken(c->cancel), responder};
     op.handler(req);
+  }
+
+  void dispatch_plugin_call(WindowState &w, const Envelope &e, PluginRuntime &pr,
+                            const plugin::CompiledOps::Entry &entry, std::shared_ptr<CallState> c) {
+    w.calls.emplace(c->id, c);
+    uint64_t host_call_id = 0;
+    sidecar::StreamSetup setup;
+    sidecar::CallError err;
+    if (!pr.supervisor || !pr.supervisor->start_call(entry, c->args, c->body, host_call_id, setup, err)) {
+      finish(c, Result::error(err.code.empty() ? code::kInternal : err.code, err.message, err.details));
+      return;
+    }
+    auto ctx = std::make_shared<PluginCallContext>();
+    ctx->host_call_id = host_call_id;
+    ctx->plugin = &pr;
+    ctx->entry = &entry;
+    ctx->window_id = w.id;
+    ctx->page_call_id = c->id;
+    ctx->call = c;
+    ctx->generation = pr.supervisor->generation();
+    if (c->trace) {
+      c->trace->set("pluginOrigin", json::Value::string("plugin:" + pr.name));
+      c->trace->put("sidecarGeneration", json::Value::number(static_cast<int64_t>(ctx->generation)));
+    }
+    for (const auto &kv : setup.output_streams) {
+      uint64_t pid = open_plugin_page_stream(w, *ctx, kv.first, kv.second);
+      if (!pid) {
+        pr.supervisor->cancel_call(host_call_id);
+        pr.supervisor->close_call(host_call_id);
+        finish(c, Result::error(code::kLimit, "too many open streams"));
+        return;
+      }
+      ctx->port_page_streams[kv.first] = pid;
+      ctx->page_stream_to_sidecar[pid] = kv.second;
+      ctx->open_page_streams.insert(pid);
+    }
+    c->on_cancel = [this, host_call_id] {
+      auto it = plugin_calls.find(host_call_id);
+      if (it == plugin_calls.end()) return;
+      auto ctx = it->second;
+      std::string ccode = ctx->call ? ctx->call->cancel_code : std::string(code::kCancelled);
+      abort_plugin_call(ctx, ccode);
+    };
+    plugin_calls[host_call_id] = ctx;
+    uint32_t timeout = e.timeout_ms ? static_cast<uint32_t>(std::min<int64_t>(*e.timeout_ms, lim.max_timeout_ms))
+                                    : entry.model.has_timeout ? entry.model.timeout_ms : lim.default_timeout_ms;
+    if (timeout) c->timer = start_timer(timeout, TimerKind::CallTimeout, w.id, static_cast<uint64_t>(c->id));
+    plugin_trace("call", pr.name, entry.name, w.id, "generation " + std::to_string(pr.supervisor->generation()));
   }
 
   // ---- events ----
@@ -735,17 +901,304 @@ struct RuntimeImpl {
     }
   }
 
+  // ---- plugin host ----------------------------------------------------------
+  static int status_for_code(const std::string &code) {
+    if (code == code::kCancelled) return 410;
+    if (code == code::kTimeout) return 408;
+    if (code == code::kLimit) return 429;
+    if (code == "E_PLUGIN_CRASHED") return 502;
+    if (code == "E_PROTOCOL") return 506;
+    return 500;
+  }
+
+  void plugin_log(const std::string &level, const std::string &message) {
+    if (plugin_logger) plugin_logger(level, message);
+    else std::fprintf(stderr, "tureen: %s: %s\n", level.c_str(), message.c_str());
+    if (dev_mode && dev_trace) {
+      auto v = json::Value::object();
+      v.set("kind", json::Value::string("plugin"));
+      v.set("event", json::Value::string("log"));
+      v.set("level", json::Value::string(level));
+      v.set("message", json::Value::string(message));
+      dev_trace(std::move(v));
+    }
+  }
+
+  void plugin_trace(const std::string &event, std::string_view plugin, std::string_view op, uint64_t window_id,
+                    const std::string &detail = {}) {
+    if (!dev_mode || !dev_trace) return;
+    auto v = json::Value::object();
+    v.set("kind", json::Value::string("plugin"));
+    v.set("event", json::Value::string(event));
+    if (!plugin.empty()) v.set("plugin", json::Value::string(std::string(plugin)));
+    if (!op.empty()) v.set("operation", json::Value::string(std::string(op)));
+    if (!detail.empty()) v.set("detail", json::Value::string(detail));
+    if (WindowState *w = window(window_id)) v.set("window", json::Value::string(w->label));
+    dev_trace(std::move(v));
+  }
+
+  std::pair<PluginRuntime *, const plugin::CompiledOps::Entry *> find_plugin_op(std::string_view op) const {
+    auto it = plugin_ops.find(std::string(op));
+    if (it == plugin_ops.end()) return {nullptr, nullptr};
+    PluginRuntime *pr = it->second;
+    const plugin::CompiledOps::Entry *e = pr->compiled ? pr->compiled->find(op) : nullptr;
+    return {pr, e};
+  }
+
+  void maybe_finalize_plugin(const std::shared_ptr<PluginCallContext> &ctx) {
+    if (!ctx) return;
+    if (!ctx->open_page_streams.empty()) return;
+    if (!ctx->closing && !ctx->result_received) return;
+    bool has_streams = ctx->entry && !ctx->entry->model.output_streams.empty();
+    if (!ctx->closing && dev_mode && dev_trace && ctx->plugin &&
+        (has_streams || ctx->stream_bytes || ctx->stream_chunks || ctx->credits_granted)) {
+      auto v = json::Value::object();
+      v.set("kind", json::Value::string("ipc"));
+      v.set("event", json::Value::string("stream-summary"));
+      if (WindowState *w = window(ctx->window_id)) v.set("window", json::Value::string(w->label));
+      if (ctx->entry) v.set("operation", json::Value::string(ctx->entry->name));
+      v.set("plugin", json::Value::string(ctx->plugin->name));
+      v.set("pluginOrigin", json::Value::string("plugin:" + ctx->plugin->name));
+      v.set("sidecarGeneration", json::Value::number(static_cast<int64_t>(ctx->generation)));
+      v.set("streamBytes", json::Value::number(ctx->stream_bytes));
+      v.set("streamChunks", json::Value::number(ctx->stream_chunks));
+      v.set("streamCredits", json::Value::number(ctx->credits_granted));
+      dev_trace(std::move(v));
+    }
+    ctx->closing = true;
+    if (ctx->plugin && ctx->plugin->supervisor) ctx->plugin->supervisor->close_call(ctx->host_call_id);
+    plugin_calls.erase(ctx->host_call_id);
+  }
+
+  void plugin_stream_closed(uint64_t host_call_id, uint64_t page_stream_id) {
+    auto it = plugin_calls.find(host_call_id);
+    if (it == plugin_calls.end()) return;
+    auto ctx = it->second;
+    ctx->open_page_streams.erase(page_stream_id);
+    ctx->page_stream_to_sidecar.erase(page_stream_id);
+    maybe_finalize_plugin(ctx);
+  }
+
+  void close_context_page_streams(PluginCallContext &ctx, const std::string &code) {
+    std::vector<uint64_t> ids(ctx.open_page_streams.begin(), ctx.open_page_streams.end());
+    WindowState *w = window(ctx.window_id);
+    int status = status_for_code(code);
+    for (uint64_t pid : ids) {
+      bool closed = false;
+      if (w) {
+        auto it = w->streams.find(pid);
+        if (it != w->streams.end()) {
+          it->second->on_page_cancel = nullptr;
+          it->second->on_credit = nullptr;
+          close_stream(*w, it->second, status);
+          closed = true;
+        }
+      }
+      if (!closed) {
+        ctx.open_page_streams.erase(pid);
+        ctx.page_stream_to_sidecar.erase(pid);
+      }
+    }
+  }
+
+  uint64_t open_plugin_page_stream(WindowState &w, PluginCallContext &ctx, const std::string &port,
+                                   uint32_t sidecar_stream_id) {
+    if (w.streams.size() >= lim.open_streams) {
+      stats.limit_rejects++;
+      return 0;
+    }
+    auto s = std::make_shared<StreamState>();
+    s->id = next_stream++;
+    s->window_id = w.id;
+    s->external = true;
+    s->idle_timer = start_timer(lim.stream_idle_ms, TimerKind::StreamIdle, w.id, s->id);
+    uint64_t host_call = ctx.host_call_id;
+    uint64_t page_id = s->id;
+    s->on_credit = [this, host_call, sidecar_stream_id](uint64_t chunks) {
+      auto it = plugin_calls.find(host_call);
+      if (it == plugin_calls.end()) return;
+      auto &ctx = *it->second;
+      ctx.credits_granted += static_cast<int64_t>(chunks);
+      if (ctx.call && ctx.call->trace) {
+        ctx.call->trace->put("streamCredits", json::Value::number(ctx.credits_granted));
+        ctx.call->trace->put("streamBytes", json::Value::number(ctx.stream_bytes));
+        ctx.call->trace->put("streamChunks", json::Value::number(ctx.stream_chunks));
+      }
+      if (ctx.plugin && ctx.plugin->supervisor)
+        ctx.plugin->supervisor->grant_output_credit(host_call, sidecar_stream_id, static_cast<uint32_t>(chunks));
+    };
+    s->on_page_cancel = [this, host_call, sidecar_stream_id](const std::string &code) {
+      auto it = plugin_calls.find(host_call);
+      if (it == plugin_calls.end()) return;
+      if (it->second->plugin && it->second->plugin->supervisor)
+        it->second->plugin->supervisor->close_output_stream(host_call, sidecar_stream_id, code);
+    };
+    s->on_closed = [this, host_call, page_id] { plugin_stream_closed(host_call, page_id); };
+    w.streams.emplace(page_id, s);
+    stats.streams_opened++;
+    (void)port;
+    return page_id;
+  }
+
+  void deliver_plugin_chunk(uint64_t window_id, uint64_t page_id, std::string data, bool last) {
+    WindowState *w = window(window_id);
+    if (!w) return;
+    auto it = w->streams.find(page_id);
+    if (it == w->streams.end()) return;
+    auto s = it->second;
+    if (s->closed) return;
+    cancel_timer(s->idle_timer);
+    s->idle_timer = start_timer(lim.stream_idle_ms, TimerKind::StreamIdle, w->id, s->id);
+    Chunk chunk{std::move(data), last};
+    uint64_t seq = s->next_seq++;
+    if (last) s->finished = true;
+    auto wit = s->waiting.find(seq);
+    if (wit != s->waiting.end()) {
+      tureen_scheme_request *req = wit->second;
+      s->waiting.erase(wit);
+      s->ready.emplace(seq, std::move(chunk));
+      serve_chunk(*w, s, seq, req);
+      if (s->closed) return;
+    } else {
+      s->ready.emplace(seq, std::move(chunk));
+    }
+    if (s->finished) {
+      for (auto wit2 = s->waiting.begin(); wit2 != s->waiting.end();) {
+        tureen_pal_scheme_fail(wit2->second, 404, "past the end of the stream");
+        wit2 = s->waiting.erase(wit2);
+      }
+    }
+  }
+
+  void cancel_window_plugin_calls(uint64_t window_id, const std::string &code) {
+    std::vector<std::shared_ptr<PluginCallContext>> list;
+    for (auto &kv : plugin_calls)
+      if (kv.second->window_id == window_id && !kv.second->closing) list.push_back(kv.second);
+    for (auto &ctx : list) abort_plugin_call(ctx, code);
+  }
+
+  void abort_plugin_call(const std::shared_ptr<PluginCallContext> &ctx, const std::string &code) {
+    if (!ctx) return;
+    ctx->closing = true;
+    if (ctx->plugin && ctx->plugin->supervisor) ctx->plugin->supervisor->cancel_call(ctx->host_call_id);
+    close_context_page_streams(*ctx, code);
+    maybe_finalize_plugin(ctx);
+  }
+
+  void on_plugin_result(uint64_t host_call_id, const sidecar::CallResult &res) {
+    auto it = plugin_calls.find(host_call_id);
+    if (it == plugin_calls.end()) return;
+    auto ctx = it->second;
+    if (ctx->result_received) return;
+    ctx->result_received = true;
+    ctx->result_ok = res.ok;
+    if (res.ok && ctx->entry && ctx->entry->model.returns_bytes) {
+      ctx->stream_bytes += static_cast<int64_t>(res.bytes.size());
+      ctx->stream_chunks += 1;
+    }
+    auto c = ctx->call;
+    if (c && c->trace) {
+      c->trace->put("sidecarGeneration", json::Value::number(static_cast<int64_t>(ctx->generation)));
+      c->trace->put("streamBytes", json::Value::number(ctx->stream_bytes));
+      c->trace->put("streamChunks", json::Value::number(ctx->stream_chunks));
+      c->trace->put("streamCredits", json::Value::number(ctx->credits_granted));
+    }
+    if (ctx->plugin) {
+      const char *op = ctx->entry ? ctx->entry->name.c_str() : "";
+      plugin_trace("result", ctx->plugin->name, op, ctx->window_id,
+                   res.ok ? "ok" : res.code);
+    }
+    if (!c) {
+      ctx->closing = true;
+      close_context_page_streams(*ctx, res.ok ? code::kInternal : res.code);
+      maybe_finalize_plugin(ctx);
+      return;
+    }
+    if (res.ok) {
+      if (ctx->entry->model.returns_bytes) {
+        finish(c, Result::binary(res.bytes));
+      } else {
+        json::Value value = res.value;
+        if (value.is_object()) {
+          for (const auto &kv : ctx->port_page_streams)
+            value.set(kv.first, json::Value::number(static_cast<int64_t>(kv.second)));
+        }
+        finish(c, Result::ok(std::move(value)));
+      }
+      maybe_finalize_plugin(ctx);
+    } else {
+      if (!c->done) finish(c, Result::error(res.code, res.message, res.details));
+      ctx->closing = true;
+      close_context_page_streams(*ctx, res.code);
+      maybe_finalize_plugin(ctx);
+    }
+  }
+
+  void on_plugin_event(uint64_t host_call_id, const std::string &name, const json::Value &payload) {
+    auto it = plugin_calls.find(host_call_id);
+    if (it == plugin_calls.end()) return;
+    auto ctx = it->second;
+    if (ctx->closing) return;
+    WindowState *w = window(ctx->window_id);
+    if (!w) return;
+    bool lossless = ctx->plugin && ctx->plugin->compiled && ctx->plugin->compiled->event_lossless(name);
+    emit_one(*w, name, payload, lossless);
+  }
+
+  void on_plugin_chunk(uint64_t host_call_id, uint32_t stream_id, std::string data, bool last) {
+    auto it = plugin_calls.find(host_call_id);
+    if (it == plugin_calls.end()) return;
+    auto ctx = it->second;
+    ctx->stream_bytes += static_cast<int64_t>(data.size());
+    ctx->stream_chunks++;
+    if (ctx->call && ctx->call->trace) {
+      ctx->call->trace->put("streamBytes", json::Value::number(ctx->stream_bytes));
+      ctx->call->trace->put("streamChunks", json::Value::number(ctx->stream_chunks));
+    }
+    for (const auto &kv : ctx->page_stream_to_sidecar)
+      if (kv.second == stream_id) {
+        deliver_plugin_chunk(ctx->window_id, kv.first, std::move(data), last);
+        return;
+      }
+  }
+
+  void on_plugin_stream_error(uint64_t host_call_id, uint32_t stream_id, const std::string &code) {
+    auto it = plugin_calls.find(host_call_id);
+    if (it == plugin_calls.end()) return;
+    auto ctx = it->second;
+    for (const auto &kv : ctx->page_stream_to_sidecar) {
+      if (kv.second != stream_id) continue;
+      WindowState *w = window(ctx->window_id);
+      if (w) {
+        auto sit = w->streams.find(kv.first);
+        if (sit != w->streams.end()) {
+          sit->second->on_page_cancel = nullptr;
+          sit->second->on_credit = nullptr;
+          close_stream(*w, sit->second, status_for_code(code));
+        }
+      }
+      break;
+    }
+  }
+
   // ---- streams ----
-  void close_stream(WindowState &w, const std::shared_ptr<StreamState> &s, int fail_status) {
+  void close_stream(WindowState &w, std::shared_ptr<StreamState> s, int fail_status) {
     if (s->closed) return;
     s->closed = true;
     s->cancel->store(true, std::memory_order_release);
+    s->on_credit = nullptr;
+    s->on_page_cancel = nullptr;
     cancel_timer(s->idle_timer);
     for (auto &kv : s->waiting) tureen_pal_scheme_fail(kv.second, fail_status ? fail_status : 410, "stream closed");
     s->waiting.clear();
     s->ready.clear();
     w.streams.erase(s->id);
     stats.streams_closed++;
+    if (s->on_closed) {
+      auto fn = std::move(s->on_closed);
+      s->on_closed = nullptr;
+      fn();
+    }
   }
 
   void serve_chunk(WindowState &w, const std::shared_ptr<StreamState> &s, uint64_t seq,
@@ -773,7 +1226,7 @@ struct RuntimeImpl {
   }
 
   void pump(WindowState &w, const std::shared_ptr<StreamState> &s) {
-    if (s->producing || s->finished || s->closed) return;
+    if (s->external || s->producing || s->finished || s->closed) return;
     if (s->next_seq >= s->acked + lim.stream_window) return;  // no credit
     s->producing = true;
     size_t max = lim.stream_chunk;
@@ -859,7 +1312,14 @@ struct RuntimeImpl {
     if (rest.substr(slash + 1) == "close") {
       // The page cancelled its ReadableStream.
       auto it = w.streams.find(sid);
-      if (it != w.streams.end()) close_stream(w, it->second, 410);
+      if (it != w.streams.end()) {
+        if (it->second->on_page_cancel) {
+          auto fn = std::move(it->second->on_page_cancel);
+          it->second->on_page_cancel = nullptr;
+          fn(code::kCancelled);
+        }
+        close_stream(w, it->second, 410);
+      }
       tureen_pal_scheme_finish(req, 204, "text/plain", nullptr, nullptr, 0);
       return;
     }
@@ -890,8 +1350,10 @@ struct RuntimeImpl {
       return;
     }
     if (ack > s->acked) {
+      uint64_t delta = ack - s->acked;
       s->acked = ack;
       s->ready.erase(s->ready.begin(), s->ready.lower_bound(s->acked));
+      if (s->on_credit) s->on_credit(delta);
     }
     cancel_timer(s->idle_timer);
     s->idle_timer = start_timer(lim.stream_idle_ms, TimerKind::StreamIdle, w.id, s->id);
@@ -1079,6 +1541,9 @@ Runtime::Runtime(Limits limits) : limits_(limits), impl_(std::make_unique<Runtim
 
 Runtime::~Runtime() {
   impl_->lifetime.reset();
+  for (auto &kv : impl_->plugins)
+    if (kv.second->supervisor) kv.second->supervisor->shutdown();
+  impl_->plugin_calls.clear();
   for (auto &w : impl_->windows) {
     for (auto &c : w.second->calls) c.second->request_cancel();
     for (auto &s : w.second->streams) s.second->cancel->store(true);
@@ -1099,6 +1564,256 @@ std::vector<std::string> Runtime::registered_modules() const {
   return names;
 }
 void Runtime::set_assets(AssetLookup lookup) { impl_->assets = std::move(lookup); }
+
+namespace {
+std::string runtime_host_target() {
+#if defined(_WIN32)
+#if defined(_M_ARM64) || defined(__aarch64__)
+  return "windows-arm64";
+#else
+  return "windows-x64";
+#endif
+#elif defined(__APPLE__)
+#if defined(__aarch64__) || defined(__arm64__)
+  return "macos-arm64";
+#else
+  return "macos-x64";
+#endif
+#elif defined(__linux__)
+#if defined(__aarch64__)
+  return "linux-arm64";
+#else
+  return "linux-x64";
+#endif
+#else
+  return "unknown";
+#endif
+}
+bool valid_blake3_hex(std::string_view s) {
+  if (s.size() != 64) return false;
+  for (char c : s)
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+  return true;
+}
+}  // namespace
+
+void Runtime::set_app_info(const std::string &app_id, const std::string &app_version, const std::string &app_data_dir,
+                           const std::string &resource_dir) {
+  impl_->app_id = app_id;
+  impl_->app_version = app_version;
+  impl_->app_data = app_data_dir;
+  impl_->resources = resource_dir;
+}
+
+std::string Runtime::configure_plugins(const std::string &registry_json, const std::string &base_dir) {
+  RuntimeImpl &im = *impl_;
+  // Reconfiguration (dev reload) stops existing supervisors first.
+  for (auto &kv : im.plugins)
+    if (kv.second->supervisor) kv.second->supervisor->shutdown();
+  im.plugin_calls.clear();
+  im.plugin_ops.clear();
+  im.plugins.clear();
+  if (registry_json.empty()) return {};
+  if (registry_json.size() > (4u << 20)) return "plugin registry is larger than 4 MiB";
+  json::Limits lim;
+  lim.max_bytes = 4u << 20;
+  lim.max_depth = 64;
+  auto pr = json::parse(registry_json, lim);
+  if (!pr.ok() || !pr.value.is_object()) return "plugin registry is not valid JSON";
+  for (const auto &f : pr.value.fields())
+    if (f.first != "plugins") return "plugin registry has unknown key \"" + f.first + "\"";
+  const json::Value *arr = pr.value.get("plugins");
+  if (!arr || !arr->is_array()) return "plugin registry has no plugins array";
+  if (arr->items().size() > 32) return "plugin registry has more than 32 plugins";
+  size_t total_ops = 0;
+  std::set<std::string> plugin_names;
+  std::set<std::string> plugin_perms;
+  struct Pending {
+    std::unique_ptr<PluginRuntime> runtime;
+  };
+  std::vector<Pending> pending;
+  std::map<std::string, PluginRuntime *> pending_ops;  // committed only after validation
+  for (size_t i = 0; i < arr->items().size(); i++) {
+    const json::Value &pv = arr->items()[i];
+    std::string where = "plugins[" + std::to_string(i) + "]";
+    if (!pv.is_object()) return where + ": expected an object";
+    for (const auto &f : pv.fields()) {
+      static const std::set<std::string> kKeys = {"name", "version", "abi", "binary", "size", "blake3",
+                                                  "start", "permissions", "ops"};
+      if (!kKeys.count(f.first)) return where + "." + f.first + ": unknown key";
+    }
+    const json::Value *namev = pv.get("name"), *verv = pv.get("version"), *abiv = pv.get("abi"),
+                      *binv = pv.get("binary"), *sizev = pv.get("size"), *hashv = pv.get("blake3"),
+                      *startv = pv.get("start"), *permsv = pv.get("permissions"), *opsv = pv.get("ops");
+    if (!namev || !namev->is_string() || !valid_plugin_name(namev->text()))
+      return where + ".name: invalid plugin name";
+    if (!plugin_names.insert(namev->text()).second) return where + ".name: duplicate plugin";
+    if (!verv || !verv->is_string() || !plugin::valid_version(verv->text()))
+      return where + ".version: expected a semantic version";
+    if (!abiv || !abiv->is_number() || abiv->as_int().value_or(0) != 1)
+      return where + ".abi: unsupported sidecar protocol ABI";
+    if (!binv || !binv->is_string() || !plugin::valid_package_path(binv->text()))
+      return where + ".binary: expected a package-relative path";
+    if (!sizev || !sizev->is_number() || sizev->as_int().value_or(0) <= 0)
+      return where + ".size: expected a positive integer";
+    if (!hashv || !hashv->is_string() || !valid_blake3_hex(hashv->text()))
+      return where + ".blake3: expected 64 lowercase hex characters";
+    std::string start = "lazy";
+    if (startv) {
+      if (!startv->is_string() || (startv->text() != "lazy" && startv->text() != "eager"))
+        return where + ".start: expected \"lazy\" or \"eager\"";
+      start = startv->text();
+    }
+    auto rt = std::make_unique<PluginRuntime>();
+    rt->name = namev->text();
+    rt->version = verv->text();
+    rt->abi = 1;
+    rt->start = start;
+    rt->binary_size = static_cast<uint64_t>(*sizev->as_int());
+    rt->binary_blake3 = hashv->text();
+    std::filesystem::path bp = std::filesystem::u8path(binv->text());
+    if (bp.is_absolute()) return where + ".binary: must be relative to the plugin base directory";
+    std::filesystem::path base = base_dir.empty() ? std::filesystem::current_path() : std::filesystem::u8path(base_dir);
+    rt->binary_path = (base / bp).lexically_normal().u8string();
+    plugin::Manifest manifest;
+    manifest.name = rt->name;
+    manifest.version = rt->version;
+    manifest.kind = "sidecar";
+    manifest.abi = 1;
+    manifest.min_runtime = "0.0.0";
+    manifest.ops_path = "ops/" + rt->name + ".json";
+    if (!permsv || !permsv->is_array() || permsv->items().empty())
+      return where + ".permissions: expected a non-empty array";
+    for (const auto &p : permsv->items()) {
+      if (!p.is_string() || p.text().rfind(rt->name + ":", 0) != 0)
+        return where + ".permissions: invalid permission";
+      manifest.permissions.push_back(p.text());
+      plugin_perms.insert(p.text());
+    }
+    if (!opsv || !opsv->is_object()) return where + ".ops: expected an object";
+    std::string ops_text = json::write(*opsv);
+    if (ops_text.size() > (1u << 20)) return where + ".ops: canonical operations JSON is larger than 1 MiB";
+    if (opsv->get("ops") && opsv->get("ops")->is_array() && opsv->get("ops")->items().size() > 256)
+      return where + ".ops: more than 256 operations";
+    std::string oerr;
+    auto ops = plugin::parse_ops(ops_text, rt->name, oerr);
+    if (!ops) return where + ".ops: " + oerr;
+    std::string verr;
+    if (!plugin::validate_package(manifest, *ops, verr)) return where + ": " + verr;
+    rt->ops_file = std::move(*ops);
+    rt->compiled = std::make_unique<plugin::CompiledOps>();
+    if (!rt->compiled->build(rt->name, rt->ops_file, verr)) return where + ": " + verr;
+    if (rt->compiled->has_input_streams())
+      return where + ": JS-to-native input stream ports are not implemented yet";
+    total_ops += rt->compiled->entries().size();
+    if (total_ops > 1024) return "plugin registry has more than 1024 operations";
+    for (const auto &kv : rt->compiled->entries()) {
+      if (ops::find(kv.first)) return where + ": operation \"" + kv.first + "\" collides with a core operation";
+      if (pending_ops.count(kv.first)) return where + ": duplicate operation \"" + kv.first + "\"";
+      pending_ops[kv.first] = rt.get();
+    }
+    pending.push_back({std::move(rt)});
+  }
+  // Validate capability permission names against core + loaded plugin set.
+  auto known_perm = [&](const std::string &perm) {
+    if (ops::find_permission(perm)) return true;
+    if (plugin_perms.count(perm)) return true;
+    if (perm.size() > 2 && perm.compare(perm.size() - 2, 2, ":*") == 0) {
+      std::string mod = perm.substr(0, perm.size() - 2);
+      if (plugin_names.count(mod)) return true;
+      for (size_t i = 0; i < ops::kPermissionCount; i++)
+        if (mod == ops::kPermissions[i].module) return true;
+    }
+    return false;
+  };
+  for (const auto &cap : im.policy.capabilities) {
+    for (const auto &p : cap.permissions)
+      if (!known_perm(p))
+        return "capabilities." + cap.id + ": permission \"" + p + "\" is not declared by any plugin";
+    for (const auto &p : cap.deny)
+      if (!known_perm(p))
+        return "capabilities." + cap.id + ": permission \"" + p + "\" is not declared by any plugin";
+  }
+  std::weak_ptr<int> weak = im.lifetime;
+  RuntimeImpl *raw = &im;
+  for (auto &pend : pending) {
+    PluginRuntime &pr = *pend.runtime;
+    sidecar::SupervisorConfig sc;
+    sc.plugin = pr.name;
+    sc.version = pr.version;
+    sc.abi = pr.abi;
+    sc.binary_path = pr.binary_path;
+    sc.binary_size = pr.binary_size;
+    sc.binary_blake3 = pr.binary_blake3;
+    sc.runtime_version = "0.6.0";
+    sc.target = runtime_host_target();
+    sc.app_id = im.app_id;
+    sc.app_version = im.app_version;
+    sc.app_data = im.app_data;
+    sc.resources = im.resources;
+    sc.eager = pr.start == "eager";
+    sc.compiled = pr.compiled.get();
+    sc.post_main = [weak, raw](std::function<void()> fn) {
+      if (weak.expired()) return false;
+      return Runtime::post_main([weak, raw, fn = std::move(fn)]() mutable {
+        if (weak.expired()) return;
+        (void)raw;
+        fn();
+      });
+    };
+    sc.log = [weak, raw](const std::string &level, const std::string &message) {
+      if (weak.expired()) return;
+      raw->plugin_log(level, message);
+    };
+    sidecar::Callbacks cb;
+    cb.on_result = [weak, raw](uint64_t id, const sidecar::CallResult &res) {
+      if (weak.expired()) return;
+      raw->on_plugin_result(id, res);
+    };
+    cb.on_event = [weak, raw](uint64_t id, const std::string &name, const json::Value &payload) {
+      if (weak.expired()) return;
+      raw->on_plugin_event(id, name, payload);
+    };
+    cb.on_chunk = [weak, raw](uint64_t id, uint32_t stream, std::string data, bool last) {
+      if (weak.expired()) return;
+      raw->on_plugin_chunk(id, stream, std::move(data), last);
+    };
+    cb.on_stream_error = [weak, raw](uint64_t id, uint32_t stream, const std::string &code) {
+      if (weak.expired()) return;
+      raw->on_plugin_stream_error(id, stream, code);
+    };
+    pr.supervisor = std::make_unique<sidecar::Supervisor>(std::move(sc), std::move(cb));
+    im.plugins[pr.name] = std::move(pend.runtime);
+  }
+  im.plugin_ops = std::move(pending_ops);
+  for (auto &kv : im.plugins) {
+    if (kv.second->start == "eager") kv.second->supervisor->start_eager();
+  }
+  return {};
+}
+
+void Runtime::set_plugin_logger(std::function<void(const std::string &, const std::string &)> fn) {
+  impl_->plugin_logger = std::move(fn);
+}
+
+void Runtime::shutdown_plugins() {
+  for (auto &kv : impl_->plugins)
+    if (kv.second->supervisor) kv.second->supervisor->shutdown();
+  impl_->plugin_calls.clear();
+}
+
+std::string Runtime::plugin_state(const std::string &name) const {
+  auto it = impl_->plugins.find(name);
+  if (it == impl_->plugins.end() || !it->second->supervisor) return "unknown";
+  return it->second->supervisor->state_name();
+}
+
+std::vector<std::string> Runtime::plugin_names() const {
+  std::vector<std::string> names;
+  for (const auto &kv : impl_->plugins) names.push_back(kv.first);
+  return names;
+}
+
 void Runtime::set_authorizer(Authorizer a) { impl_->authorize = std::move(a); }
 void Runtime::set_policy(policy::Policy p) {
   impl_->policy = std::move(p);
@@ -2092,6 +2807,7 @@ void Runtime::handle_close(tureen_window *pw) {  RuntimeImpl &im = *impl_;
     im.stats.cancelled++;
   }
   w->calls.clear();
+  im.cancel_window_plugin_calls(w->id, code::kCancelled);
   for (auto &kv : w->streams) {
     auto &s = kv.second;
     s->closed = true;
@@ -2136,6 +2852,7 @@ void Runtime::handle_document(tureen_window *pw) {
     im.stats.cancelled++;
     im.finish(c, Result::error(code::kCancelled, "page navigated"));
   }
+  im.cancel_window_plugin_calls(w->id, code::kCancelled);
   std::vector<std::shared_ptr<StreamState>> streams;
   for (auto &kv : w->streams) streams.push_back(kv.second);
   for (auto &s : streams) im.close_stream(*w, s, 410);

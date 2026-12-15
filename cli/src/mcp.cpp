@@ -14,6 +14,9 @@
 #include "mcp_frame.h"
 #include "session.h"
 #include "ui.h"
+#if defined(TUREEN_DIST)
+#include "plugin.h"
+#endif
 
 namespace tureen::cli {
 
@@ -442,11 +445,39 @@ int agent_main(const std::vector<std::string> &argv, bool list_schema) {
     return report({"E_USAGE","expected agent <operation> [json-object] or schema ops","",kUsage},true);
   if (list_schema && a->positional == std::vector<std::string>{"ops"}) {
     Value result = Value::object();
-    for (const auto &t : tools()) result.set(operation(t.name),t.input);
+    for (const auto &t : tools()) {
+      Value sc = t.input;
+      sc.set("origin", Value::string("core"));
+      result.set(operation(t.name), std::move(sc));
+    }
     for (const auto &item : registry().items()) {
       auto name = str(item,"op");
-      if (!result.get(name)) result.set(name,*item.get("params"));
+      if (!result.get(name)) {
+        Value sc = *item.get("params");
+        sc.set("origin", Value::string("core"));
+        result.set(name, std::move(sc));
+      }
     }
+#if defined(TUREEN_DIST)
+    if (auto dir = find_project(a->get("--project").value_or("."))) {
+      auto text = read_file(join_path(*dir, "tureen.json"));
+      std::string merr;
+      auto m = text ? parse_manifest(*text, merr) : std::nullopt;
+      if (m && !m->plugins.empty()) {
+        PluginCatalog cat;
+        Error perr;
+        if (load_plugin_catalog(*dir, *m, cat, perr, false)) {
+          for (const auto &rp : cat.resolved)
+            for (const auto &op : rp.ops.ops) {
+              Value sc = plugin::schema_to_json(*op.params);
+              sc.set("origin", Value::string("plugin:" + rp.manifest.name));
+              sc.set("permission", Value::string(op.permission));
+              result.set(op.op, std::move(sc));
+            }
+        }
+      }
+    }
+#endif
     print_ok(result);
     return 0;
   }
