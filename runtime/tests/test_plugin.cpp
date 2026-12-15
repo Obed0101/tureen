@@ -6,13 +6,17 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <process.h>
+#else
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -83,13 +87,42 @@ std::string stream_url(uint64_t sid, uint64_t seq, uint64_t ack) {
          "?ack=" + std::to_string(ack);
 }
 
+std::string slash_path(std::string p) {
+  for (char &c : p)
+    if (c == '\\') c = '/';
+  return p;
+}
+
+const std::string &test_data_root() {
+  static const std::string root = [] {
+    std::error_code ec;
+    auto base = std::filesystem::temp_directory_path(ec);
+    std::string r = ec ? std::string("/tmp") : slash_path(base.u8string());
+    while (!r.empty() && r.back() == '/') r.pop_back();
+    r += "/tureen-plugin-test-data";
+    std::filesystem::create_directories(r, ec);
+    return r;
+  }();
+  return root;
+}
+
+std::string test_path(const char *rel) { return test_data_root() + "/" + rel; }
+
 struct TempDir {
   std::string path;
   TempDir() {
-    std::string templ = "/tmp/tureen-plugin-test-XXXXXX";
-    std::vector<char> buf(templ.begin(), templ.end());
-    buf.push_back('\0');
-    if (mkdtemp(buf.data())) path = buf.data();
+    std::error_code ec;
+    auto base = std::filesystem::temp_directory_path(ec);
+    if (ec) base = std::filesystem::path(".");
+    std::random_device rd;
+    for (int attempt = 0; attempt < 100; attempt++) {
+      std::string candidate = slash_path(base.u8string()) + "/tureen-plugin-test-" + std::to_string(rd()) + "-" +
+                              std::to_string(attempt);
+      if (std::filesystem::create_directory(candidate, ec)) {
+        path = candidate;
+        break;
+      }
+    }
   }
   ~TempDir() {
     std::error_code ec;
@@ -99,9 +132,12 @@ struct TempDir {
 
 std::string make_binary_variant(const TempDir &dir, const std::string &suffix) {
   std::string src = TUREEN_TEST_SIDECAR;
-  size_t slash = src.find_last_of('/');
+  size_t slash = src.find_last_of("/\\");
   std::string name = slash == std::string::npos ? src : src.substr(slash + 1);
-  std::string dst = dir.path + "/" + name + "-" + suffix;
+  std::filesystem::path p(name);
+  std::string stem = p.stem().string();
+  std::string ext = p.extension().string();
+  std::string dst = dir.path + "/" + stem + "-" + suffix + ext;
   std::error_code ec;
   std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
   CHECK(!ec);
@@ -118,7 +154,7 @@ struct FixtureOptions {
   std::string binary;
   bool manifest_window = false;
   bool configure_grants = false;
-  std::string app_data = "/tmp/tureen-plugin-appdata";
+  std::string app_data = test_data_root();
   bool wrong_hash = false;
   std::string capability_id = "all";
 };
@@ -136,7 +172,7 @@ struct Fixture {
   explicit Fixture(const FixtureOptions &o = FixtureOptions{}) : app_data(o.app_data), use_grants(o.grants) {
     fake::reset();
     binary = o.binary.empty() ? std::string(TUREEN_TEST_SIDECAR) : o.binary;
-    size_t slash = binary.find_last_of('/');
+    size_t slash = binary.find_last_of("/\\");
     base = slash == std::string::npos ? "." : binary.substr(0, slash);
     std::string name = slash == std::string::npos ? binary : binary.substr(slash + 1);
     std::string ops_text = read_text(std::string(TUREEN_TEST_SOURCE_DIR) + "/tests/sidecar/ops/echo.json");
@@ -163,15 +199,18 @@ struct Fixture {
 
     rt = std::make_unique<Runtime>(o.limits);
     policy::Policy p;
+#if defined(_WIN32) || defined(__APPLE__)
+    p.case_insensitive_paths = true;
+#endif
     policy::Capability cap;
     cap.id = o.capability_id;
     cap.windows = {"*"};
     cap.permissions = {"echo:call", "echo:stream"};
     if (o.grants) {
       cap.permissions.push_back("fs:read");
-      cap.scopes["fs"].deny.push_back("/data/secret/**");
+      cap.scopes["fs"].deny.push_back(test_path("secret/**"));
     }
-    if (o.plugin_deny) cap.scopes["echo"].deny.push_back("/data/secret/**");
+    if (o.plugin_deny) cap.scopes["echo"].deny.push_back(test_path("secret/**"));
     p.capabilities.push_back(std::move(cap));
     rt->set_policy(std::move(p));
     if (o.configure_grants) rt->configure_grant_store(app_data, "com.example.test");
@@ -421,17 +460,21 @@ TEST(window_needs_plugin_cancel_and_platform_ops) {
 
 TEST(user_grants_opt_in_and_deny) {
   Fixture f(true);
-  auto denied = f.call_op("echo.path", R"({"path":"/data/media/clip.mp4"})");
-  CHECK(contains(denied, "E_PERMISSION_DENIED"));
-  uint64_t grant = f.rt->add_session_grant(f.wid, "fs:read", "fs", "/data/media/clip.mp4", false);
+  std::string clip = test_path("media/clip.mp4");
+  std::string secret = test_path("secret/a.mp4");
+  auto call_path = [&](const std::string &p, int id) {
+    return f.call_op("echo.path", "{\"path\":\"" + p + "\"}", 0, id);
+  };
+  CHECK(contains(call_path(clip, 1), "E_PERMISSION_DENIED"));
+  uint64_t grant = f.rt->add_session_grant(f.wid, "fs:read", "fs", clip, false);
   CHECK(grant != 0);
-  CHECK(contains(f.call_op("echo.path", R"({"path":"/data/media/clip.mp4"})", 0, 2), R"("ok":true)"));
+  CHECK(contains(call_path(clip, 2), R"("ok":true)"));
   // Deny rule in the fs scope still wins over an accepted user grant.
-  f.rt->add_session_grant(f.wid, "fs:read", "fs", "/data/secret/a.mp4", false);
-  CHECK(contains(f.call_op("echo.path", R"({"path":"/data/secret/a.mp4"})", 0, 3), "E_PERMISSION_DENIED"));
+  f.rt->add_session_grant(f.wid, "fs:read", "fs", secret, false);
+  CHECK(contains(call_path(secret, 3), "E_PERMISSION_DENIED"));
   // Revoking the grant removes plugin access.
   CHECK(f.rt->revoke_session_grant(f.wid, grant));
-  CHECK(contains(f.call_op("echo.path", R"({"path":"/data/media/clip.mp4"})", 0, 4), "E_PERMISSION_DENIED"));
+  CHECK(contains(call_path(clip, 4), "E_PERMISSION_DENIED"));
 }
 
 
@@ -532,7 +575,7 @@ TEST(protocol_codec_and_model_rejections) {
 
 TEST(registry_load_rejections) {
   std::string binary = TUREEN_TEST_SIDECAR;
-  size_t slash = binary.find_last_of('/');
+  size_t slash = binary.find_last_of("/\\");
   std::string base = slash == std::string::npos ? "." : binary.substr(0, slash);
   std::string name = slash == std::string::npos ? binary : binary.substr(slash + 1);
   std::string ops_text = read_text(std::string(TUREEN_TEST_SOURCE_DIR) + "/tests/sidecar/ops/echo.json");
@@ -596,7 +639,7 @@ TEST(registry_load_rejections) {
     cap.permissions = {cap_perm};
     p.capabilities.push_back(std::move(cap));
     rt.set_policy(std::move(p));
-    rt.set_app_info("com.example.test", "1.0.0", "/tmp/data", base);
+    rt.set_app_info("com.example.test", "1.0.0", test_data_root(), base);
     return rt.configure_plugins(reg, base);
   };
   CHECK(contains(try_configure("not json"), "not valid JSON"));
@@ -858,18 +901,21 @@ TEST(multi_window_cancellation_isolation) {
 }
 
 TEST(user_grants_extended) {
+  std::string clip = test_path("media/clip.mp4");
+  std::string secret = test_path("secret/a.mp4");
+  auto path_args = [](const std::string &p) { return "{\"path\":\"" + p + "\"}"; };
   // A user grant never replaces the capability's fs:read permission.
   {
     Fixture f;
-    CHECK(f.rt->add_session_grant(f.wid, "fs:read", "fs", "/data/media/clip.mp4", false) != 0);
-    CHECK(contains(f.call_op("echo.path", R"({"path":"/data/media/clip.mp4"})"), "E_PERMISSION_DENIED"));
+    CHECK(f.rt->add_session_grant(f.wid, "fs:read", "fs", clip, false) != 0);
+    CHECK(contains(f.call_op("echo.path", path_args(clip)), "E_PERMISSION_DENIED"));
   }
   // A plugin path scope without acceptsUserGrants does not accept fs grants.
   {
     Fixture f(true);
-    CHECK(f.rt->add_session_grant(f.wid, "fs:read", "fs", "/data/media/clip.mp4", false) != 0);
-    CHECK(contains(f.call_op("echo.path", R"({"path":"/data/media/clip.mp4"})"), R"("ok":true)"));
-    CHECK(contains(f.call_op("echo.pathStrict", R"({"path":"/data/media/clip.mp4"})", 0, 2), "E_PERMISSION_DENIED"));
+    CHECK(f.rt->add_session_grant(f.wid, "fs:read", "fs", clip, false) != 0);
+    CHECK(contains(f.call_op("echo.path", path_args(clip)), R"("ok":true)"));
+    CHECK(contains(f.call_op("echo.pathStrict", path_args(clip), 0, 2), "E_PERMISSION_DENIED"));
   }
   // Deny rules on the plugin scope also win over accepted fs grants.
   {
@@ -877,8 +923,8 @@ TEST(user_grants_extended) {
     o.grants = true;
     o.plugin_deny = true;
     Fixture f(o);
-    CHECK(f.rt->add_session_grant(f.wid, "fs:read", "fs", "/data/secret/a.mp4", false) != 0);
-    CHECK(contains(f.call_op("echo.path", R"({"path":"/data/secret/a.mp4"})"), "E_PERMISSION_DENIED"));
+    CHECK(f.rt->add_session_grant(f.wid, "fs:read", "fs", secret, false) != 0);
+    CHECK(contains(f.call_op("echo.path", path_args(secret)), "E_PERMISSION_DENIED"));
   }
   // Persisted grants apply only to their manifest window label and revoke.
   {
@@ -889,18 +935,18 @@ TEST(user_grants_extended) {
     o.manifest_window = true;
     o.app_data = dir.path + "/data";
     Fixture f(o);
-    uint64_t grant = f.rt->add_persisted_grant(f.wid, "fs:read", "/data/media/clip.mp4", false);
+    uint64_t grant = f.rt->add_persisted_grant(f.wid, "fs:read", clip, false);
     CHECK(grant != 0);
-    CHECK(contains(f.call_op("echo.path", R"({"path":"/data/media/clip.mp4"})", 0, 1), R"("ok":true)"));
+    CHECK(contains(f.call_op("echo.path", path_args(clip), 0, 1), R"("ok":true)"));
     WindowOptions wo;
     wo.label = "other";
     wo.from_manifest = true;
     CHECK(f.rt->open_window(wo).has_value());
     tureen_window *w2 = fake::window(1);
-    CHECK(contains(f.call_on(w2, "echo.path", R"({"path":"/data/media/clip.mp4"})", 2), "E_PERMISSION_DENIED"));
+    CHECK(contains(f.call_on(w2, "echo.path", path_args(clip), 2), "E_PERMISSION_DENIED"));
     auto rev = f.rt->revoke_grant(f.wid, grant);
     CHECK(rev.found);
-    CHECK(contains(f.call_op("echo.path", R"({"path":"/data/media/clip.mp4"})", 0, 3), "E_PERMISSION_DENIED"));
+    CHECK(contains(f.call_op("echo.path", path_args(clip), 0, 3), "E_PERMISSION_DENIED"));
   }
   // Runtime-private paths stay denied even with an accepted grant.
   {
@@ -910,16 +956,17 @@ TEST(user_grants_extended) {
     o.configure_grants = true;
     o.app_data = dir.path + "/data";
     Fixture f(o);
-    std::string secret = o.app_data + "/.tureen/grants.json";
+    std::string secret = slash_path(o.app_data + "/.tureen/grants.json");
     CHECK(f.rt->add_session_grant(f.wid, "fs:read", "fs", secret, false) != 0);
     auto r = f.call_op("echo.path", "{\"path\":\"" + secret + "\"}");
     CHECK(contains(r, "E_PERMISSION_DENIED") && contains(r, "reserved-path"));
   }
+#if !defined(_WIN32)
   // A symlink inside a granted tree cannot escape to another file.
   {
     TempDir dir;
-    std::string allowed = dir.path + "/allowed";
-    std::string secret_dir = dir.path + "/secret";
+    std::string allowed = slash_path(dir.path + "/allowed");
+    std::string secret_dir = slash_path(dir.path + "/secret");
     std::error_code ec;
     std::filesystem::create_directories(allowed, ec);
     std::filesystem::create_directories(secret_dir, ec);
@@ -937,6 +984,7 @@ TEST(user_grants_extended) {
     CHECK(contains(f.call_op("echo.path", "{\"path\":\"" + allowed + "/escape.txt\"}", 0, 2),
                    "E_PERMISSION_DENIED"));
   }
+#endif
 }
 
 TEST_MAIN

@@ -40,7 +40,7 @@ bool read_all(void *buf, size_t n) {
   while (n) {
 #if defined(_WIN32)
     DWORD got = 0;
-    if (!ReadFile((HANDLE)(intptr_t)g_in, p, static_cast<DWORD>(n), &got, nullptr) || got == 0) return false;
+    if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), p, static_cast<DWORD>(n), &got, nullptr) || got == 0) return false;
 #else
     ssize_t r = ::read(g_in, p, n);
     if (r <= 0) {
@@ -60,7 +60,8 @@ bool write_all(const std::string &s) {
   while (off < s.size()) {
 #if defined(_WIN32)
     DWORD wrote = 0;
-    if (!WriteFile((HANDLE)(intptr_t)g_out, s.data() + off, static_cast<DWORD>(s.size() - off), &wrote, nullptr) || !wrote)
+    if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), s.data() + off, static_cast<DWORD>(s.size() - off), &wrote, nullptr) ||
+        !wrote)
       return false;
 #else
     ssize_t w = ::write(g_out, s.data() + off, s.size() - off);
@@ -272,7 +273,7 @@ struct Sidecar {
       std::string action = args && args->get("action") ? args->get("action")->text() : "ok";
       std::string text = args && args->get("text") ? args->get("text")->text() : "";
       if (action == "crash") {
-        _exit(7);
+        std::_Exit(7);
       } else if (action == "protocol") {
         // Header with a reserved bit set.
         const char bad[16] = {1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -361,7 +362,7 @@ struct Sidecar {
 #else
         ::usleep(50000);
 #endif
-        _exit(7);
+        std::_Exit(7);
       }
       pump(o);
       return true;
@@ -511,7 +512,7 @@ int main(int argc, char **argv) {
     pid_t child = ::fork();
     if (child == 0) {
       ::sleep(60);
-      _exit(0);
+      std::_Exit(0);
     }
     if (child > 0) std::fprintf(stderr, "child %d\n", static_cast<int>(child));
     std::fflush(stderr);

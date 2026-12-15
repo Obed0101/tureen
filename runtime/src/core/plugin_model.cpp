@@ -147,7 +147,7 @@ std::shared_ptr<Schema> parse_schema(const json::Value &v, const std::string &wh
     if (has_stream && s->additional) fail(where + ".additionalProperties", "stream properties cannot be combined with additionalProperties");
     for (const auto &r : required) {
       bool found = false;
-      for (const auto &p : s->properties) found = found || p.name == r;
+      for (const auto &prop : s->properties) found = found || prop.name == r;
       if (!found) fail(where + ".required", "unknown property \"" + r + "\"");
     }
   }
@@ -599,9 +599,9 @@ bool CompiledOps::Entry::validate_params(const json::Value &args, std::string &e
     error = *e;
     return false;
   }
-  for (const auto &name : model.input_streams) {
-    if (args.get(name)) {
-      error = "params." + name + ": stream parameters cannot be sent as JSON";
+  for (const auto &port : model.input_streams) {
+    if (args.get(port)) {
+      error = "params." + port + ": stream parameters cannot be sent as JSON";
       return false;
     }
   }
@@ -620,9 +620,9 @@ bool CompiledOps::Entry::validate_result_json(const json::Value &value, std::str
     error = *e;
     return false;
   }
-  for (const auto &name : model.output_streams) {
-    if (value.is_object() && value.get(name)) {
-      error = "result." + name + ": stream result fields are not JSON values";
+  for (const auto &port : model.output_streams) {
+    if (value.is_object() && value.get(port)) {
+      error = "result." + port + ": stream result fields are not JSON values";
       return false;
     }
   }

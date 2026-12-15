@@ -1737,22 +1737,22 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
   std::weak_ptr<int> weak = im.lifetime;
   RuntimeImpl *raw = &im;
   for (auto &pend : pending) {
-    PluginRuntime &pr = *pend.runtime;
+    PluginRuntime &plug = *pend.runtime;
     sidecar::SupervisorConfig sc;
-    sc.plugin = pr.name;
-    sc.version = pr.version;
-    sc.abi = pr.abi;
-    sc.binary_path = pr.binary_path;
-    sc.binary_size = pr.binary_size;
-    sc.binary_blake3 = pr.binary_blake3;
+    sc.plugin = plug.name;
+    sc.version = plug.version;
+    sc.abi = plug.abi;
+    sc.binary_path = plug.binary_path;
+    sc.binary_size = plug.binary_size;
+    sc.binary_blake3 = plug.binary_blake3;
     sc.runtime_version = "0.6.0";
     sc.target = runtime_host_target();
     sc.app_id = im.app_id;
     sc.app_version = im.app_version;
     sc.app_data = im.app_data;
     sc.resources = im.resources;
-    sc.eager = pr.start == "eager";
-    sc.compiled = pr.compiled.get();
+    sc.eager = plug.start == "eager";
+    sc.compiled = plug.compiled.get();
     sc.post_main = [weak, raw](std::function<void()> fn) {
       if (weak.expired()) return false;
       return Runtime::post_main([weak, raw, fn = std::move(fn)]() mutable {
@@ -1782,8 +1782,8 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
       if (weak.expired()) return;
       raw->on_plugin_stream_error(id, stream, code);
     };
-    pr.supervisor = std::make_unique<sidecar::Supervisor>(std::move(sc), std::move(cb));
-    im.plugins[pr.name] = std::move(pend.runtime);
+    plug.supervisor = std::make_unique<sidecar::Supervisor>(std::move(sc), std::move(cb));
+    im.plugins[plug.name] = std::move(pend.runtime);
   }
   im.plugin_ops = std::move(pending_ops);
   for (auto &kv : im.plugins) {
