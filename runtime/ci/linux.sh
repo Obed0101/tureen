@@ -362,14 +362,15 @@ if has dist || has supply; then
   K="$WORK/release-key"; rm -rf "$K"; mkdir -p "$K"
   minisign -G -W -f -p "$K/pub" -s "$K/sec" >/dev/null
   echo "minisign: $(minisign -v 2>&1 | head -1)"
-  BUILD_TARGETS="tureen tureen-release tureen-runtime tureen-dev-runtime" build "$WORK/dist" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+  BUILD_TARGETS="tureen tureen-release tureen-runtime tureen-dev-runtime tureen-example-hello-sidecar" build "$WORK/dist" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
     -DTUREEN_TRUSTED_KEYS="$(sed -n 2p "$K/pub")"
   echo "warnings: $(wc -l < "$WORK/dist.warnings.txt")"
   # Phase 6: a second tureen-runtime with every module (ADR 0010).
   BUILD_TARGETS=tureen-runtime build "$WORK/dist-full" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
     -DTUREEN_RUNTIME_PROFILE=full -DTUREEN_CLI=OFF -DTUREEN_TESTS=OFF
   xrun python3 "$HERE/dist_check.py" --build "$WORK/dist" --src "$SRC" --work "$WORK/distcheck" --res "$RES" \
-    --key "$K" --full-runtime "$WORK/dist-full/tureen-runtime" 2>&1 | sed "s|$WORK/|<work>/|g" | tee "$RES/dist.txt"
+    --key "$K" --full-runtime "$WORK/dist-full/tureen-runtime" \
+    --example-sidecar "$WORK/dist/tureen-example-hello-sidecar" 2>&1 | sed "s|$WORK/|<work>/|g" | tee "$RES/dist.txt"
   [ "${PIPESTATUS[0]}" = 0 ] || exit 1
   # Updates end to end: tureen publish, install, trial, commit and rollback.
   xrun python3 "$HERE/update_e2e.py" --tureen "$WORK/dist/tureen" --release "$WORK/dist/tureen-release" \

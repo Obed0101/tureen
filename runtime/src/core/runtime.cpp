@@ -29,6 +29,8 @@
 
 namespace tureen {
 
+const char *runtime_version() { return "0.6.0"; }
+
 // Generated from src/js/bridge.js at build time.
 extern "C" const unsigned char tureen_bridge_js[];
 extern "C" const size_t tureen_bridge_js_len;
@@ -1085,6 +1087,19 @@ struct RuntimeImpl {
     maybe_finalize_plugin(ctx);
   }
 
+  size_t cancel_all_plugin_calls(const std::string &reason) {
+    std::vector<std::shared_ptr<PluginCallContext>> contexts;
+    for (auto &kv : plugin_calls) contexts.push_back(kv.second);
+    for (auto &ctx : contexts) {
+      if (ctx->call && !ctx->call->done)
+        finish(ctx->call, Result::error(code::kCancelled, reason));
+      close_context_page_streams(*ctx, code::kCancelled);
+      ctx->closing = true;
+    }
+    plugin_calls.clear();
+    return contexts.size();
+  }
+
   void on_plugin_result(uint64_t host_call_id, const sidecar::CallResult &res) {
     auto it = plugin_calls.find(host_call_id);
     if (it == plugin_calls.end()) return;
@@ -1607,7 +1622,11 @@ void Runtime::set_app_info(const std::string &app_id, const std::string &app_ver
 
 std::string Runtime::configure_plugins(const std::string &registry_json, const std::string &base_dir) {
   RuntimeImpl &im = *impl_;
-  // Reconfiguration (dev reload) stops existing supervisors first.
+  // Reconfiguration (dev reload) cancels old-generation page calls and
+  // streams with E_CANCELLED before stopping the old supervisors.
+  size_t cancelled = im.cancel_all_plugin_calls("plugin reconfigured");
+  if (cancelled && im.dev_mode && im.dev_trace)
+    im.plugin_trace("reconfigure", "", "", 0, "cancelled " + std::to_string(cancelled));
   for (auto &kv : im.plugins)
     if (kv.second->supervisor) kv.second->supervisor->shutdown();
   im.plugin_calls.clear();
@@ -1638,18 +1657,27 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
     std::string where = "plugins[" + std::to_string(i) + "]";
     if (!pv.is_object()) return where + ": expected an object";
     for (const auto &f : pv.fields()) {
-      static const std::set<std::string> kKeys = {"name", "version", "abi", "binary", "size", "blake3",
+      static const std::set<std::string> kKeys = {"name", "version", "minRuntime", "abi", "binary", "size", "blake3",
                                                   "start", "permissions", "ops"};
       if (!kKeys.count(f.first)) return where + "." + f.first + ": unknown key";
     }
-    const json::Value *namev = pv.get("name"), *verv = pv.get("version"), *abiv = pv.get("abi"),
-                      *binv = pv.get("binary"), *sizev = pv.get("size"), *hashv = pv.get("blake3"),
-                      *startv = pv.get("start"), *permsv = pv.get("permissions"), *opsv = pv.get("ops");
+    const json::Value *namev = pv.get("name"), *verv = pv.get("version"), *minv = pv.get("minRuntime"),
+                      *abiv = pv.get("abi"), *binv = pv.get("binary"), *sizev = pv.get("size"),
+                      *hashv = pv.get("blake3"), *startv = pv.get("start"), *permsv = pv.get("permissions"),
+                      *opsv = pv.get("ops");
     if (!namev || !namev->is_string() || !valid_plugin_name(namev->text()))
       return where + ".name: invalid plugin name";
     if (!plugin_names.insert(namev->text()).second) return where + ".name: duplicate plugin";
     if (!verv || !verv->is_string() || !plugin::valid_version(verv->text()))
       return where + ".version: expected a semantic version";
+    std::string min_runtime = "0.0.0";
+    if (minv) {
+      if (!minv->is_string() || !plugin::valid_version(minv->text()))
+        return where + ".minRuntime: expected a semantic version";
+      min_runtime = minv->text();
+    }
+    if (plugin::compare_versions(min_runtime, runtime_version()) > 0)
+      return where + ".minRuntime: plugin requires runtime " + min_runtime + ", this runtime is " + runtime_version();
     if (!abiv || !abiv->is_number() || abiv->as_int().value_or(0) != 1)
       return where + ".abi: unsupported sidecar protocol ABI";
     if (!binv || !binv->is_string() || !plugin::valid_package_path(binv->text()))
@@ -1680,7 +1708,7 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
     manifest.version = rt->version;
     manifest.kind = "sidecar";
     manifest.abi = 1;
-    manifest.min_runtime = "0.0.0";
+    manifest.min_runtime = min_runtime;
     manifest.ops_path = "ops/" + rt->name + ".json";
     if (!permsv || !permsv->is_array() || permsv->items().empty())
       return where + ".permissions: expected a non-empty array";
@@ -1745,7 +1773,7 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
     sc.binary_path = plug.binary_path;
     sc.binary_size = plug.binary_size;
     sc.binary_blake3 = plug.binary_blake3;
-    sc.runtime_version = "0.6.0";
+    sc.runtime_version = runtime_version();
     sc.target = runtime_host_target();
     sc.app_id = im.app_id;
     sc.app_version = im.app_version;

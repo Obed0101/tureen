@@ -76,7 +76,9 @@ std::string project_path(std::string p) {
 }
 
 #if defined(TUREEN_DIST)
-bool prepare_dev_plugin_registry(const std::string &project, const Manifest &m, Error &err) {
+bool prepare_dev_plugin_registry(const std::string &project, const Manifest &m, Error &err,
+                                 bool *changed = nullptr) {
+  if (changed) *changed = false;
   if (m.plugins.empty()) return true;
   std::vector<PluginBuildInfo> infos;
   std::string registry;
@@ -84,10 +86,12 @@ bool prepare_dev_plugin_registry(const std::string &project, const Manifest &m, 
   std::error_code ec;
   std::filesystem::create_directories(std::filesystem::u8path(project) / ".tureen", ec);
   std::string path = join_path(join_path(project, ".tureen"), "plugins.resolved.json");
+  auto old = read_file(path, 8u << 20);
   if (ec || !write_file(path, registry)) {
     err = {"E_IO", "cannot write " + path, "check the project directory permissions", kFailure};
     return false;
   }
+  if (changed && (!old || *old != registry)) *changed = true;
   return true;
 }
 #endif
@@ -797,13 +801,26 @@ class Host {
     on_changes(changed, write_ms, detect);
   }
 
+  bool is_plugin_file(const std::string &f) const {
+    if (manifest.plugins.empty()) return false;
+    if (f == "tureen.lock") return true;
+    for (const auto &p : manifest.plugins) {
+      if (f == p.path || (f.size() > p.path.size() && f.compare(0, p.path.size(), p.path) == 0 &&
+                          f[p.path.size()] == '/'))
+        return true;
+    }
+    return false;
+  }
+
   void on_changes(const std::vector<std::string> &changed, int64_t write_ms, int64_t detect) {
     bool manifest_changed = false;
-    std::vector<std::string> front, css;
+    std::vector<std::string> front, css, plugin_files;
     std::string prefix = root_rel == "." ? "" : root_rel + "/";
     for (const auto &f : changed) {
       if (f == "tureen.json") {
         manifest_changed = true;
+      } else if (is_plugin_file(f)) {
+        plugin_files.push_back(f);
       } else if (mode == "static") {
         if (!prefix.empty() && f.compare(0, prefix.size(), prefix) != 0) continue;
         front.push_back(f);
@@ -838,6 +855,28 @@ class Host {
         record_update(3, "manifest", all, write_ms, detect, now_ms(), ok, ok ? "" : (m ? m->text() : "failed"));
       });
       return;
+    }
+    if (!plugin_files.empty()) {
+#if defined(TUREEN_DIST)
+      auto text = read_file(join_path(project, "tureen.json"), 4u << 20);
+      std::string merr;
+      auto m = text ? parse_manifest(*text, merr) : std::nullopt;
+      Error pe;
+      bool changed = false;
+      if (!m || !prepare_dev_plugin_registry(project, *m, pe, &changed)) {
+        log("error", "plugin", m ? pe.message : ("tureen.json: " + merr));
+      } else {
+        runtime_request("reload-plugins", Value::object(), 15000,
+                        [this, plugin_files, write_ms, detect](bool ok, const Value &v) {
+                          const Value *m = v.get("message");
+                          record_update(2, "plugins", plugin_files, write_ms, detect, now_ms(), ok,
+                                        ok ? "" : (m ? m->text() : "plugin reload failed"));
+                        });
+      }
+#else
+      log("error", "plugin", "plugins are not available in this build of tureen");
+#endif
+      if (front.empty()) return;
     }
     if (front.empty()) return;
     if (mode != "static") {

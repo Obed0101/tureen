@@ -22,6 +22,9 @@
 
 namespace tureen {
 
+// Runtime version reported by app.getInfo, hello.runtime and plugin minRuntime checks.
+const char *runtime_version();
+
 // Stable error codes (specs/core/API_DESIGN.md#errors).
 namespace code {
 inline constexpr const char *kPermissionDenied = "E_PERMISSION_DENIED";

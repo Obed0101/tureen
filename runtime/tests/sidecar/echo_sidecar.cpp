@@ -18,6 +18,7 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -109,6 +110,9 @@ struct Sidecar {
   std::map<uint32_t, uint32_t> input_last_seq;
   std::map<uint32_t, uint32_t> input_expected;
   std::map<uint64_t, std::string> hanging;
+  std::map<uint64_t, std::string> hanging_ignore;
+  json::Value welcome_msg;
+  std::string hello_runtime;
   std::map<uint64_t, std::string> body_ops;  // call_id -> "reverse"/"bodylen"
 
   void pump(OutputStream &o) {
@@ -295,6 +299,23 @@ struct Sidecar {
         send_event(id, 2);
       } else if (action == "hang") {
         hanging[id] = "call";
+      } else if (action == "ignoreCancel") {
+        hanging_ignore[id] = "call";
+      } else if (action == "runtime") {
+        json::Value v = json::Value::object();
+        v.set("text", json::Value::string(hello_runtime));
+        send_ok(id, std::move(v));
+      } else if (action == "welcome") {
+        send_control(welcome_msg);
+      } else if (action == "fd") {
+        std::string result = "closed";
+#if !defined(_WIN32)
+        int fd = std::atoi(text.c_str());
+        if (fd >= 0 && ::fcntl(fd, F_GETFD) != -1) result = "open";
+#endif
+        json::Value v = json::Value::object();
+        v.set("text", json::Value::string(result));
+        send_ok(id, std::move(v));
       } else if (action == "unknownEvent") {
         json::Value p = json::Value::object();
         send_event_name(id, "echo.unknown", std::move(p));
@@ -390,6 +411,11 @@ struct Sidecar {
     }
     if (op == "echo.bodylen" || op == "echo.reverse") {
       uint32_t in = stream_for("$body");
+      if (op == "echo.bodylen" && args && args->get("bad") && args->get("bad")->is_bool() &&
+          args->get("bad")->as_bool()) {
+        if (in) send_binary(in, 0, "wrong", false);
+        return true;
+      }
       body_ops[id] = op == "echo.bodylen" ? "bodylen" : "reverse";
       inputs[id] = "";
       if (op == "echo.reverse") {
@@ -422,7 +448,11 @@ struct Sidecar {
       handle_call(msg);
     } else if (k == "cancel") {
       uint64_t id = static_cast<uint64_t>(msg.get("id")->as_int().value_or(0));
-      if (hanging.erase(id)) send_error(id, "E_CANCELLED", "cancelled");
+      if (hanging_ignore.count(id)) {
+        // Deliberately unresponsive sidecar mode for tombstone-cap tests.
+      } else if (hanging.erase(id)) {
+        send_error(id, "E_CANCELLED", "cancelled");
+      }
       // If a call has an open output stream, stop it. If no result was sent
       // yet, reply E_CANCELLED.
       for (auto it = call_for_stream.begin(); it != call_for_stream.end();) {
@@ -501,6 +531,16 @@ int main(int argc, char **argv) {
   if (!read_all(payload.data(), payload.size())) return 1;
   json::Value hello;
   if (!parse_control(payload, hello, err)) return 1;
+  sc.hello_runtime = hello.get("runtime") && hello.get("runtime")->is_string() ? hello.get("runtime")->text() : "";
+  if (name_has("nohello")) {
+    for (;;) {
+#if defined(_WIN32)
+      Sleep(1000);
+#else
+      ::sleep(1);
+#endif
+    }
+  }
   json::Value welcome = json::Value::object();
   welcome.set("k", json::Value::string("welcome"));
   welcome.set("protocol", json::Value::number(hello.get("protocol") ? hello.get("protocol")->as_int().value_or(1) : 1));
@@ -528,6 +568,7 @@ int main(int argc, char **argv) {
   std::sort(names.begin(), names.end());
   for (const auto &op : names) ops.push(json::Value::string(op));
   welcome.set("ops", std::move(ops));
+  sc.welcome_msg = welcome;
   if (!send_control(welcome)) return 1;
   for (;;) {
     if (!read_all(hb, sizeof hb)) return 0;

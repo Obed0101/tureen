@@ -46,7 +46,7 @@ bool load_plugin_catalog(const std::string &project, const Manifest &m, PluginCa
 bool validate_plugin_capabilities(const Manifest &m, const PluginCatalog &cat, std::string &error);
 
 struct PluginBuildInfo {
-  std::string name, version;
+  std::string name, version, min_runtime;
   int abi = 0;
   std::string binary_source;  // absolute source path
   std::string binary_rel;     // staged path relative to the executable dir

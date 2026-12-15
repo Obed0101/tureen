@@ -40,8 +40,28 @@ async function selftest() {
     out.textContent = "Sidecar self-test passed.";
     detail.textContent = JSON.stringify({ greeting: greeting.message, progress, bytes: bytes.length });
     document.body.dataset.pluginSelftest = "ok";
+    await report(true, "all checks passed");
+}
+async function report(ok, message) {
+    // Packaged self-tests register test.report when TUREEN_SELFTEST=1; the dev
+    // runtime does not, so the catch keeps normal development quiet.
+    const bridge = globalThis.__tureen;
+    if (!bridge || typeof bridge.invoke !== "function")
+        return;
+    try {
+        await bridge.invoke("test.report", {
+            app: "native-extension-hello",
+            ok,
+            results: [{ name: "sidecar", ok, message }],
+        });
+    }
+    catch {
+        // Not running as a self-test.
+    }
 }
 selftest().catch((err) => {
-    out.textContent = "Sidecar self-test failed: " + String(err && err.message ? err.message : err);
+    const message = String(err && err.message ? err.message : err);
+    out.textContent = "Sidecar self-test failed: " + message;
     document.body.dataset.pluginSelftest = "error";
+    void report(false, message);
 });

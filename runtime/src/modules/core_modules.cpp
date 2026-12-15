@@ -16,8 +16,6 @@
 
 namespace tureen {
 
-const char *runtime_version() { return "0.6.0"; }
-
 namespace {
 
 json::Value window_json(const WindowInfo &i) {

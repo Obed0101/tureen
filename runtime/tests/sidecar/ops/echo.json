@@ -144,7 +144,11 @@
               "badJson",
               "extraResult",
               "badError",
-              "noise"
+              "noise",
+              "runtime",
+              "fd",
+              "welcome",
+              "ignoreCancel"
             ]
           }
         }
@@ -288,6 +292,9 @@
         "properties": {
           "tag": {
             "type": "string"
+          },
+          "bad": {
+            "type": "boolean"
           }
         }
       },

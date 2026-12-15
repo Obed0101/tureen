@@ -407,6 +407,8 @@ if(TUREEN_TESTS)
   add_executable(tureen-test-sidecar tests/sidecar/echo_sidecar.cpp src/plugins/sidecar_protocol.cpp)
   target_include_directories(tureen-test-sidecar PRIVATE src/core src/plugins)
   target_link_libraries(tureen-test-sidecar PRIVATE tureen_json)
+  add_executable(tureen-test-helper-sidecar tests/sidecar/helper_sidecar.cpp)
+  target_include_directories(tureen-test-helper-sidecar PRIVATE ../sdk/cpp)
   if(NOT WIN32)
     add_executable(tureen-example-hello-sidecar
       ../examples/native-extensions/hello/plugins/hello/sidecar/hello_sidecar.cpp)
@@ -416,6 +418,7 @@ if(TUREEN_TESTS)
   target_link_libraries(test_plugin PRIVATE tureen_core tureen_fake_pal tureen_pack)
   target_include_directories(test_plugin PRIVATE tests)
   target_compile_definitions(test_plugin PRIVATE TUREEN_TEST_SIDECAR="$<TARGET_FILE:tureen-test-sidecar>"
+    TUREEN_TEST_HELPER_SIDECAR="$<TARGET_FILE:tureen-test-helper-sidecar>"
     TUREEN_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME plugin_runtime COMMAND test_plugin)
   if(TUREEN_DIST AND NOT WIN32)
@@ -556,6 +559,10 @@ if(TUREEN_CLI AND TUREEN_TESTS)
           -s "-screen 0 1280x800x24" python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/plugin_example.py"
           $<TARGET_FILE:tureen> $<TARGET_FILE:tureen-dev-runtime> $<TARGET_FILE:tureen-example-hello-sidecar>
           "${CMAKE_CURRENT_SOURCE_DIR}/../examples/native-extensions/hello")
+        add_test(NAME cli_plugin_dev_reload COMMAND ${TUREEN_DBUS_RUN_SESSION} -- ${TUREEN_XVFB_RUN} -a
+          -s "-screen 0 1280x800x24" python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/plugin_dev_reload.py"
+          $<TARGET_FILE:tureen> $<TARGET_FILE:tureen-dev-runtime> $<TARGET_FILE:tureen-test-sidecar>
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/sidecar")
       endif()
     endif()
   endif()

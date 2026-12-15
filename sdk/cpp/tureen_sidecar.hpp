@@ -709,7 +709,15 @@ class Sidecar {
       uint64_t id = get_u64(msg, "id");
       auto it = calls_.find(id);
       if (it != calls_.end()) {
-        it->second.cancelled = true;
+        Call &c = it->second;
+        c.cancelled = true;
+        if (!c.result_sent) {
+          // Active call: the supervisor keeps a result tombstone until the
+          // sidecar's one terminal result arrives.
+          send_error_result(c, "E_CANCELLED", "cancelled");
+        }
+        // Streaming context (result already sent): stop and drop it without
+        // a second result frame.
         calls_.erase(it);
       }
       return true;

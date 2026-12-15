@@ -12,6 +12,7 @@
 
 #include "json.h"
 #include "plugin_model.h"
+#include "sidecar_protocol.h"
 
 namespace tureen::sidecar {
 
@@ -28,6 +29,8 @@ struct SupervisorConfig {
   bool eager = false;
   uint32_t backoff_base_ms = 250;
   uint32_t shutdown_grace_ms = 2000;
+  uint32_t handshake_timeout_ms = kHandshakeTimeoutMs;
+  size_t max_call_tombstones = 4096;
   const plugin::CompiledOps *compiled = nullptr;
   std::function<bool(std::function<void()>)> post_main;
   std::function<void(const std::string &level, const std::string &message)> log;
@@ -80,6 +83,7 @@ class Supervisor {
 
   std::string state_name() const;
   uint64_t generation() const;
+  size_t call_count() const;
 
  private:
   struct Impl;

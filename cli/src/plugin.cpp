@@ -74,7 +74,12 @@ bool resolve_package(const std::string &project_canon, const PluginSpec &spec, R
   }
   out.package_dir = *cd;
   std::string merr;
-  if (!read_regular(join_path(out.package_dir, "tureen-plugin.json"), 1u << 20, out.manifest_text, merr)) {
+  auto manifest_real = canonical_inside(out.package_dir, join_path(out.package_dir, "tureen-plugin.json"));
+  if (!manifest_real) {
+    error = "plugin \"" + spec.name + "\": tureen-plugin.json leaves the package or does not exist";
+    return false;
+  }
+  if (!read_regular(*manifest_real, 1u << 20, out.manifest_text, merr)) {
     error = "plugin \"" + spec.name + "\": tureen-plugin.json: " + merr;
     return false;
   }
@@ -611,6 +616,7 @@ bool build_plugin_registry(const std::string &project, const Manifest &m, const 
     PluginBuildInfo info;
     info.name = rp.manifest.name;
     info.version = rp.manifest.version;
+    info.min_runtime = rp.manifest.min_runtime;
     info.abi = rp.manifest.abi;
     info.binary_source = source;
     info.binary_rel = "sidecars/" + rp.manifest.name + "/" + fs::path(tit->second).filename().generic_string();
@@ -627,6 +633,7 @@ bool build_plugin_registry(const std::string &project, const Manifest &m, const 
     Value pv = Value::object();
     pv.set("name", Value::string(info.name));
     pv.set("version", Value::string(info.version));
+    pv.set("minRuntime", Value::string(info.min_runtime));
     pv.set("abi", Value::number(info.abi));
     pv.set("binary", Value::string(info.binary_rel));
     pv.set("size", Value::number(static_cast<int64_t>(info.size)));
@@ -721,6 +728,7 @@ bool build_dev_plugin_registry(const std::string &project, const Manifest &m, co
     PluginBuildInfo info;
     info.name = rp.manifest.name;
     info.version = rp.manifest.version;
+    info.min_runtime = rp.manifest.min_runtime;
     info.abi = rp.manifest.abi;
     info.binary_source = source;
     info.binary_rel = rp.spec.path + "/" + tit->second;
@@ -736,6 +744,7 @@ bool build_dev_plugin_registry(const std::string &project, const Manifest &m, co
     Value pv = Value::object();
     pv.set("name", Value::string(info.name));
     pv.set("version", Value::string(info.version));
+    pv.set("minRuntime", Value::string(info.min_runtime));
     pv.set("abi", Value::number(info.abi));
     pv.set("binary", Value::string(info.binary_rel));
     pv.set("size", Value::number(static_cast<int64_t>(info.size)));

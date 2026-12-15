@@ -32,8 +32,10 @@
 #include <windows.h>
 #include <wchar.h>
 #else
+#include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <spawn.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -440,48 +442,116 @@ bool spawn_sidecar(const SupervisorConfig &cfg, ProcessIo &pio, std::string &err
   return true;
 }
 #else
+bool make_spawn_pipe(int fds[2]) {
+#if defined(__linux__)
+  if (::pipe2(fds, O_CLOEXEC) == 0) return true;
+  return false;
+#else
+  if (::pipe(fds) != 0) return false;
+  ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+  ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+  return true;
+#endif
+}
+
 bool spawn_sidecar(const SupervisorConfig &cfg, ProcessIo &pio, std::string &error) {
   int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
-  if (::pipe(in) != 0 || ::pipe(out) != 0 || ::pipe(err) != 0) {
-    if (in[0] >= 0) { ::close(in[0]); ::close(in[1]); }
-    if (out[0] >= 0) { ::close(out[0]); ::close(out[1]); }
-    if (err[0] >= 0) { ::close(err[0]); ::close(err[1]); }
+  auto close_pipes = [&] {
+    for (int *p : {in, out, err}) {
+      if (p[0] >= 0) ::close(p[0]);
+      if (p[1] >= 0) ::close(p[1]);
+    }
+  };
+  if (!make_spawn_pipe(in) || !make_spawn_pipe(out) || !make_spawn_pipe(err)) {
+    close_pipes();
     error = "cannot create sidecar pipes";
     return false;
   }
-  pid_t pid = ::fork();
-  if (pid == 0) {
-    ::setsid();
-    ::dup2(in[0], STDIN_FILENO);
-    ::dup2(out[1], STDOUT_FILENO);
-    ::dup2(err[1], STDERR_FILENO);
-    for (int fd : {in[1], out[0], err[0]}) ::close(fd);
-    ::close(in[0]);
-    ::close(out[1]);
-    ::close(err[1]);
-    std::vector<std::string> env;
-    for (const char *k : {"HOME", "TMPDIR", "LANG", "LC_ALL"}) {
-      const char *v = std::getenv(k);
-      if (v && *v) env.push_back(std::string(k) + "=" + v);
-    }
-    env.push_back("TUREEN_SIDECAR_PROTOCOL=1");
-    std::vector<char *> envp;
-    for (auto &e : env) envp.push_back(e.data());
-    envp.push_back(nullptr);
-    char *argv[] = {const_cast<char *>(cfg.binary_path.c_str()), nullptr};
-    ::execve(cfg.binary_path.c_str(), argv, envp.data());
-    ::_exit(127);
+  // Build argv/env before spawn: posix_spawn runs no C++ code in the child.
+  std::string exe = cfg.binary_path;
+  std::vector<char *> argv{exe.data(), nullptr};
+  std::vector<std::string> env_storage;
+  for (const char *k : {"HOME", "TMPDIR", "LANG", "LC_ALL"}) {
+    const char *v = std::getenv(k);
+    if (v && *v) env_storage.push_back(std::string(k) + "=" + v);
   }
+  env_storage.push_back("TUREEN_SIDECAR_PROTOCOL=1");
+  std::vector<char *> envp;
+  for (auto &e : env_storage) envp.push_back(e.data());
+  envp.push_back(nullptr);
+
+  posix_spawn_file_actions_t fa;
+  if (::posix_spawn_file_actions_init(&fa) != 0) {
+    close_pipes();
+    error = "cannot initialise sidecar spawn actions";
+    return false;
+  }
+  auto dup_child = [&](int from, int to) {
+    if (from != to) {
+      ::posix_spawn_file_actions_adddup2(&fa, from, to);
+      ::posix_spawn_file_actions_addclose(&fa, from);
+    }
+  };
+  dup_child(in[0], STDIN_FILENO);
+  dup_child(out[1], STDOUT_FILENO);
+  dup_child(err[1], STDERR_FILENO);
+  // Close unrelated inherited descriptors in the child. Keep the pipe ends
+  // just until their dup2/close actions have run.
+  std::set<int> skip = {0, 1, 2, in[0], in[1], out[0], out[1], err[0], err[1]};
+  std::vector<int> open_fds;
+#if defined(__linux__)
+  if (DIR *d = ::opendir("/proc/self/fd")) {
+    int self_fd = ::dirfd(d);
+    while (dirent *e = ::readdir(d)) {
+      int fd = std::atoi(e->d_name);
+      if (fd > 2 && fd != self_fd) open_fds.push_back(fd);
+    }
+    ::closedir(d);
+  }
+#else
+  long lim = ::sysconf(_SC_OPEN_MAX);
+  if (lim <= 0 || lim > 65536) lim = 65536;
+  for (int fd = 3; fd < lim; fd++)
+    if (::fcntl(fd, F_GETFD) != -1) open_fds.push_back(fd);
+#endif
+  for (int fd : open_fds)
+    if (!skip.count(fd)) ::posix_spawn_file_actions_addclose(&fa, fd);
+  for (int fd : {in[1], out[0], err[0]}) ::posix_spawn_file_actions_addclose(&fa, fd);
+
+  posix_spawnattr_t attr;
+  if (::posix_spawnattr_init(&attr) != 0) {
+    ::posix_spawn_file_actions_destroy(&fa);
+    close_pipes();
+    error = "cannot initialise sidecar spawn attributes";
+    return false;
+  }
+  sigset_t empty;
+  sigemptyset(&empty);
+  ::posix_spawnattr_setsigmask(&attr, &empty);
+#ifdef POSIX_SPAWN_SETSID
+  // setsid makes the child a new session and process-group leader; setting
+  // POSIX_SPAWN_SETPGROUP as well fails with EPERM in glibc.
+  short flags = POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK;
+#else
+  ::posix_spawnattr_setpgroup(&attr, 0);
+  short flags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK;
+#endif
+  ::posix_spawnattr_setflags(&attr, flags);
+  pid_t pid = 0;
+  int rc = ::posix_spawn(&pid, exe.c_str(), &fa, &attr, argv.data(), envp.data());
+  ::posix_spawnattr_destroy(&attr);
+  ::posix_spawn_file_actions_destroy(&fa);
   ::close(in[0]);
   ::close(out[1]);
   ::close(err[1]);
-  if (pid < 0) {
+  if (rc != 0) {
     ::close(in[1]);
     ::close(out[0]);
     ::close(err[0]);
-    error = "cannot spawn sidecar process";
+    error = std::string("cannot spawn sidecar process: ") + std::strerror(rc);
     return false;
   }
+  // Parent ends are CLOEXEC; keep them non-inheritable across other spawns.
   ::fcntl(in[1], F_SETFD, FD_CLOEXEC);
   ::fcntl(out[0], F_SETFD, FD_CLOEXEC);
   ::fcntl(err[0], F_SETFD, FD_CLOEXEC);
@@ -770,7 +840,7 @@ struct Supervisor::Impl : std::enable_shared_from_this<Supervisor::Impl> {
   void handle_binary(std::shared_ptr<Impl> self, const std::shared_ptr<ProcessIo> &pio, uint64_t gen,
                      const Header &h, std::string_view payload, std::vector<std::function<void()>> &out);
   void handle_exit(std::shared_ptr<Impl> self, std::shared_ptr<ProcessIo> pio, uint64_t gen, bool protocol,
-                   const std::string &reason, const std::string &code);
+                   const std::string &reason, const std::string &code, bool start_timeout = false);
   void fail_all_locked(const std::shared_ptr<ProcessIo> &pio, uint64_t gen, const std::string &code,
                        const std::string &message, std::vector<std::function<void()>> &out);
   void shutdown_impl();
@@ -909,7 +979,8 @@ void Supervisor::Impl::fail_all_locked(const std::shared_ptr<ProcessIo> &pio, ui
 }
 
 void Supervisor::Impl::handle_exit(std::shared_ptr<Impl> self, std::shared_ptr<ProcessIo> pio, uint64_t gen,
-                                   bool protocol, const std::string &reason, const std::string &code) {
+                                   bool protocol, const std::string &reason, const std::string &code,
+                                   bool start_timeout) {
   std::vector<std::function<void()>> out;
   std::shared_ptr<ProcessIo> was_io;
   {
@@ -934,6 +1005,9 @@ void Supervisor::Impl::handle_exit(std::shared_ptr<Impl> self, std::shared_ptr<P
       if (protocol) {
         state = State::Quarantined;
         log("error", "protocol violation: " + reason);
+      } else if (start_timeout) {
+        state = State::Quarantined;
+        log("error", "start failed: " + reason);
       } else {
         if (state == State::Ready && now - ready_since >= std::chrono::seconds(60)) crash_count = 0;
         if (now - crash_window_start > std::chrono::seconds(60)) {
@@ -954,8 +1028,8 @@ void Supervisor::Impl::handle_exit(std::shared_ptr<Impl> self, std::shared_ptr<P
           log("warn", "sidecar ended: " + reason + "; restart after " + std::to_string(delay) + " ms");
         }
       }
-      fail_all_locked(pio, gen, protocol ? code : kErrPluginCrashed,
-                      protocol ? reason : ("sidecar process ended: " + reason), out);
+      fail_all_locked(pio, gen, (protocol || start_timeout) ? code : kErrPluginCrashed,
+                      (protocol || start_timeout) ? reason : ("sidecar process ended: " + reason), out);
       io.reset();
       active_pid = 0;
       pio->writer_stop = true;
@@ -1066,13 +1140,18 @@ void Supervisor::Impl::reader_loop(std::shared_ptr<Impl> self, std::shared_ptr<P
   auto start = Clock::now();
   bool welcomed = false;
   for (;;) {
+    bool handshake_timeout = false;
     {
       std::lock_guard<std::mutex> lk(mu);
       if (pio->failed || gen != generation || shutting_down) break;
-      if (state == State::Starting && Clock::now() - start > std::chrono::milliseconds(kHandshakeTimeoutMs)) {
-        self->handle_exit(self, pio, gen, false, "handshake timeout", "E_TIMEOUT");
-        break;
-      }
+      handshake_timeout = state == State::Starting &&
+                          Clock::now() - start > std::chrono::milliseconds(cfg.handshake_timeout_ms
+                                                                              ? cfg.handshake_timeout_ms
+                                                                              : kHandshakeTimeoutMs);
+    }
+    if (handshake_timeout) {
+      self->handle_exit(self, pio, gen, false, "handshake timeout", "E_TIMEOUT", true);
+      break;
     }
     char hb[kHeaderSize];
     int r = read_exact(pio->from_child, hb, sizeof hb, 200, nullptr);
@@ -1163,6 +1242,16 @@ void Supervisor::Impl::handle_control(std::shared_ptr<Impl> self, const std::sha
   const std::string &kind = k->text();
   std::string err;
   if (kind == "welcome") {
+    bool duplicate = false;
+    {
+      std::lock_guard<std::mutex> lk(mu);
+      if (gen != generation) return;
+      duplicate = state != State::Starting;
+    }
+    if (duplicate) {
+      handle_exit(self, pio, gen, true, "duplicate welcome", kErrProtocol);
+      return;
+    }
     if (!only_keys(msg, {"k", "protocol", "plugin", "pluginVersion", "ops"}, err)) {
       handle_exit(self, pio, gen, true, "welcome: " + err, kErrProtocol);
       return;
@@ -1464,7 +1553,11 @@ void Supervisor::Impl::handle_binary(std::shared_ptr<Impl> self, const std::shar
     fail("binary frame for a closed stream");
     return;
   }
-  if (s->input || owner->cancelled) return;
+  if (s->input) {
+    fail("binary frame for input stream");
+    return;
+  }
+  if (owner->cancelled) return;
   if (s->sender_done) {
     fail("binary frame after LAST");
     return;
@@ -1600,7 +1693,7 @@ bool Supervisor::start_call(const plugin::CompiledOps::Entry &entry, const json:
     err.message = "JS-to-native input stream ports are not implemented yet";
     return false;
   }
-  std::lock_guard<std::mutex> lk(im.mu);
+  std::unique_lock<std::mutex> lk(im.mu);
   auto now = Clock::now();
   if (im.shutting_down || im.state == Impl::State::Stopping) {
     err.code = "E_BUSY";
@@ -1630,7 +1723,27 @@ bool Supervisor::start_call(const plugin::CompiledOps::Entry &entry, const json:
     }
     im.state = Impl::State::Stopped;
   }
-  if (im.calls.size() >= kMaxInflight) {
+  size_t active_calls = 0, call_tombstones = 0;
+  for (const auto &kv : im.calls) {
+    const Impl::Call &c = *kv.second;
+    if (c.cancelled && c.host_closed && !c.result_received)
+      call_tombstones++;
+    else
+      active_calls++;
+  }
+  if (call_tombstones >= im.cfg.max_call_tombstones) {
+    auto pio = im.io;
+    uint64_t gen = im.generation;
+    bool has_io = pio && im.state == Impl::State::Ready;
+    lk.unlock();
+    if (has_io)
+      impl_->handle_exit(impl_, pio, gen, true, "too many cancelled call tombstones; sidecar is unresponsive",
+                         kErrProtocol);
+    err.code = "E_PROTOCOL";
+    err.message = "plugin is unresponsive to cancellation";
+    return false;
+  }
+  if (active_calls >= kMaxInflight) {
     err.code = "E_LIMIT";
     err.message = "too many plugin calls in flight";
     return false;
@@ -1802,6 +1915,11 @@ std::string Supervisor::state_name() const {
 uint64_t Supervisor::generation() const {
   std::lock_guard<std::mutex> lk(impl_->mu);
   return impl_->generation;
+}
+
+size_t Supervisor::call_count() const {
+  std::lock_guard<std::mutex> lk(impl_->mu);
+  return impl_->calls.size();
 }
 
 }  // namespace tureen::sidecar

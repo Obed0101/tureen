@@ -15,8 +15,8 @@ to this repository. Human contributors should read
   are implemented for milestone 1 on Linux (package model, lockfile v2,
   `.tpak` format 2, POSIX supervisor, generated TypeScript bindings, C++
   helper and example). JS-to-native input stream ports (M2) are **not
-  implemented**; the Windows supervisor backend is implemented but
-  **UNVERIFIED**; the media-scale benchmark (M4) has not been run.
+  implemented**; the Windows supervisor backend and macOS POSIX runs (M3)
+  are **UNVERIFIED**; the media-scale benchmark (M4) has not been run.
 - Operation definitions live in `runtime/ops/`. Never edit generated files
   (`runtime/src/generated/`, `sdk/api/src/` except `core.ts`,
   `docs/reference/`); change the definitions and run the `generate` target.

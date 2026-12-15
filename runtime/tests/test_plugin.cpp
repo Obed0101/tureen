@@ -10,13 +10,16 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <string>
 #include <thread>
 #if defined(_WIN32)
 #include <process.h>
 #else
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -28,6 +31,7 @@
 #include "plugin_model.h"
 #include "runtime.h"
 #include "sidecar_protocol.h"
+#include "sidecar_supervisor.h"
 
 using namespace tureen;
 
@@ -184,6 +188,7 @@ struct Fixture {
     json::Value pv = json::Value::object();
     pv.set("name", json::Value::string("echo"));
     pv.set("version", json::Value::string("1.0.0"));
+    pv.set("minRuntime", json::Value::string("0.6.0"));
     pv.set("abi", json::Value::number(1));
     pv.set("binary", json::Value::string(name));
     pv.set("size", json::Value::number(static_cast<int64_t>(file_size(binary))));
@@ -262,6 +267,82 @@ struct Fixture {
     return fake::reply(t).value_or("<none>");
   }
 };
+std::string runtime_target_name() {
+#if defined(_WIN32)
+  return "windows-x64";
+#elif defined(__APPLE__)
+  return "macos-arm64";
+#else
+  return "linux-x64";
+#endif
+}
+
+struct DirectSupervisor {
+  plugin::CompiledOps compiled;
+  std::unique_ptr<sidecar::Supervisor> sup;
+  std::mutex mu;
+  std::condition_variable cv;
+  struct Res {
+    uint64_t id = 0;
+    bool ok = false;
+    std::string code;
+  };
+  std::vector<Res> results;
+  std::vector<std::string> logs;
+
+  DirectSupervisor(const std::string &ops_text, const std::string &plugin_name, const std::string &binary,
+                   const std::function<void(sidecar::SupervisorConfig &)> &tweak = {}) {
+    std::string err;
+    auto file = plugin::parse_ops(ops_text, plugin_name, err);
+    CHECK(file.has_value());
+    if (file) CHECK(compiled.build(plugin_name, *file, err));
+    sidecar::SupervisorConfig cfg;
+    cfg.plugin = plugin_name;
+    cfg.version = "1.0.0";
+    cfg.abi = 1;
+    cfg.binary_path = binary;
+    cfg.binary_size = file_size(binary);
+    cfg.binary_blake3 = file_hash(binary);
+    cfg.runtime_version = runtime_version();
+    cfg.target = runtime_target_name();
+    cfg.app_id = "com.example.test";
+    cfg.app_version = "1.0.0";
+    cfg.app_data = test_data_root();
+    cfg.resources = test_data_root();
+    cfg.compiled = &compiled;
+    cfg.log = [this](const std::string &level, const std::string &message) {
+      std::lock_guard<std::mutex> lk(mu);
+      logs.push_back(level + ":" + message);
+    };
+    cfg.post_main = [](std::function<void()> fn) {
+      fn();
+      return true;
+    };
+    if (tweak) tweak(cfg);
+    sidecar::Callbacks cb;
+    cb.on_result = [this](uint64_t id, const sidecar::CallResult &r) {
+      std::lock_guard<std::mutex> lk(mu);
+      results.push_back({id, r.ok, r.code});
+      cv.notify_all();
+    };
+    cb.on_event = [](uint64_t, const std::string &, const json::Value &) {};
+    cb.on_chunk = [](uint64_t, uint32_t, std::string, bool) {};
+    cb.on_stream_error = [](uint64_t, uint32_t, const std::string &) {};
+    sup = std::make_unique<sidecar::Supervisor>(std::move(cfg), std::move(cb));
+  }
+  bool wait_results(size_t n, int ms = 4000) {
+    std::unique_lock<std::mutex> lk(mu);
+    return cv.wait_for(lk, std::chrono::milliseconds(ms), [&] { return results.size() >= n; });
+  }
+  std::vector<Res> snapshot() {
+    std::lock_guard<std::mutex> lk(mu);
+    return results;
+  }
+};
+
+const char *kHelperOps =
+    R"({"module":"helper","summary":"x","tier":"plugin","permissions":{"helper:call":"x"},"ops":[{"op":"helper.ping","summary":"x","params":{"type":"object","properties":{"text":{"type":"string"}}},"result":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"permission":"helper:call","platforms":["linux","macos","windows"],"since":"0.6.0","stability":"experimental"},{"op":"helper.body","summary":"x","params":{"type":"object","properties":{}},"result":{"type":"object","properties":{"len":{"type":"integer"}},"required":["len"]},"permission":"helper:call","platforms":["linux","macos","windows"],"body":true,"since":"0.6.0","stability":"experimental"}]})";
+
 }  // namespace
 
 TEST(model_validation) {
@@ -329,6 +410,8 @@ TEST(model_validation) {
 TEST(json_call_and_events) {
   Fixture f;
   CHECK(contains(f.call_op("echo.call", R"({"text":"hello"})"), R"("value":{"text":"hello"})"));
+  CHECK(contains(f.call_op("echo.call", R"({"action":"runtime"})", 0, 9),
+                 std::string(R"("value":{"text":")") + runtime_version() + R"("})"));
   auto r = f.call_op("echo.call", R"({"text":"e","action":"event"})", 0, 2);
   CHECK(contains(r, R"("value":{"text":"e"})"));
   bool seen = false;
@@ -586,6 +669,7 @@ TEST(registry_load_rejections) {
     json::Value pv = json::Value::object();
     pv.set("name", json::Value::string(plugin_name));
     pv.set("version", json::Value::string("1.0.0"));
+    pv.set("minRuntime", json::Value::string("0.6.0"));
     pv.set("abi", json::Value::number(1));
     pv.set("binary", json::Value::string(binary_rel.empty() ? name : binary_rel));
     pv.set("size", json::Value::number(static_cast<int64_t>(file_size(binary))));
@@ -649,6 +733,14 @@ TEST(registry_load_rejections) {
   CHECK(contains(try_configure(std::string((4u << 20) + 1, ' ')), "larger than 4 MiB"));
   CHECK(contains(try_configure(registry("echo", ops_text, "/abs/sidecar")), "package-relative"));
   CHECK(contains(try_configure(registry("echo", ops_text, "sidecar"), "echo:missing"), "not declared by any plugin"));
+  {
+    std::string future = registry("echo", ops_text);
+    size_t at = future.find(R"("minRuntime":"0.6.0")");
+    CHECK(at != std::string::npos);
+    if (at != std::string::npos)
+      future.replace(at, strlen(R"("minRuntime":"0.6.0")"), R"("minRuntime":"99.0.0")");
+    CHECK(contains(try_configure(future), "requires runtime 99.0.0"));
+  }
   // Input stream ports are rejected at load until M2.
   {
     std::string input_ops = R"({"module":"echo","summary":"x","tier":"plugin","permissions":{"echo:call":"x"},"ops":[{"op":"echo.echoIn","summary":"x","params":{"type":"object","properties":{"data":{"type":"stream"}},"required":["data"]},"result":{"type":"null"},"permission":"echo:call","platforms":["linux"],"since":"0.6.0","stability":"experimental"}]})";
@@ -987,6 +1079,126 @@ TEST(user_grants_extended) {
                    "E_PERMISSION_DENIED"));
   }
 #endif
+}
+
+
+TEST(edge_protocol_violations) {
+  {
+    Fixture f;
+    int t = fake::request(f.w, "POST",
+                          call_url(R"({"k":"call","id":1,"op":"echo.bodylen","args":{"bad":true}})"), "body");
+    CHECK(fake::settle([&] { return fake::response(t).has_value(); }, 5000));
+    auto r = fake::response(t);
+    CHECK(r && contains(r->body, "E_PROTOCOL"));
+    CHECK_EQ(f.rt->plugin_state("echo"), std::string("quarantined"));
+  }
+  {
+    Fixture f;
+    auto r = f.call_op("echo.call", R"({"text":"x","action":"welcome"})");
+    CHECK(contains(r, "E_PROTOCOL"));
+    CHECK_EQ(f.rt->plugin_state("echo"), std::string("quarantined"));
+  }
+}
+
+TEST(sidecar_spawn_closes_sibling_fds) {
+#if !defined(_WIN32)
+  int fd = ::open("/dev/null", O_RDONLY);
+  CHECK(fd >= 0);
+  Fixture f;
+  std::string args = "{\"text\":\"" + std::to_string(fd) + "\",\"action\":\"fd\"}";
+  auto r = f.call_op("echo.call", args);
+  CHECK(contains(r, R"("value":{"text":"closed"})"));
+  if (fd >= 0) ::close(fd);
+#endif
+}
+
+TEST(sidecar_helper_cancellation_and_tombstone_cap) {
+  {
+    DirectSupervisor d(kHelperOps, "helper", TUREEN_TEST_HELPER_SIDECAR);
+    const auto *ping = d.compiled.find("helper.ping");
+    const auto *body = d.compiled.find("helper.body");
+    CHECK(ping && body);
+    if (!ping || !body) return;
+    uint64_t id = 0;
+    sidecar::StreamSetup setup;
+    sidecar::CallError err;
+    CHECK(d.sup->start_call(*ping, json::parse(R"({"text":"hi"})").value, "", id, setup, err));
+    CHECK(d.wait_results(1));
+    d.sup->close_call(id);
+    for (int i = 0; i < 120; i++) {
+      uint64_t cid = 0;
+      sidecar::StreamSetup s;
+      sidecar::CallError e;
+      CHECK(d.sup->start_call(*body, json::Value::object(), "cancelled-body", cid, s, e));
+      d.sup->cancel_call(cid);
+      d.sup->close_call(cid);
+    }
+    bool drained = false;
+    for (int i = 0; i < 600; i++) {
+      if (d.sup->call_count() == 0) {
+        drained = true;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(drained);
+    uint64_t cid = 0;
+    sidecar::StreamSetup s;
+    sidecar::CallError e;
+    CHECK(d.sup->start_call(*ping, json::parse(R"({"text":"after"})").value, "", cid, s, e));
+    CHECK(d.wait_results(2));
+    d.sup->close_call(cid);
+    CHECK_EQ(d.sup->state_name(), std::string("ready"));
+    d.sup.reset();
+  }
+  {
+    std::string echo_ops = read_text(std::string(TUREEN_TEST_SOURCE_DIR) + "/tests/sidecar/ops/echo.json");
+    DirectSupervisor d(echo_ops, "echo", TUREEN_TEST_SIDECAR,
+                       [](sidecar::SupervisorConfig &cfg) { cfg.max_call_tombstones = 8; });
+    const auto *call = d.compiled.find("echo.call");
+    CHECK(call != nullptr);
+    if (!call) return;
+    d.sup->start_eager();
+    for (int i = 0; i < 400 && d.sup->state_name() != "ready"; i++)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    CHECK_EQ(d.sup->state_name(), std::string("ready"));
+    json::Value args = json::parse(R"({"action":"ignoreCancel"})").value;
+    for (int i = 0; i < 8; i++) {
+      uint64_t cid = 0;
+      sidecar::StreamSetup s;
+      sidecar::CallError e;
+      CHECK(d.sup->start_call(*call, args, "", cid, s, e));
+      d.sup->cancel_call(cid);
+      d.sup->close_call(cid);
+    }
+    uint64_t cid = 0;
+    sidecar::StreamSetup s;
+    sidecar::CallError e;
+    CHECK(!d.sup->start_call(*call, args, "", cid, s, e));
+    CHECK_EQ(e.code, std::string("E_PROTOCOL"));
+    CHECK_EQ(d.sup->state_name(), std::string("quarantined"));
+    d.sup.reset();
+  }
+}
+
+TEST(sidecar_handshake_timeout_is_start_failure) {
+  TempDir dir;
+  std::string binary = make_binary_variant(dir, "nohello");
+  std::string echo_ops = read_text(std::string(TUREEN_TEST_SOURCE_DIR) + "/tests/sidecar/ops/echo.json");
+  DirectSupervisor d(echo_ops, "echo", binary,
+                     [](sidecar::SupervisorConfig &cfg) { cfg.handshake_timeout_ms = 80; });
+  const auto *call = d.compiled.find("echo.call");
+  CHECK(call != nullptr);
+  if (!call) return;
+  uint64_t cid = 0;
+  sidecar::StreamSetup s;
+  sidecar::CallError e;
+  CHECK(d.sup->start_call(*call, json::parse(R"({"text":"x"})").value, "", cid, s, e));
+  CHECK(d.wait_results(1, 2000));
+  auto results = d.snapshot();
+  CHECK(results.size() == 1 && !results[0].ok && results[0].code == "E_TIMEOUT");
+  CHECK_EQ(d.sup->state_name(), std::string("quarantined"));
+  d.sup.reset();
 }
 
 TEST_MAIN

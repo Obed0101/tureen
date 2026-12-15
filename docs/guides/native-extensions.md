@@ -23,12 +23,15 @@ The same POSIX supervisor code is built on macOS but has not run there
 (**UNVERIFIED**). The Windows supervisor backend is implemented in source
 but has not run on Windows (**UNVERIFIED**).
 
-Not implemented yet:
+Not implemented or verified yet:
 
 - **M2: JS-to-native input stream ports.** Operations with a `params`
   property of type `stream` are rejected by `tureen plugin lock`,
   `plugin verify`, build and the runtime with a clear error. Whole-request
   `body: true` uploads and whole-result `bytes` values work.
+- **M3: Windows sidecar backend verification and macOS runs.** The Windows
+  supervisor backend and macOS POSIX build are **UNVERIFIED**; milestone 3
+  acceptance gates still need those platforms and signed release packages.
 - **M4: media-scale benchmark and soak results.** No performance claim is
   made here.
 - **In-process C ABI loading.** The frozen ABI header remains for later
@@ -233,7 +236,12 @@ and the decision trace.
 The runtime validates the sidecar handshake before dispatch: protocol ABI,
 plugin name/version and the exact sorted set of operations available on the
 current target must match the registry. A sidecar cannot add, omit or
-duplicate an operation; a mismatch quarantines it with `E_PROTOCOL`.
+duplicate an operation; a mismatch quarantines it with `E_PROTOCOL`. A
+handshake that does not complete within the start timeout is a start
+failure (`E_TIMEOUT`) and quarantines the plugin rather than entering crash
+backoff. A duplicate `welcome`, an unexpected binary frame for a control
+port or a binary frame carrying the wrong direction for an input stream is
+also a protocol violation.
 
 Calls, events and streams:
 
@@ -247,7 +255,11 @@ Calls, events and streams:
   Streaming. Error, cancel, timeout, window close/navigation, crash or
   protocol violation closes all open streams of that call with one terminal
   outcome. Late results, events and stream frames for closed IDs are
-  dropped up to a bounded tombstone limit (256 per generation).
+  dropped with bounded tombstones: the most recent 256 closed stream IDs
+  per generation, and up to 4096 cancelled calls still awaiting their
+  terminal result. Exceeding the call limit quarantines the generation as
+  unresponsive (`E_PROTOCOL`), so a sidecar cannot grow host memory or
+  ignore cancellation forever.
 - Sidecar results and events are validated against the declared schemas.
   Malformed frames, invalid UTF-8/JSON, duplicate keys, reserved header
   bits, oversize frames, sequence gaps, credit overruns, unknown IDs,

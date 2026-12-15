@@ -12,6 +12,9 @@ Runs against a CLI built with -DTUREEN_TRUSTED_KEYS=<the test public key>:
   4. Builds runtime/apps/modules with `tureen build`: time, byte-identical
      rebuilds, an offline rebuild, the signing hook, and a self-test of the
      extracted app under Xvfb (the caller runs this script under xvfb-run).
+     Also builds the native-extension hello example with a sidecar: checks the
+     lockfile v2 flow, format 2 asset pack registry, staged sidecar layout,
+     signing hooks for both targets and a packaged sidecar self-test.
   5. GC with three synthetic versions, a locked project and a size budget;
      `cache verify` on a corrupted blob; the dev runtime picked from the
      store by `tureen dev --probe`-style lookup.
@@ -132,12 +135,28 @@ def fresh(path):
     return path
 
 
+def tpak_info(path):
+    """Returns (magic, format, registry object or None) of an asset pack."""
+    with open(path, "rb") as f:
+        data = f.read()
+    magic = data[:8]
+    fmt = int.from_bytes(data[8:12], "little")
+    mlen = int.from_bytes(data[16:20], "little")
+    off = 20 + mlen
+    registry = None
+    if fmt == 2:
+        plen = int.from_bytes(data[off:off + 4], "little")
+        registry = json.loads(data[off + 4:off + 4 + plen])
+    return magic, fmt, registry
+
+
 def main():
     global ARGS
     ap = argparse.ArgumentParser()
     for a in ("--build", "--src", "--work", "--res", "--key"):
         ap.add_argument(a, required=True)
     ap.add_argument("--full-runtime", help="tureen-runtime built with the full profile (Phase 6)")
+    ap.add_argument("--example-sidecar", help="built tureen-example-hello-sidecar for the plugin build check")
     ARGS = ap.parse_args()
     W = fresh(ARGS.work)
     # A copy away from the build tree, so tureen-dev-runtime next to it does
@@ -309,6 +328,8 @@ def main():
     exe = f"{slug}/{slug}"
     check("archive layout", f"{slug}/{slug}.tpak" in names and exe in names
           and f"{slug}/THIRD_PARTY_NOTICES.txt" in names, " ".join(names))
+    magic, fmt, _ = tpak_info(os.path.join(ext, exe + ".tpak"))
+    check("app without plugins writes a format 1 asset pack", magic == b"TUREENPK" and fmt == 1, f"{magic!r} {fmt}")
     check("executable mode, fixed owner and mtime",
           members[exe].mode & 0o111 and members[exe].uid == 0 and members[exe].mtime == 1700000000)
     scan(os.path.join(ext, exe))
@@ -338,6 +359,65 @@ def main():
     # Cross-target packaging from Linux (the runtime for the target must be in the store).
     code, doc, _ = tureen("build", "--project", proj, "--target", "windows-x64", "--offline", home=home)
     check("windows-x64 without its runtime", code == 9 and doc["error"]["code"] == "E_NOT_IN_STORE")
+
+    print("== tureen build with a sidecar plugin")
+    if ARGS.example_sidecar:
+        hello_src = os.path.join(os.path.dirname(ARGS.src), "examples", "native-extensions", "hello")
+        papp = os.path.join(W, "plugin-hello")
+        shutil.copytree(hello_src, papp,
+                        ignore=shutil.ignore_patterns("tureen.lock", "prebuilt", "__pycache__", ".tureen"))
+        ppkg = os.path.join(papp, "plugins", "hello")
+        os.makedirs(os.path.join(ppkg, "prebuilt", "linux-x64"))
+        pbin = os.path.join(ppkg, "prebuilt", "linux-x64", "hello-sidecar")
+        shutil.copy2(ARGS.example_sidecar, pbin)
+        os.chmod(pbin, 0o755)
+        code, doc, err = tureen("plugin", "lock", "--project", papp, home=home)
+        check("plugin lock writes tureen.lock v2", code == 0 and doc.get("lockfileVersion") == 2,
+              f"exit {code} {err.strip()[:200]} {doc.get('error', '')}")
+        code, doc, err = tureen("plugin", "verify", "--project", papp, home=home)
+        check("plugin verify accepts the locked package", code == 0 and doc.get("verified") == 1,
+              f"exit {code} {err.strip()[:200]}")
+        pout = os.path.join(W, "out-plugin")
+        code, doc, err = tureen("build", "--project", papp, "--out", pout, "--offline",
+                                "--sign-command", hook, home=home, env=env)
+        check("plugin build succeeds with --sign-command",
+              code == 0 and doc.get("signed") and len(doc.get("plugins", [])) == 1,
+              f"exit {code} {err.strip()[:300]} {doc.get('error', '')}")
+        if code == 0:
+            part = doc["artifact"]
+            with tarfile.open(part) as t:
+                pnames = sorted(t.getnames())
+                pmembers = {m.name: m for m in t.getmembers()}
+                pext = fresh(os.path.join(W, "extract-plugin"))
+                t.extractall(pext, filter="data")
+            pslug = pnames[0].split("/")[0]
+            pexe = f"{pslug}/{pslug}"
+            psidecar = f"{pexe}/sidecars/hello/hello-sidecar"
+            check("plugin archive layout", psidecar in pnames and f"{pslug}/{pslug}.tpak" in pnames,
+                  " ".join(pnames))
+            check("plugin sidecar is executable and both sign targets ran",
+                  psidecar in pmembers and pmembers[psidecar].mode & 0o111
+                  and f"{pslug}/SIGNED-linux-x64" in pnames
+                  and f"{pexe}/sidecars/hello/SIGNED-linux-x64" in pnames,
+                  " ".join(n for n in pnames if "SIGNED" in n))
+            magic, fmt, registry = tpak_info(os.path.join(pext, pexe + ".tpak"))
+            plug = (registry or {}).get("plugins", [])
+            check("plugin app writes a format 2 asset pack with the registry",
+                  magic == b"TUREENPK" and fmt == 2 and len(plug) == 1
+                  and plug[0].get("name") == "hello"
+                  and plug[0].get("binary") == "sidecars/hello/hello-sidecar"
+                  and "ops" in plug[0] and plug[0].get("minRuntime") == "0.6.0",
+                  f"{magic!r} {fmt} {str(registry)[:200]}")
+            rc, out, err = run([os.path.join(pext, pexe)],
+                               env={"TUREEN_SELFTEST": "1", "TUREEN_CONSOLE": "1",
+                                    "TUREEN_WATCHDOG_MS": "60000"}, timeout=300)
+            rep = [line[9:] for line in out.splitlines() if line.startswith("SELFTEST ")]
+            pst = json.loads(rep[-1]) if rep else {}
+            check("packaged sidecar app self-test (Xvfb)",
+                  rc == 0 and pst.get("ok") and pst.get("app") == "native-extension-hello",
+                  f"exit {rc}, {out[-400:]} {err[-300:]}")
+    else:
+        check("plugin build check skipped (no --example-sidecar)", False)
 
     print("== dev runtime from the store")
     code, doc, _ = tureen("doctor", "--project", proj, home=home, env={"TUREEN_DEV_RUNTIME": ""})

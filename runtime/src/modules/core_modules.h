@@ -15,7 +15,4 @@ namespace tureen {
 
 void register_core_modules(Runtime &rt, const AppInfo &app, const AppDirs &dirs);
 
-// Runtime version reported by app.getInfo.
-const char *runtime_version();
-
 }  // namespace tureen

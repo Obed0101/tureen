@@ -14,7 +14,7 @@
 //   TUREEN_DEV_URL     dev server origin and base, e.g. http://127.0.0.1:5173
 //
 // Protocol: one JSON object per line in both directions.
-//   host -> runtime  {"id":n,"op":"windows|page|eval|screenshot|reload|manifest|quit","args":{...}}
+//   host -> runtime  {"id":n,"op":"windows|page|eval|screenshot|reload|manifest|reload-plugins|quit","args":{...}}
 //   runtime -> host  {"id":n,"ok":true,"value":...} or {"id":n,"ok":false,"error":{code,message}}
 //                    {"type":"hello"|"page"|"window-closed", ...} events
 #include <algorithm>
@@ -563,6 +563,20 @@ class DevHost {
       if (!open_windows()) return fail(id, "E_INTERNAL", "cannot reopen windows");
       Value v = Value::object();
       v.set("windows", Value::number(static_cast<int64_t>(rt.windows().size())));
+      reply(id, std::move(v));
+    } else if (op == "reload-plugins") {
+      // Dev relock/reload: read the CLI-verified registry, cancel old
+      // generation calls/streams and install new supervisors.
+      std::string registry = "{\"plugins\":[]}";
+      if (manifest.has_plugins) {
+        auto data = tureen::read_beneath(project, ".tureen/plugins.resolved.json", 8u << 20);
+        if (!data) return fail(id, "E_CONFIG", "cannot read .tureen/plugins.resolved.json; run `tureen plugin lock`");
+        registry = std::move(*data);
+      }
+      std::string perr = rt.configure_plugins(registry, project);
+      if (!perr.empty()) return fail(id, "E_CONFIG", "plugins: " + perr);
+      Value v = Value::object();
+      v.set("plugins", Value::number(static_cast<int64_t>(rt.plugin_names().size())));
       reply(id, std::move(v));
     } else if (op == "quit") {
       reply(id, Value());

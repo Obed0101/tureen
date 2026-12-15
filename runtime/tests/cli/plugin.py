@@ -182,6 +182,14 @@ with tempfile.TemporaryDirectory() as td:
     check("tampered manifest fails verify", code == 6 and d.get("error", {}).get("code") == "E_LOCK_MISMATCH", d)
     man_path.write_text(man_original)
 
+    # minRuntime above this CLI is refused at lock time with a clear error.
+    man_path.write_text(man_original.replace('"minRuntime": "0.6.0"', '"minRuntime": "99.0.0"'))
+    code, d, _, _ = run(["plugin", "lock"], app)
+    check("lock refuses a plugin requiring a newer runtime",
+          code == 3 and d.get("error", {}).get("code") == "E_CONFIG" and
+          "requires runtime 99.0.0" in d.get("error", {}).get("message", ""), d)
+    man_path.write_text(man_original)
+
     # Generated docs include operations, events and streams; --out writes elsewhere.
     gen = root / "generated"
     code, d, _, _ = run(["plugin", "generate", "echo", "--out", str(gen), "--api", "./api.js"], app)
@@ -231,6 +239,17 @@ with tempfile.TemporaryDirectory() as td:
     os.symlink(outside_ops, bad2 / "plugins/echo/ops/echo.json")
     code, d, _, _ = run(["plugin", "lock"], bad2)
     check("lock refuses an ops symlink outside the package",
+          code == 3 and "leaves the package" in d.get("error", {}).get("message", ""), d)
+
+    badman = root / "badmanifest"
+    shutil.copytree(app, badman, symlinks=True)
+    (badman / "tureen.lock").unlink(missing_ok=True)
+    (badman / "plugins/echo/tureen-plugin.json").unlink()
+    outside_man = root / "outside-manifest.json"
+    outside_man.write_text(man_original)
+    os.symlink(outside_man, badman / "plugins/echo/tureen-plugin.json")
+    code, d, _, _ = run(["plugin", "lock"], badman)
+    check("lock refuses a manifest symlink outside the package",
           code == 3 and "leaves the package" in d.get("error", {}).get("message", ""), d)
 
     bad3 = root / "badbin"

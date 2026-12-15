@@ -526,6 +526,9 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
                    "check frontend.dist and windows[0].url", kConfig},
                   json_out);
   if (a->has("--worker")) {
+    if (!m->plugins.empty())
+      return report({"E_UNSUPPORTED", "remote worker builds do not stage plugin packages yet",
+                     "build locally or remove plugins for a worker build", kEnvironment}, json_out);
 #if defined(_WIN32)
     return report({"E_UNSUPPORTED", "remote worker builds are not implemented on Windows", "", kEnvironment}, json_out);
 #else
@@ -533,15 +536,10 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     return worker_build(*a, *dir, *text, files, out_dir, slug_of(*m) + "-" + m->app.version + "-" + target + ext, target);
 #endif
   }
-  if (!m->plugins.empty() && a->has("--worker"))
-    return report({"E_UNSUPPORTED", "remote worker builds do not stage plugin packages yet",
-                   "build locally or remove plugins for a worker build", kEnvironment}, json_out);
   std::vector<PluginBuildInfo> plugin_infos;
   std::string plugin_registry;
   if (!m->plugins.empty()) {
     if (!build_plugin_registry(*dir, *m, target, "", plugin_infos, plugin_registry, err)) return report(err, json_out);
-  } else {
-    plugin_registry = "{\"plugins\":[]}";
   }
   std::vector<pack::Input> inputs;
   uint64_t raw_bytes = 0;
@@ -571,7 +569,8 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   ZSTD_freeCCtx(cctx);
   size_t asset_count = inputs.size();
   std::string manifest_text = *text;
-  auto packed = pack::write_v2(manifest_text, plugin_registry, std::move(inputs), merr);
+  auto packed = plugin_infos.empty() ? pack::write(manifest_text, std::move(inputs), merr)
+                                     : pack::write_v2(manifest_text, plugin_registry, std::move(inputs), merr);
   if (!packed) return report({"E_ASSETS", merr, "", kConfig}, json_out);
 
   // 3. Runtime from the store (lockfile first).
@@ -581,6 +580,12 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   if (!lock) return report(err, json_out);
   const store::LockEntry *locked = nullptr;
   store::ArtifactId id = store::resolve_id(*lock, "runtime", target, "release", std::nullopt, a->get("--profile"), &locked);
+  for (const auto &pi : plugin_infos) {
+    if (plugin::compare_versions(pi.min_runtime, id.version) > 0)
+      return report({"E_UNSUPPORTED",
+                     "plugin \"" + pi.name + "\" requires runtime " + pi.min_runtime + ", selected runtime is " + id.version,
+                     "fetch a newer runtime or lower minRuntime in tureen-plugin.json", kEnvironment}, json_out);
+  }
   if (!json_out) ui::step(3, 4, "runtime: " + id.label());
   Error origin_err;
   auto origin = store::resolve_origin(*a, origin_err);
@@ -663,8 +668,7 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   // Sidecar extension binaries live under sidecars/<plugin>/ in the runtime
   // executable directory (Contents/MacOS on macOS). Re-check the staged bytes.
   if (!plugin_infos.empty()) {
-    std::string exe_dir_rel = os == "macos" ? mac_layout.exe_rel : std::string(top);
-    exe_dir_rel = fs::path(exe_dir_rel).parent_path().generic_string();
+    std::string exe_dir_rel = fs::path(exe_rel).parent_path().generic_string();
     if (!stage_plugin_binaries(plugin_infos, stage, exe_dir_rel, err)) return report(err, json_out);
   }
   bool signed_ok = false;
@@ -679,8 +683,7 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     signed_ok = true;
   }
   if (auto sign = a->get("--sign-command")) {
-    std::string exe_dir_rel = os == "macos" ? mac_layout.exe_rel : std::string(exe_rel);
-    exe_dir_rel = fs::path(exe_dir_rel).parent_path().generic_string();
+    std::string exe_dir_rel = fs::path(exe_rel).parent_path().generic_string();
     auto targets = build_sign_targets(stage, os == "macos" ? top : exe_rel, exe_dir_rel, plugin_infos);
     for (const auto &t : targets) {
       std::vector<std::string> env_add{"TUREEN_SIGN_TARGET=" + target};
