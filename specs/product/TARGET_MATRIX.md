@@ -111,12 +111,13 @@ paths and release artifacts.
 | iOS: install on device | USB from Linux documented by pymobiledevice3 and ideviceinstaller (REPORTED, not tested on a device); wireless: no evidence | Yes | Partial (REPORTED) |
 
 Native extensions are sidecar packages first ([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)):
-each package ships prebuilt executables per target and ops definitions, so
-apps that use published packages need no compiler. In-process native plugins
-remain prebuilt shared libraries per target
-([ADR 0007](../decisions/0007-module-selection.md)) for a future loader.
-Plugin authors need a toolchain for each target they ship, in practice on
-vendor hosts or workers
+each package ships prebuilt executables per target and an ops file, so apps
+that use prebuilt packages need no compiler. The first version resolves local
+`plugins/<name>/` package directories; registry package downloads are **not
+implemented**. In-process native plugins remain prebuilt shared libraries per
+target ([ADR 0007](../decisions/0007-module-selection.md)) for a future
+loader. Plugin authors need a toolchain for each target they ship, in
+practice on vendor hosts or workers
 ([REMOTE_DEVELOPMENT](../devloop/REMOTE_DEVELOPMENT.md#build-workers)).
 Sidecars are designed for desktop targets; iOS cannot spawn child processes
 and Android sidecar support is **not implemented**. The Windows sidecar

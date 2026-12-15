@@ -56,12 +56,13 @@ MCP schemas for dev operations are **not implemented** yet (Phase 4).
 Third-party sidecar operations use the same definition format and generator
 ([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md),
 [PLUGIN_SYSTEM](PLUGIN_SYSTEM.md#shared-operation-model)). Plugin definitions
-add top-level `type: "stream"` properties and optional `streamChunkBytes`,
-`streamWindow` and `timeoutMs` fields; core definitions are unchanged. The
-runtime loads plugin operations from a verified canonical registry, applies
-the same policy and validation path, and never registers operations from a
-sidecar message. Plugin packages generate their own TS bindings and docs
-instead of editing the committed core generated files.
+add top-level `type: "stream"` properties, optional `streamChunkBytes`,
+`streamWindow` and `timeoutMs` fields, and an optional path-scope
+`acceptsUserGrants` list for existing `fs` user grants; core definitions are
+unchanged. The runtime loads plugin operations from a verified canonical
+registry, applies the same policy and validation path, and never registers
+operations from a sidecar message. Plugin packages generate their own TS
+bindings and docs instead of editing the committed core generated files.
 
 ## Naming
 
@@ -676,8 +677,9 @@ plugin discovery and loading are **not implemented**. [ADR 0017](../decisions/00
 defines the sidecar-first shape: an object map from plugin name to
 `{ "path": "<project-relative package dir>", "start": "lazy" | "eager" }`
 with no other keys, where `start` defaults to `lazy`. The package's
-`tureen-plugin.json` and ops files declare operations, permissions and
-targets; `tureen.lock` version 2 pins package files and target binaries. The
+`tureen-plugin.json` and its `ops/<name>.json` file declare operations,
+permissions and targets; `tureen.lock` version 2 pins package files and
+target binaries. The
 current parser accepts any object for `plugins` and ignores its contents; the
 strict shape is proposed, not implemented.
 

@@ -160,7 +160,7 @@ Only when a project contains a native extension:
 - Sidecars are the default native mechanism
   ([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)). The
   first version resolves a local `plugins/<name>/` package, validates
-  `tureen-plugin.json` and its ops files, pins the manifest, ops files and
+  `tureen-plugin.json` and its ops file, pins the manifest, ops file and
   per-target binaries in `tureen.lock` version 2, and stages the selected
   target binary with the app bundle. Tureen does not compile sidecar code in
   `tureen dev` or `tureen build`; the package author supplies the target

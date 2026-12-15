@@ -228,17 +228,45 @@ proposed implementation:
   POSIX and explicit inherited pipe handles on Windows. Production opens no
   TCP/UDP/Unix socket, named pipe listener or loopback endpoint. No shell is
   involved.
-- **Operation policy.** Sidecar operations are declared in verified package
-  ops files and loaded only from the verified registry (dev package verified
-  against `tureen.lock`; release baked into the app payload). The runtime
-  never registers operations, permissions, scopes or events from a sidecar
-  message. Every call passes the same platform, permission, schema, scope,
-  canonical-path and app-authorizer checks before dispatch, with the sidecar
-  handshake checked against the declared op set. Sidecars cannot invoke
-  arbitrary host operations; host services are limited to results, declared
-  call-scoped events, stream framing/credit/close and bounded stderr logs.
-- **Integrity.** `tureen.lock` version 2 pins the package manifest, ops files
-  and target binaries by size and BLAKE3. Build and dev refuse mismatches;
+- **Operation policy.** Sidecar operations are declared in the plugin's
+  verified ops file and loaded only from the verified registry (dev package
+  verified against `tureen.lock`; release baked into the app payload). The
+  runtime never registers operations, permissions, scopes or events from a
+  sidecar message. Every call passes the same platform, permission, schema,
+  scope, canonical-path and app-authorizer checks before dispatch, with the
+  sidecar handshake checked against the operations registered for the
+  current target platform. Sidecars cannot invoke arbitrary host operations;
+  host services are limited to results, declared events tied to a live call
+  context, stream framing/credit/close and bounded stderr logs.
+- **Path scopes and user-picked grants.** Dialog/drop grants remain
+  `fs:read`/`fs:write` grants under the `fs` scope. A plugin path scope may
+  declare `acceptsUserGrants: ["fs:read"]` (and/or `fs:write`) to accept
+  those grants for a plugin operation under explicit constraints
+  ([PLUGIN_SYSTEM](../core/PLUGIN_SYSTEM.md#path-scopes-and-user-picked-grants)):
+  the operation permission is still required, the capability granting it
+  must also grant the specific accepted `fs` permission whose grant is used,
+  grant window/manifest binding and recursive/tree semantics match existing
+  grants, revoking the grant or removing the `fs` permission revokes plugin
+  access immediately, plugin-scope and `fs`-scope deny rules both win, and
+  reserved private paths remain denied. Grants never grant a plugin
+  permission or apply to a plugin scope that did not opt in. A plugin path
+  scope without `acceptsUserGrants` requires static plugin scope rules.
+- **Path validation and TOCTOU.** For a path scope the runtime resolves
+  symlinks, rejects reserved private paths, canonicalises and checks the
+  path before dispatch. v1 sends the canonical path to the sidecar, not an
+  opened file descriptor or handle; the sidecar opens the path itself. A
+  path or symlink swapped between the runtime check and the sidecar's later
+  open is therefore a residual time-of-check/time-of-use race. The runtime
+  check protects the page's capability boundary (what a page may ask a
+  plugin to access); it is not isolation against a malicious sidecar or a
+  local filesystem attacker. Sidecar helpers should use safe-open semantics
+  where available (`openat`/`O_NOFOLLOW` and rechecking the resolved path on
+  POSIX, reparse-point checks on Windows); host-opened handles/fd passing is
+  future hardening, not in v1. This residual risk must be stated in plugin
+  review guidance and tests cover pre-dispatch symlink/canonical checks.
+- **Integrity.** `tureen.lock` version 2 pins the package manifest, the
+  plugin's ops file and target binaries by size and BLAKE3. Build and dev
+  refuse mismatches;
   the runtime verifies the staged binary hash before first spawn and after
   restart. Registry package signatures are future work.
 - **Protocol parsing.** Every frame, control JSON message, result and event
@@ -269,7 +297,7 @@ proposed implementation:
 | Runtime downloads | Signed manifests + BLAKE3 hashes ([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#download-and-verification)) |
 | App payload | Hash of manifest and assets embedded at build time and verified at startup; OS code signing covers the bundle |
 | Updates | Ed25519-signed update manifests; downgrade protection; staged install with rollback |
-| Plugins | Hashes pinned in `tureen.lock`; signatures for registry packages; sidecar binaries verified before spawn and ops tables baked into the app payload ([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)) |
+| Plugins | Hashes pinned in `tureen.lock`; signatures for registry packages; sidecar binaries verified before spawn and the operation table baked into the app payload ([ADR 0017](../decisions/0017-sidecar-first-native-extensions.md)) |
 
 Phase 5 status ([RUNTIME_DISTRIBUTION](../core/RUNTIME_DISTRIBUTION.md#implementation-status-phase-5)):
 

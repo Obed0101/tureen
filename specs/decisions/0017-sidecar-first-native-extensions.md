@@ -85,9 +85,9 @@ is the stress case, not a special case.
 ## Decision
 
 1. **Sidecars are the default native extension mechanism.** A native
-   extension is a package with a `tureen-plugin.json` manifest, one or more
-   operation definition files using the shared schema, and per-target
-   executables. It runs as a separate process launched by the runtime
+   extension is a package with a `tureen-plugin.json` manifest, one
+   operation definition file (`ops/<name>.json`) using the shared schema,
+   and per-target executables. It runs as a separate process launched by the runtime
    supervisor, never through `process.spawn` or a shell. The supervisor uses
    inherited anonymous pipes on every desktop platform: stdin/stdout on
    POSIX and explicit inherited pipe handles with `CreateProcessW` on
@@ -104,9 +104,10 @@ is the stress case, not a special case.
    plugins.** Plugin operations use the same JSON definitions as
    `runtime/ops/*.json` (the subset from
    [ADR 0008](0008-operation-definitions.md)) with plugin-namespaced names,
-   permissions, scopes, events and results. They add only stream properties
-   (`type: "stream"`) and stream tuning (`streamChunkBytes`, `streamWindow`,
-   `timeoutMs`). The CLI validates and canonicalises them at lock/build time;
+   permissions, scopes, events and results. They add stream properties
+   (`type: "stream"`), stream tuning (`streamChunkBytes`, `streamWindow`,
+   `timeoutMs`) and an optional path-scope `acceptsUserGrants` opt-in for
+   existing `fs` dialog/drop grants. The CLI validates and canonicalises them at lock/build time;
    development loads definitions from the hash-verified package, releases
    bake the canonical table into the app payload. The runtime loads that
    table into its registry and applies the same platform, permission, schema,
@@ -128,12 +129,17 @@ is the stress case, not a special case.
    `ReadableStream<Uint8Array>` or bytes. No raw pointers or shared mutable
    JS objects cross the boundary. The protocol reuses IPC envelope semantics
    conceptually, not the WebView HTTP byte-channel implementation.
-5. **Explicit sidecar lifecycle and failure isolation.** One supervisor per
-   plugin, one process per plugin instance. Lazy start by default; optional
-   `"start": "eager"` opt-in. Shared start coalesces first callers; call
-   timeout and `AbortSignal` settle exactly once, including during startup.
-   A crash fails that plugin's in-flight calls and streams with
-   `E_PLUGIN_CRASHED`, leaves other plugins, modules and windows alive,
+5. **Explicit sidecar lifecycle and call-context lifetime.** One supervisor
+   per plugin, one process per plugin instance. Lazy start by default;
+   optional `"start": "eager"` opt-in. Shared start coalesces first callers;
+   call timeout and `AbortSignal` settle the page promise exactly once,
+   including during startup. A call context owns its streams and events: a
+   successful result may leave output streams open in a live Streaming
+   context, events remain valid until that context closes, and an error,
+   cancel, timeout, crash or protocol violation aborts all open streams so
+   no stream survives a failed or cancelled call. A crash fails that
+   plugin's Active calls and open streams with `E_PLUGIN_CRASHED` (resolved
+   promises stay resolved), leaves other plugins, modules and windows alive,
    restarts with bounded exponential backoff and quarantines repeated or
    protocol-failing plugins. Window close or navigation cancels that
    window's calls and streams without killing a sidecar still used by
@@ -145,7 +151,7 @@ is the stress case, not a special case.
    `plugins` is an object map from plugin name to a local package directory:
    `"plugins": { "media": { "path": "plugins/media", "start": "lazy" } }`.
    Unknown keys are errors. `tureen.lock` gains `lockfileVersion: 2` with a
-   `plugins` array pinning the package manifest hash, every op-definition
+   `plugins` array pinning the package manifest hash, the op-definition
    file and every target binary by size and BLAKE3. Version 1 runtime-only
    locks stay readable as zero plugins; the next write upgrades to version
    2; newer or unknown versions and unknown fields are refused. Builds and
@@ -161,11 +167,18 @@ is the stress case, not a special case.
    callbacks, optional advance notice in a separate ADR, while v1 entry
    points and field offsets stay byte-identical.
 8. **Sidecar host services are minimal.** A sidecar can return call results,
-   emit declared events tied to an active call, exchange stream data and
-   write bounded log lines to stderr. It cannot call arbitrary host
+   emit declared events tied to a live call context, exchange stream data
+   and write bounded log lines to stderr. It cannot call arbitrary host
    operations. Path arguments are resolved, canonicalised and scope-checked
-   by the runtime before dispatch; this protects the page's capabilities
-   from a buggy sidecar user path, not the host from a malicious sidecar,
+   by the runtime before dispatch. A plugin path scope may opt into existing
+   `fs:read`/`fs:write` dialog/drop user grants with
+   `acceptsUserGrants`, while still requiring the plugin permission, the
+   accepted `fs` permission, both deny-rule sets and existing grant
+   revocation/window rules. v1 sends canonical paths, not opened file
+   descriptors or handles; the sidecar opens them later, so a check-to-open
+   TOCTOU race remains and must be documented, with safe-open semantics
+   recommended in helpers. These checks protect the page's capabilities from
+   a buggy sidecar use of paths, not the host from a malicious sidecar,
    which already has the user's OS privileges.
 9. **Phased delivery with explicit gates.** The implementation plan in
    [PLUGIN_SYSTEM](../core/PLUGIN_SYSTEM.md#implementation-plan) starts with
