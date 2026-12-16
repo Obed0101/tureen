@@ -6,7 +6,7 @@
     "window:read": "List windows and read their title, size, visibility and native fullscreen or maximize state.",
     "window:create": "Open new windows on pages of the app.",
     "window:close": "Close windows.",
-    "window:modify": "Move windows with the mouse, change their title, size, focus, visibility or maximize state."
+    "window:modify": "Move windows with the mouse, change their title, size, appearance, focus, visibility or maximize state."
   },
   "ops": [
     {
@@ -80,7 +80,7 @@
           "backgroundColor": { "type": "string", "format": "color", "description": "\"#RRGGBB\" or \"#RRGGBBAA\" behind the page. Default: the platform background." },
           "titleBarStyle": { "type": "string", "enum": ["visible", "hidden", "overlay"], "description": "macOS: hidden and overlay draw the content under a transparent title bar. GTK and Windows return E_UNSUPPORTED for hidden and overlay. Default visible." },
           "hiddenTitle": { "type": "boolean", "description": "Hide the title text. macOS only; GTK and Windows return E_UNSUPPORTED. Default false." },
-          "theme": { "type": "string", "enum": ["system", "light", "dark"], "description": "Window appearance. Default system. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark." },
+          "theme": { "type": "string", "enum": ["system", "light", "dark"], "description": "Window appearance. Default system. Use window.setTheme to change it after creation. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark." },
           "state": { "type": "boolean", "description": "Persist x, y, width, height and maximized under the label in $APPDATA/window-state.json and restore them at start. Default false." },
           "preventOverflow": { "type": "boolean", "description": "Keep the window reachable when a move takes it off-screen. Default true." },
           "trafficLightPosition": {
@@ -204,6 +204,24 @@
       "scope": { "name": "window", "kind": "value", "param": "label" },
       "platforms": ["linux", "windows", "macos"],
       "since": "0.3.0",
+      "stability": "experimental"
+    },
+    {
+      "op": "window.setTheme",
+      "summary": "Set the native appearance of a window. \"system\" follows the OS appearance. On macOS this sets the window's NSAppearance; GTK approximates light and dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "format": "window-label", "description": "Target window. Default: the calling window." },
+          "theme": { "type": "string", "enum": ["system", "light", "dark"], "description": "Window appearance. \"system\" removes an explicit override and follows the OS; \"light\" and \"dark\" set an explicit appearance." }
+        },
+        "required": ["theme"]
+      },
+      "result": { "type": "null" },
+      "permission": "window:modify",
+      "scope": { "name": "window", "kind": "value", "param": "label" },
+      "platforms": ["linux", "windows", "macos"],
+      "since": "0.7.0",
       "stability": "experimental"
     },
     {

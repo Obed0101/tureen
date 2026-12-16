@@ -1068,6 +1068,15 @@ TEST(window_chrome) {
   CHECK(w->win.titleVisibility == NSWindowTitleHidden);
   CHECK(NSEqualSizes(w->win.contentMinSize, NSMakeSize(500, 300)));
   CHECK([w->win.appearance.name isEqualToString:NSAppearanceNameDarkAqua]);
+  // setTheme changes the window appearance after creation; system restores
+  // inheritance from the app/OS.
+  CHECK(tureen_pal_window_set_theme(w, TUREEN_THEME_LIGHT) == TUREEN_OK);
+  CHECK([w->win.appearance.name isEqualToString:NSAppearanceNameAqua]);
+  CHECK(tureen_pal_window_set_theme(w, TUREEN_THEME_SYSTEM) == TUREEN_OK);
+  CHECK(w->win.appearance == nil);
+  CHECK(tureen_pal_window_set_theme(w, TUREEN_THEME_DARK) == TUREEN_OK);
+  CHECK([w->win.appearance.name isEqualToString:NSAppearanceNameDarkAqua]);
+  CHECK(tureen_pal_window_set_theme(w, 99) == TUREEN_INVALID_ARGUMENT);
   NSColor *bg = [w->win.backgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
   CHECK(bg != nil);
   if (bg) {

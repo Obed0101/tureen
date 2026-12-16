@@ -9,10 +9,10 @@ Tier: **core**. Import: `import { window } from "@tureen/api"`.
 
 | Permission | Grants |
 |---|---|
-| `window:read` | List windows and read their title, size, visibility and native fullscreen state. |
+| `window:read` | List windows and read their title, size, visibility and native fullscreen or maximize state. |
 | `window:create` | Open new windows on pages of the app. |
 | `window:close` | Close windows. |
-| `window:modify` | Move windows with the mouse, and change their title, size, focus or visibility. |
+| `window:modify` | Move windows with the mouse, change their title, size, appearance, focus, visibility or maximize state. |
 
 Grant them in a capability of `tureen.json`. `window:*` grants every permission of the module.
 
@@ -95,7 +95,7 @@ Open a new window on a page of the app.
 | `backgroundColor` | `string (color)` | no | "#RRGGBB" or "#RRGGBBAA" behind the page. Default: the platform background. |
 | `titleBarStyle` | `"visible" \| "hidden" \| "overlay"` | no | macOS: hidden and overlay draw the content under a transparent title bar. GTK and Windows return E_UNSUPPORTED for hidden and overlay. Default visible. |
 | `hiddenTitle` | `boolean` | no | Hide the title text. macOS only; GTK and Windows return E_UNSUPPORTED. Default false. |
-| `theme` | `"system" \| "light" \| "dark"` | no | Window appearance. Default system. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark. |
+| `theme` | `"system" \| "light" \| "dark"` | no | Window appearance. Default system. Use window.setTheme to change it after creation. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark. |
 | `state` | `boolean` | no | Persist x, y, width, height and maximized under the label in $APPDATA/window-state.json and restore them at start. Default false. |
 | `preventOverflow` | `boolean` | no | Keep the window reachable when a move takes it off-screen. Default true. |
 | `trafficLightPosition` | `object` | no | macOS: position the traffic lights for a custom title bar. x puts the group's left edge at that many logical pixels from the left; y sets the title-bar container height to close.height + y and the buttons keep their native y in that container, so their visible offset from the window top grows with y (Tauri's result for the same value). Ignored on other platforms. |
@@ -218,6 +218,26 @@ Set the size of a window's content area in logical pixels.
 | `label` | `string (window-label)` | no | Target window. Default: the calling window. |
 | `width` | `number (100–16384)` | yes |  |
 | `height` | `number (100–16384)` | yes |  |
+
+Result:
+
+```ts
+null
+```
+
+### `window.setTheme`
+
+Set the native appearance of a window. "system" follows the OS appearance. On macOS this sets the window's NSAppearance; GTK approximates light and dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark.
+
+- Permission: `window:modify`
+- Scope: `window` (value) on parameter `label`, optional
+- Platforms: linux, windows, macos
+- Since 0.7.0, experimental
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `label` | `string (window-label)` | no | Target window. Default: the calling window. |
+| `theme` | `"system" \| "light" \| "dark"` | yes | Window appearance. "system" removes an explicit override and follows the OS; "light" and "dark" set an explicit appearance. |
 
 Result:
 

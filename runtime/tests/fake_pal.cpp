@@ -71,6 +71,7 @@ std::deque<std::pair<tureen_main_fn, void *>> g_posted;
 int g_quit = -1;
 bool g_scheme = false;
 tureen_status g_start_drag_status = TUREEN_OK;
+tureen_status g_set_theme_status = TUREEN_OK;
 
 const std::vector<fake::Rect> &screens() {
   static const std::vector<fake::Rect> kDefault = {{0, 0, 1920, 1080}};
@@ -128,6 +129,7 @@ void reset() {
   g_quit = -1;
   g_scheme = false;
   g_start_drag_status = TUREEN_OK;
+  g_set_theme_status = TUREEN_OK;
   g_screens.clear();
   g_cb = {};
   reset_modules();
@@ -307,6 +309,7 @@ void set_decorations(tureen_window *w, bool decorations) {
 }
 int start_drag_calls(tureen_window *w) { return w ? w->drag_calls : 0; }
 void set_start_drag_status(tureen_status status) { g_start_drag_status = status; }
+void set_theme_status(tureen_status status) { g_set_theme_status = status; }
 void reset_screens() { g_screens.clear(); }
 void add_screen(int x, int y, int width, int height) { g_screens.push_back(Rect{x, y, width, height}); }
 
@@ -388,6 +391,14 @@ tureen_status tureen_pal_window_set_size(tureen_window *w, int width, int height
   if (!w || !w->open || width <= 0 || height <= 0) return TUREEN_INVALID_ARGUMENT;
   w->width = width;
   w->height = height;
+  return TUREEN_OK;
+}
+tureen_status tureen_pal_window_set_theme(tureen_window *w, int theme) {
+  if (!w || !w->open) return TUREEN_INVALID_ARGUMENT;
+  if (theme != TUREEN_THEME_SYSTEM && theme != TUREEN_THEME_LIGHT && theme != TUREEN_THEME_DARK)
+    return TUREEN_INVALID_ARGUMENT;
+  if (g_set_theme_status != TUREEN_OK) return g_set_theme_status;
+  w->theme = theme;
   return TUREEN_OK;
 }
 tureen_status tureen_pal_window_get_size(tureen_window *w, int *width, int *height) {

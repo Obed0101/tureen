@@ -79,7 +79,7 @@ Shim: `tureen-shim/app.ts`.
 | `getBundleType` | not-implemented |  | No bundle type at run time. |
 | `show` | not-implemented |  | macOS application visibility is not implemented. |
 | `hide` | not-implemented |  | macOS application visibility is not implemented. |
-| `setTheme` | not-implemented |  | The page follows the system theme. |
+| `setTheme` | not-implemented |  | App-wide appearance control is not implemented; use `Window.setTheme` for a window. |
 | `defaultWindowIcon` | not-implemented |  | No image module. |
 | `setDockVisibility` | not-implemented |  | Dock control is not implemented. |
 
@@ -243,7 +243,7 @@ Shim: `tureen-shim/window.ts`.
 | --- | --- | --- | --- |
 | `getCurrentWindow` | partial | `window:read` | Label from the page URL, confirmed by window.getInfo; see the Window rows. |
 | `getAllWindows` | partial | `window:read` | window.list. |
-| `Window` | partial | `window:read` | close, destroy, onCloseRequested, setTitle, setSize, setFocus, show, hide, isVisible, title, innerSize, scale factor, theme, focus, resize and drag-drop events work; other controls are logged no-ops. |
+| `Window` | partial | `window:read` | close, destroy, onCloseRequested, setTitle, setSize, setTheme, setFocus, show, hide, isVisible, title, innerSize, scale factor, theme, focus, resize and drag-drop events work; other controls are logged no-ops. `setTheme` requires `window:modify`, returns E_UNSUPPORTED for light/dark on Windows, and approximates with the global theme preference on GTK. |
 | `currentMonitor` | partial |  | Built from window.screen; one monitor only. |
 | `primaryMonitor` | partial |  | Built from window.screen; one monitor only. |
 | `availableMonitors` | partial |  | Built from window.screen; one monitor only. |

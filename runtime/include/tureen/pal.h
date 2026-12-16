@@ -150,6 +150,13 @@ tureen_status tureen_pal_window_close(tureen_window *w);
 tureen_status tureen_pal_window_set_title(tureen_window *w, const char *title);
 tureen_status tureen_pal_window_set_size(tureen_window *w, int width, int height);
 tureen_status tureen_pal_window_get_size(tureen_window *w, int *width, int *height);
+/* Set the native appearance after creation (tureen_theme). TUREEN_THEME_SYSTEM
+   clears an explicit override and follows the OS. macOS sets the window's
+   NSAppearance; GTK sets the process-global application dark preference (an
+   approximation that also changes prefers-color-scheme for WebKitGTK); Windows
+   supports only system and returns TUREEN_UNSUPPORTED for light and dark.
+   Mobile PALs return TUREEN_UNSUPPORTED. */
+tureen_status tureen_pal_window_set_theme(tureen_window *w, int theme);
 /* Frame position in logical pixels: x and y are the top-left corner in a
  * virtual screen space whose origin is the primary screen's top-left and
  * whose y grows downward (the GTK and Windows convention; the Cocoa PAL

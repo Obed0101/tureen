@@ -200,6 +200,7 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
 tureen_status tureen_pal_window_close(tureen_window *) { tureen_pal_quit(0); return TUREEN_OK; }
 tureen_status tureen_pal_window_set_title(tureen_window *, const char *) { return TUREEN_UNSUPPORTED; }
 tureen_status tureen_pal_window_set_size(tureen_window *, int, int) { return TUREEN_UNSUPPORTED; }
+tureen_status tureen_pal_window_set_theme(tureen_window *, int) { return TUREEN_UNSUPPORTED; }
 tureen_status tureen_pal_window_get_size(tureen_window *, int *, int *) { return TUREEN_UNSUPPORTED; }
 tureen_status tureen_pal_window_focus(tureen_window *) { return TUREEN_UNSUPPORTED; }
 // One full-screen WebView: it cannot be hidden (window.show and window.hide

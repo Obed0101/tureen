@@ -702,6 +702,23 @@ tureen_status tureen_pal_window_set_size(tureen_window *w, int width, int height
   return TUREEN_OK;
 }
 
+tureen_status tureen_pal_window_set_theme(tureen_window *w, int theme) {
+  if (!known(w)) return TUREEN_INVALID_ARGUMENT;
+  switch (theme) {
+    case TUREEN_THEME_SYSTEM:
+      w->win.appearance = nil;  // inherit the app/system appearance
+      return TUREEN_OK;
+    case TUREEN_THEME_LIGHT:
+      w->win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+      return TUREEN_OK;
+    case TUREEN_THEME_DARK:
+      w->win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+      return TUREEN_OK;
+    default:
+      return TUREEN_INVALID_ARGUMENT;
+  }
+}
+
 tureen_status tureen_pal_window_get_size(tureen_window *w, int *width, int *height) {
   if (!known(w) || !width || !height) return TUREEN_INVALID_ARGUMENT;
   NSRect r = [w->win contentRectForFrameRect:w->win.frame];

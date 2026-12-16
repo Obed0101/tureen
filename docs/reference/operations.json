@@ -29,10 +29,10 @@
     "tray:set": "Show, change and remove the app's tray icon.",
     "updater:check": "Check whether an update is available.",
     "updater:install": "Download, verify and install an update.",
-    "window:read": "List windows and read their title, size, visibility and native fullscreen state.",
+    "window:read": "List windows and read their title, size, visibility and native fullscreen or maximize state.",
     "window:create": "Open new windows on pages of the app.",
     "window:close": "Close windows.",
-    "window:modify": "Move windows with the mouse, and change their title, size, focus or visibility."
+    "window:modify": "Move windows with the mouse, change their title, size, appearance, focus, visibility or maximize state."
   },
   "operations": [
     {
@@ -3092,7 +3092,7 @@
           },
           "theme": {
             "type": "string",
-            "description": "Window appearance. Default system. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark.",
+            "description": "Window appearance. Default system. Use window.setTheme to change it after creation. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark.",
             "enum": [
               "system",
               "light",
@@ -3360,6 +3360,51 @@
         "required": [
           "width",
           "height"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    {
+      "op": "window.setTheme",
+      "module": "window",
+      "summary": "Set the native appearance of a window. \"system\" follows the OS appearance. On macOS this sets the window's NSAppearance; GTK approximates light and dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark.",
+      "permission": "window:modify",
+      "scope": {
+        "name": "window",
+        "kind": "value",
+        "param": "label",
+        "required": false
+      },
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "since": "0.7.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Target window. Default: the calling window.",
+            "format": "window-label"
+          },
+          "theme": {
+            "type": "string",
+            "description": "Window appearance. \"system\" removes an explicit override and follows the OS; \"light\" and \"dark\" set an explicit appearance.",
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ]
+          }
+        },
+        "required": [
+          "theme"
         ],
         "additionalProperties": false
       },

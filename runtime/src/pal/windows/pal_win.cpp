@@ -852,6 +852,13 @@ tureen_status tureen_pal_window_set_size(tureen_window *w, int width, int height
   return TUREEN_OK;
 }
 
+tureen_status tureen_pal_window_set_theme(tureen_window *w, int theme) {
+  if (!known(w)) return TUREEN_INVALID_ARGUMENT;
+  if (theme == TUREEN_THEME_SYSTEM) return TUREEN_OK;  // already follows the OS
+  if (theme != TUREEN_THEME_LIGHT && theme != TUREEN_THEME_DARK) return TUREEN_INVALID_ARGUMENT;
+  return TUREEN_UNSUPPORTED;
+}
+
 tureen_status tureen_pal_window_get_size(tureen_window *w, int *width, int *height) {
   if (!known(w) || !width || !height) return TUREEN_INVALID_ARGUMENT;
   RECT r{};

@@ -226,6 +226,23 @@ void register_core_modules(Runtime &rt, const AppInfo &app, const AppDirs &dirs)
     if (!id || !rt.set_window_size(*id, w, h)) return not_found(r);
     r.responder.respond(Result::ok());
   });
+  rt.register_op("window.setTheme", {}, [&rt](Request &r) {
+    auto id = target(rt, r);
+    if (!id || !rt.window_info(*id)) return not_found(r);
+    const std::string &t = r.args.get("theme")->text();
+    WindowTheme theme = t == "light" ? WindowTheme::Light : t == "dark" ? WindowTheme::Dark : WindowTheme::System;
+    tureen_status status = rt.set_window_theme(*id, theme);
+    if (status == TUREEN_UNSUPPORTED) {
+      r.responder.respond(Result::error(code::kUnsupported,
+                                        "the platform does not support the requested window appearance"));
+      return;
+    }
+    if (status != TUREEN_OK) {
+      r.responder.respond(Result::error(code::kInternal, "the window appearance could not be changed"));
+      return;
+    }
+    r.responder.respond(Result::ok());
+  });
   rt.register_op("window.setMaximized", {}, [&rt](Request &r) {
     auto id = target(rt, r);
     bool maximized = r.args.get("maximized")->as_bool();

@@ -2473,6 +2473,74 @@ TEST(window_start_dragging) {
   fake::reset();
 }
 
+// P5a: window.setTheme changes the native appearance of an existing window.
+// It resolves the target like the other window ops, validates the theme and
+// propagates a platform refusal as E_UNSUPPORTED.
+TEST(window_set_theme) {
+  fake::reset();
+  Runtime rt;
+  std::string error;
+  auto caps = policy::parse_capabilities(json::parse(R"([
+    {"id":"main","windows":["main"],"permissions":["window:*"],
+     "scopes":{"window":{"allow":["main","other","ghost"]}}},
+    {"id":"other","windows":["other"],"permissions":["window:*"],
+     "scopes":{"window":{"allow":["other"]}}},
+    {"id":"reader","windows":["reader"],"permissions":["window:read"],
+     "scopes":{"window":{"allow":["reader"]}}}
+  ])").value, error);
+  CHECK(caps.has_value());
+  if (!caps) return;
+  policy::Policy p;
+  p.capabilities = *caps;
+  rt.set_policy(std::move(p));
+  AppDirs dirs;
+  register_core_modules(rt, AppInfo{}, dirs);
+  CHECK(rt.init() == TUREEN_OK);
+  for (const char *label : {"main", "other", "reader"}) {
+    WindowOptions o;
+    o.label = label;
+    CHECK(rt.open_window(o).has_value());
+  }
+  tureen_window *main = fake::window(0);
+  tureen_window *other = fake::window(1);
+  tureen_window *reader = fake::window(2);
+  CHECK(main && other && reader);
+
+  int id = 1;
+  auto call = [&](tureen_window *from, const std::string &args) {
+    std::string msg = R"({"k":"call","id":)" + std::to_string(id++) +
+                      R"(,"op":"window.setTheme","args":)" + args + "}";
+    int t = fake::send(from, msg);
+    fake::settle([&] { return fake::reply(t).has_value(); }, 5000);
+    return fake::reply(t).value_or("<none>");
+  };
+
+  // The calling window and an explicit target both update.
+  CHECK(contains(call(main, R"({"theme":"dark"})"), R"("ok":true)"));
+  CHECK_EQ(fake::chrome(main).theme, static_cast<int>(WindowTheme::Dark));
+  CHECK(contains(call(main, R"({"label":"other","theme":"light"})"), R"("ok":true)"));
+  CHECK_EQ(fake::chrome(other).theme, static_cast<int>(WindowTheme::Light));
+  CHECK(contains(call(other, R"({"theme":"system"})"), R"("ok":true)"));
+  CHECK_EQ(fake::chrome(other).theme, static_cast<int>(WindowTheme::System));
+  // Permission, scope, target and schema failures.
+  CHECK(contains(call(reader, R"({"theme":"dark"})"), "E_PERMISSION_DENIED"));
+  CHECK(contains(call(main, R"({"label":"reader","theme":"dark"})"), "E_PERMISSION_DENIED"));
+  CHECK(contains(call(other, R"({"label":"main","theme":"dark"})"), "E_PERMISSION_DENIED"));
+  CHECK(contains(call(main, R"({"label":"ghost","theme":"dark"})"), "E_NOT_FOUND"));
+  CHECK(contains(call(main, R"({"theme":"sepia"})"), "E_INVALID_ARGUMENT"));
+  CHECK(contains(call(main, "{}"), "E_INVALID_ARGUMENT"));
+  // Platform refusal and backend errors are reported without changing state.
+  fake::set_theme_status(TUREEN_UNSUPPORTED);
+  CHECK(contains(call(main, R"({"theme":"light"})"), "E_UNSUPPORTED"));
+  CHECK_EQ(fake::chrome(main).theme, static_cast<int>(WindowTheme::Dark));
+  fake::set_theme_status(TUREEN_ERROR);
+  CHECK(contains(call(main, R"({"theme":"light"})"), "E_INTERNAL"));
+  fake::set_theme_status(TUREEN_OK);
+  CHECK(contains(call(main, R"({"theme":"light"})"), R"("ok":true)"));
+  CHECK_EQ(fake::chrome(main).theme, static_cast<int>(WindowTheme::Light));
+  fake::reset();
+}
+
 // P4b: the close guard (ADR 0016). The page must answer a close request with
 // window.close force or window.cancelClose. Native close requests, window.close
 // and app quit share one per-window pending flag.

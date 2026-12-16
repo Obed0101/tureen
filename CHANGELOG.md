@@ -10,6 +10,11 @@ once releases begin.
 
 ### Added
 
+- `window.setTheme` changes an existing window's native appearance between
+  `system`, `light`, and `dark` after creation; macOS sets `NSWindow.appearance`,
+  GTK updates the global dark-theme preference, and Windows returns
+  `E_UNSUPPORTED` for explicit light and dark. The Tauri `Window.setTheme` shim
+  now forwards to it.
 - `window.setMaximized` and `window.toggleMaximize` expose the native
   zoom/maximize state (not fullscreen); `window.getInfo` and `window.list`
   report it as `maximized`.

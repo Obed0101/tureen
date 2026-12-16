@@ -35,6 +35,7 @@ TEST(tables_are_consistent) {
     }
   }
   CHECK(find("window.setTitle") != nullptr);
+  CHECK(find("window.setTheme") != nullptr);
   CHECK(find("nope.op") == nullptr);
 }
 
@@ -48,6 +49,13 @@ TEST(validator) {
   CHECK(check_args("window.setSize", R"({"width":10,"height":300})").has_value());     // minimum
   CHECK(check_args("window.setSize", R"({"width":1.5,"height":300})").has_value());    // integer
   CHECK(!check_args("window.setSize", R"({"width":400,"height":300})"));
+  // setTheme requires a valid appearance and takes an optional target label.
+  CHECK(!check_args("window.setTheme", R"({"theme":"dark"})"));
+  CHECK(!check_args("window.setTheme", R"({"theme":"light","label":"main"})"));
+  CHECK(!check_args("window.setTheme", R"({"theme":"system"})"));
+  CHECK(check_args("window.setTheme", R"({})").has_value());
+  CHECK(check_args("window.setTheme", R"({"theme":"sepia"})").has_value());
+  CHECK(check_args("window.setTheme", R"({"theme":"dark","label":"a b"})").has_value());
   auto e = check_args("window.setSize", R"({"width":"wide","height":300})");
   CHECK(e && e->find("params.width") != std::string::npos);
   // Close guard (P4b): force is a boolean, setCloseGuard needs enabled, and

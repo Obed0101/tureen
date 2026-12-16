@@ -3003,6 +3003,12 @@ bool Runtime::set_window_size(uint64_t id, int width, int height) {
   return w && tureen_pal_window_set_size(w->pal, width, height) == TUREEN_OK;
 }
 
+tureen_status Runtime::set_window_theme(uint64_t id, WindowTheme theme) {
+  WindowState *w = impl_->window(id);
+  if (!w) return TUREEN_INVALID_ARGUMENT;
+  return tureen_pal_window_set_theme(w->pal, static_cast<int>(theme));
+}
+
 bool Runtime::set_window_maximized(uint64_t id, bool maximized) {
   WindowState *w = impl_->window(id);
   return w && tureen_pal_window_set_maximized(w->pal, maximized ? 1 : 0) == TUREEN_OK;

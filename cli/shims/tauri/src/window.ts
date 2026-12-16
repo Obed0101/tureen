@@ -1,7 +1,7 @@
 // @module @tauri-apps/api/window
 // @map getCurrentWindow partial window:read Label from the page URL, confirmed by window.getInfo; see the Window rows.
 // @map getAllWindows partial window:read window.list.
-// @map Window partial window:read close, destroy, onCloseRequested, setTitle, setSize, maximize/unmaximize/toggleMaximize/isMaximized, setFocus, show, hide, isVisible, isFullscreen, title, innerSize, scale factor, theme, focus, resize, the four drag-drop phases and startDragging work; other controls are logged no-ops.
+// @map Window partial window:read close, destroy, onCloseRequested, setTitle, setSize, setTheme, maximize/unmaximize/toggleMaximize/isMaximized, setFocus, show, hide, isVisible, isFullscreen, title, innerSize, scale factor, theme, focus, resize, the four drag-drop phases and startDragging work; other controls are logged no-ops.
 // @map currentMonitor partial - Built from window.screen; one monitor only.
 // @map primaryMonitor partial - Built from window.screen; one monitor only.
 // @map availableMonitors partial - Built from window.screen; one monitor only.
@@ -104,7 +104,7 @@ const NOOPS = [
   "setMaxSize", "setSizeConstraints", "setPosition", "setIcon", "setSkipTaskbar", "setCursorGrab",
   "setCursorVisible", "setCursorIcon", "setCursorPosition", "setIgnoreCursorEvents",
   "startResizeDragging", "setBadgeCount", "setBadgeLabel", "setOverlayIcon", "setProgressBar",
-  "setVisibleOnAllWorkspaces", "setTitleBarStyle", "setTheme", "setBackgroundColor", "setEnabled",
+  "setVisibleOnAllWorkspaces", "setTitleBarStyle", "setBackgroundColor", "setEnabled",
   "setFocusable", "setSimpleFullscreen",
 ] as const;
 type Noop = (...args: unknown[]) => Promise<void>;
@@ -300,6 +300,9 @@ export class Window {
 
   async setTitle(title: string): Promise<void> {
     await win.setTitle({ label: this.label, title });
+  }
+  async setTheme(theme: Theme | null): Promise<void> {
+    await win.setTheme({ label: this.label, theme: theme ?? "system" });
   }
   async setSize(size: LogicalSize | PhysicalSize | Size): Promise<void> {
     const s = logical(size);

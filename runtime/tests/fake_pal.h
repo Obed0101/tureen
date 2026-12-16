@@ -78,6 +78,9 @@ void set_decorations(tureen_window *w, bool decorations);
 // Window dragging (P5b): recorded calls and the status returned to the core.
 int start_drag_calls(tureen_window *w);
 void set_start_drag_status(tureen_status status);  // default TUREEN_OK
+// Native theme updates: chrome(w).theme reflects the current value; the
+// status lets tests simulate a platform that rejects an appearance.
+void set_theme_status(tureen_status status);  // default TUREEN_OK
 // The fake desktop: one screen (0, 0, 1920, 1080) by default.
 void reset_screens();
 void add_screen(int x, int y, int width, int height);

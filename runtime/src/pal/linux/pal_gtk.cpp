@@ -206,6 +206,24 @@ gboolean post_fire(gpointer p) {
 
 bool known(tureen_window *w) { return w && g_windows.count(w) && !w->closing; }
 
+bool g_theme_captured = false;
+gboolean g_initial_prefer_dark = FALSE;
+
+void apply_theme(int theme) {
+  // Approximation: GTK has no per-window appearance. The global preference
+  // also switches prefers-color-scheme for WebKitGTK and affects every window.
+  GtkSettings *settings = gtk_settings_get_default();
+  if (!settings) return;
+  if (!g_theme_captured) {
+    g_object_get(settings, "gtk-application-prefer-dark-theme", &g_initial_prefer_dark, nullptr);
+    g_theme_captured = true;
+  }
+  gboolean prefer_dark = theme == TUREEN_THEME_DARK    ? TRUE
+                          : theme == TUREEN_THEME_LIGHT ? FALSE
+                                                        : g_initial_prefer_dark;
+  g_object_set(settings, "gtk-application-prefer-dark-theme", prefer_dark, nullptr);
+}
+
 // Geometry getters also work while the window closes: the core saves the
 // final state from on_destroy, before the struct is deleted.
 bool present(tureen_window *w) { return w && g_windows.count(w) && w->win; }
@@ -442,13 +460,7 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
     GdkRGBA rgba{};
     if (gdk_rgba_parse(&rgba, background.c_str())) webkit_web_view_set_background_color(w->view, &rgba);
   }
-  if (d->theme == TUREEN_THEME_DARK || d->theme == TUREEN_THEME_LIGHT) {
-    // Approximation: GTK has no per-window appearance. The global preference
-    // also switches prefers-color-scheme for WebKitGTK.
-    if (GtkSettings *settings = gtk_settings_get_default())
-      g_object_set(settings, "gtk-application-prefer-dark-theme",
-                   d->theme == TUREEN_THEME_DARK ? TRUE : FALSE, nullptr);
-  }
+  apply_theme(d->theme);
   if (d->has_position) {
     int x = d->x, y = d->y;
     if (w->prevent_overflow) clamp_position(&x, &y, width, height);
@@ -511,6 +523,14 @@ tureen_status tureen_pal_window_set_size(tureen_window *w, int width, int height
   w->want_w = width;
   w->want_h = height;
   w->want_at = g_get_monotonic_time();
+  return TUREEN_OK;
+}
+
+tureen_status tureen_pal_window_set_theme(tureen_window *w, int theme) {
+  if (!known(w)) return TUREEN_INVALID_ARGUMENT;
+  if (theme != TUREEN_THEME_SYSTEM && theme != TUREEN_THEME_LIGHT && theme != TUREEN_THEME_DARK)
+    return TUREEN_INVALID_ARGUMENT;
+  apply_theme(theme);
   return TUREEN_OK;
 }
 

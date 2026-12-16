@@ -462,7 +462,7 @@ const char *const E454[] = {"visible", "hidden", "overlay"};
 const Schema S455 = {Type::String, nullptr, E454, 3, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "macOS: hidden and overlay draw the content under a transparent title bar. GTK and Windows return E_UNSUPPORTED for hidden and overlay. Default visible.", false};
 const Schema S456 = {Type::Boolean, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Hide the title text. macOS only; GTK and Windows return E_UNSUPPORTED. Default false.", false};
 const char *const E457[] = {"system", "light", "dark"};
-const Schema S458 = {Type::String, nullptr, E457, 3, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Window appearance. Default system. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark.", false};
+const Schema S458 = {Type::String, nullptr, E457, 3, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Window appearance. Default system. Use window.setTheme to change it after creation. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark.", false};
 const Schema S459 = {Type::Boolean, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Persist x, y, width, height and maximized under the label in $APPDATA/window-state.json and restore them at start. Default false.", false};
 const Schema S460 = {Type::Boolean, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Keep the window reachable when a move takes it off-screen. Default true.", false};
 const Schema S461 = {Type::Integer, nullptr, nullptr, 0, true, true, 0, 1024, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
@@ -502,26 +502,32 @@ const Field F494[] = {{"label", &S491, false}, {"width", &S492, true}, {"height"
 const Schema S495 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F494, 3, nullptr, 0, nullptr, false};
 const Schema S496 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
 const Schema S497 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
-const Schema S498 = {Type::Boolean, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
-const Field F499[] = {{"label", &S497, false}, {"maximized", &S498, true}};
-const Schema S500 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F499, 2, nullptr, 0, nullptr, false};
-const Schema S501 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
-const Schema S502 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
-const Field F503[] = {{"label", &S502, false}};
-const Schema S504 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F503, 1, nullptr, 0, nullptr, false};
-const Schema S505 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
-const Schema S506 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
-const Field F507[] = {{"label", &S506, false}};
-const Schema S508 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F507, 1, nullptr, 0, nullptr, false};
-const Schema S509 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
-const Schema S510 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
-const Field F511[] = {{"label", &S510, false}};
-const Schema S512 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F511, 1, nullptr, 0, nullptr, false};
-const Schema S513 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
-const Schema S514 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
-const Field F515[] = {{"label", &S514, false}};
-const Schema S516 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F515, 1, nullptr, 0, nullptr, false};
-const Schema S517 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
+const char *const E498[] = {"system", "light", "dark"};
+const Schema S499 = {Type::String, nullptr, E498, 3, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Window appearance. \"system\" removes an explicit override and follows the OS; \"light\" and \"dark\" set an explicit appearance.", false};
+const Field F500[] = {{"label", &S497, false}, {"theme", &S499, true}};
+const Schema S501 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F500, 2, nullptr, 0, nullptr, false};
+const Schema S502 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
+const Schema S503 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
+const Schema S504 = {Type::Boolean, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
+const Field F505[] = {{"label", &S503, false}, {"maximized", &S504, true}};
+const Schema S506 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F505, 2, nullptr, 0, nullptr, false};
+const Schema S507 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
+const Schema S508 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
+const Field F509[] = {{"label", &S508, false}};
+const Schema S510 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F509, 1, nullptr, 0, nullptr, false};
+const Schema S511 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
+const Schema S512 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
+const Field F513[] = {{"label", &S512, false}};
+const Schema S514 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F513, 1, nullptr, 0, nullptr, false};
+const Schema S515 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
+const Schema S516 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
+const Field F517[] = {{"label", &S516, false}};
+const Schema S518 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F517, 1, nullptr, 0, nullptr, false};
+const Schema S519 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
+const Schema S520 = {Type::String, "window-label", nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, "Target window. Default: the calling window.", false};
+const Field F521[] = {{"label", &S520, false}};
+const Schema S522 = {Type::Object, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, F521, 1, nullptr, 0, nullptr, false};
+const Schema S523 = {Type::Null, nullptr, nullptr, 0, false, false, 0, 0, 0, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, false};
 }  // namespace
 
 const OpSpec kOps[] = {
@@ -603,13 +609,14 @@ const OpSpec kOps[] = {
     {"window.startDragging", "window", "Start moving a window with the mouse. Call it from a mousedown handler: where the platform needs the current mouse event, the operation returns E_UNSUPPORTED outside one. On macOS a zoomed window first restores its normal size; the frame is not clamped while the drag is in flight. WKWebView reports no support for -webkit-app-region, so custom title bars call this or use data-tauri-drag-region.", "window:modify", {"window", "value", "label", false}, &S484, &S485, kLinux | kWindows | kMacos, false, false, "0.7.0", "experimental"},
     {"window.setTitle", "window", "Set the title of a window.", "window:modify", {"window", "value", "label", false}, &S489, &S490, kLinux | kWindows | kMacos, false, false, "0.3.0", "experimental"},
     {"window.setSize", "window", "Set the size of a window's content area in logical pixels.", "window:modify", {"window", "value", "label", false}, &S495, &S496, kLinux | kWindows | kMacos, false, false, "0.3.0", "experimental"},
-    {"window.setMaximized", "window", "Set the native zoom/maximize state of a window (not fullscreen).", "window:modify", {"window", "value", "label", false}, &S500, &S501, kLinux | kWindows | kMacos, false, false, "0.6.0", "experimental"},
-    {"window.toggleMaximize", "window", "Toggle the native zoom/maximize state of a window (not fullscreen).", "window:modify", {"window", "value", "label", false}, &S504, &S505, kLinux | kWindows | kMacos, false, false, "0.6.0", "experimental"},
-    {"window.focus", "window", "Show a window and bring it to the front.", "window:modify", {"window", "value", "label", false}, &S508, &S509, kLinux | kWindows | kMacos, false, false, "0.3.0", "experimental"},
-    {"window.show", "window", "Show a hidden window. window.focus also brings it to the front. Showing a visible window does nothing.", "window:modify", {"window", "value", "label", false}, &S512, &S513, kLinux | kWindows | kMacos, false, false, "0.6.0", "experimental"},
-    {"window.hide", "window", "Hide a window. The window and its page stay open; window.show or window.focus shows it again.", "window:modify", {"window", "value", "label", false}, &S516, &S517, kLinux | kWindows | kMacos, false, false, "0.6.0", "experimental"},
+    {"window.setTheme", "window", "Set the native appearance of a window. \"system\" follows the OS appearance. On macOS this sets the window's NSAppearance; GTK approximates light and dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark.", "window:modify", {"window", "value", "label", false}, &S501, &S502, kLinux | kWindows | kMacos, false, false, "0.7.0", "experimental"},
+    {"window.setMaximized", "window", "Set the native zoom/maximize state of a window (not fullscreen).", "window:modify", {"window", "value", "label", false}, &S506, &S507, kLinux | kWindows | kMacos, false, false, "0.6.0", "experimental"},
+    {"window.toggleMaximize", "window", "Toggle the native zoom/maximize state of a window (not fullscreen).", "window:modify", {"window", "value", "label", false}, &S510, &S511, kLinux | kWindows | kMacos, false, false, "0.6.0", "experimental"},
+    {"window.focus", "window", "Show a window and bring it to the front.", "window:modify", {"window", "value", "label", false}, &S514, &S515, kLinux | kWindows | kMacos, false, false, "0.3.0", "experimental"},
+    {"window.show", "window", "Show a hidden window. window.focus also brings it to the front. Showing a visible window does nothing.", "window:modify", {"window", "value", "label", false}, &S518, &S519, kLinux | kWindows | kMacos, false, false, "0.6.0", "experimental"},
+    {"window.hide", "window", "Hide a window. The window and its page stay open; window.show or window.focus shows it again.", "window:modify", {"window", "value", "label", false}, &S522, &S523, kLinux | kWindows | kMacos, false, false, "0.6.0", "experimental"},
 };
-const size_t kOpCount = 83;
+const size_t kOpCount = 84;
 
 const PermissionSpec kPermissions[] = {
     {"app:read", "app", "Read the app id, name and versions."},
@@ -640,10 +647,10 @@ const PermissionSpec kPermissions[] = {
     {"tray:set", "tray", "Show, change and remove the app's tray icon."},
     {"updater:check", "updater", "Check whether an update is available."},
     {"updater:install", "updater", "Download, verify and install an update."},
-    {"window:read", "window", "List windows and read their title, size, visibility and native fullscreen state."},
+    {"window:read", "window", "List windows and read their title, size, visibility and native fullscreen or maximize state."},
     {"window:create", "window", "Open new windows on pages of the app."},
     {"window:close", "window", "Close windows."},
-    {"window:modify", "window", "Move windows with the mouse, and change their title, size, focus or visibility."},
+    {"window:modify", "window", "Move windows with the mouse, change their title, size, appearance, focus, visibility or maximize state."},
 };
 const size_t kPermissionCount = 32;
 

@@ -85,7 +85,7 @@ export interface CreateParams {
   titleBarStyle?: "visible" | "hidden" | "overlay";
   /** Hide the title text. macOS only; GTK and Windows return E_UNSUPPORTED. Default false. */
   hiddenTitle?: boolean;
-  /** Window appearance. Default system. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark. */
+  /** Window appearance. Default system. Use window.setTheme to change it after creation. GTK approximates dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark. */
   theme?: "system" | "light" | "dark";
   /** Persist x, y, width, height and maximized under the label in $APPDATA/window-state.json and restore them at start. Default false. */
   state?: boolean;
@@ -202,6 +202,23 @@ export interface SetSizeParams {
  */
 export function setSize(params: SetSizeParams, options?: CallOptions): Promise<null> {
   return invoke<null>("window.setSize", params, options);
+}
+
+export interface SetThemeParams {
+  /** Target window. Default: the calling window. */
+  label?: string;
+  /** Window appearance. "system" removes an explicit override and follows the OS; "light" and "dark" set an explicit appearance. */
+  theme: "system" | "light" | "dark";
+}
+
+/**
+ * Set the native appearance of a window. "system" follows the OS appearance. On macOS this sets the window's NSAppearance; GTK approximates light and dark with the global application preference; Windows returns E_UNSUPPORTED for light and dark.
+ *
+ * Permission: `window:modify`. Scope: `window` on `label`.
+ * @since 0.7.0 (experimental)
+ */
+export function setTheme(params: SetThemeParams, options?: CallOptions): Promise<null> {
+  return invoke<null>("window.setTheme", params, options);
 }
 
 export interface SetMaximizedParams {

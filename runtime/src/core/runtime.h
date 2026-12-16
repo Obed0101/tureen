@@ -283,6 +283,9 @@ class Runtime {
   std::vector<WindowInfo> windows() const;
   bool set_window_title(uint64_t window_id, const std::string &title);
   bool set_window_size(uint64_t window_id, int width, int height);
+  // Reports the PAL status so an unsupported appearance propagates as
+  // TUREEN_UNSUPPORTED instead of a generic failure.
+  tureen_status set_window_theme(uint64_t window_id, WindowTheme theme);
   bool set_window_maximized(uint64_t window_id, bool maximized);
   bool toggle_window_maximized(uint64_t window_id);
   // Starts a drag with the current mouse-down. TUREEN_UNSUPPORTED when the
