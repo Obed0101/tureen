@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build, tests, sanitizers, fuzzers, app self-tests, sockets
         env:
-          STAGES: ${{ github.event_name == 'schedule' && 'build test sanitize apps sockets agenttests mcp mcpclients' || 'build test sanitize fuzz apps sockets agenttests mcp mcpclients' }}
+          STAGES: ${{ github.event_name == 'schedule' && 'markers build test sanitize apps sockets agenttests mcp mcpclients' || 'markers build test sanitize fuzz apps sockets agenttests mcp mcpclients' }}
           FUZZ_SECONDS: 60
           RES: ${{ github.workspace }}/results
         run: runtime/ci/linux.sh
@@ -56,6 +56,47 @@ jobs:
         if: always()
         with:
           name: runtime-linux
+          path: results/
+
+  # C++ safety profile, stage 1 (specs/security/CPP_SAFETY_PROFILE.md). Both
+  # jobs report only: findings never fail them, and continue-on-error keeps
+  # them out of the required checks until stage 3.
+  safety-report:
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Clang Layer 1 warnings and clang-tidy (report only)
+        env:
+          STAGES: safety
+          RES: ${{ github.workspace }}/results
+        run: runtime/ci/linux.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: runtime-safety-report
+          path: results/
+
+  tsan:
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: ThreadSanitizer unit tests and hello self-test (report only)
+        env:
+          STAGES: tsan
+          RES: ${{ github.workspace }}/results
+        run: runtime/ci/linux.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: runtime-tsan
           path: results/
 
   windows-cross:

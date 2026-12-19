@@ -32,9 +32,7 @@ using namespace tureen::sidecar;
 
 namespace {
 
-#if defined(_WIN32)
-int g_in = 0, g_out = 1;
-#else
+#if !defined(_WIN32)
 int g_in = 0, g_out = 1;
 #endif
 

@@ -65,9 +65,11 @@ struct Timer {
 };
 std::map<uint64_t, Timer> g_timers;
 uint64_t g_next_timer = 1;
-std::mutex g_m;
-std::condition_variable g_cv;
-std::deque<std::pair<tureen_main_fn, void *>> g_posted;
+// Never destroyed: detached worker threads in the modules may still post
+// while the test process runs its static destructors at exit.
+std::mutex &g_m = *new std::mutex;
+std::condition_variable &g_cv = *new std::condition_variable;
+std::deque<std::pair<tureen_main_fn, void *>> &g_posted = *new std::deque<std::pair<tureen_main_fn, void *>>;
 int g_quit = -1;
 bool g_scheme = false;
 tureen_status g_start_drag_status = TUREEN_OK;

@@ -482,6 +482,28 @@ a Linux development host on 2026-12-15, not yet on the hosted CI matrix.
 | Windows sidecar backend and macOS POSIX/staging runs (M3) | Windows hosted runner (923957e): all unit tests including `plugin_runtime` (27 cases), `test_plugin_dist` (2 cases), app self-tests, plugin lock/build with fake signer, archive layout/both sign markers, format 2 registry and the packaged WebView2 plugin self-test pass. macOS hosted runner (ea116f9): `plugin_runtime` (27 cases), `plugin_dist` (2 cases), macOS staging/codesign unit tests and app self-tests pass. Real Apple Developer ID signing/notarization was not run | **VERIFIED** on Windows and macOS hosted runners for supervisor, staging and fake-signer contract; real macOS notarization and macOS WKWebView M2 upload engine **UNVERIFIED** | [runtime workflow](../.github/workflows/runtime.yml) logs for 923957e (Windows) and ea116f9 (macOS) |
 | Media-scale benchmark (M4) | Not run in this environment: needs a reference media sidecar and dedicated disposable Linux/macOS/Windows benchmark builders under `BENCHMARK_METHODOLOGY` (1080p/4K frame, chunk/window matrix, CPU/memory/cancellation/crash-recovery reports); local host measurements are not publishable evidence | **UNVERIFIED** | — |
 
+## C++ safety profile, stage 1
+
+[Profile](../specs/security/CPP_SAFETY_PROFILE.md) and
+[ADR 0018](../specs/decisions/0018-layered-cpp-memory-safety.md), stage 1.
+The code is in the tree. Linux results come from one run of
+`STAGES="markers build test sanitize safety tsan"` on a disposable builder
+(Debian 13, GCC 14.2, Clang 19.1.7, 4 vCPU). macOS, iOS, Android and Windows
+rows stay **UNVERIFIED** until CI runs them.
+
+| Item | Implemented | Status |
+|---|---|---|
+| Layer 0 flags: `-ftrivial-auto-var-init=zero`, `-fstack-clash-protection`, `-fcf-protection=full`, `-mbranch-protection=standard`, the trapping UBSan subset (`runtime/cmake/hardening.flags`), each applied only if the compiler accepts it; unavailable flags are listed in `tureen-hardening.txt` | `runtime/cmake/Hardening.cmake` | **VERIFIED** on Linux x86-64 with GCC 14: all applied except `-mbranch-protection` (Arm only, reported unavailable as designed); other platforms **UNVERIFIED** |
+| Library hardening by standard library (`_LIBCPP_HARDENING_MODE_FAST`, `_GLIBCXX_ASSERTIONS`); `_FORTIFY_SOURCE=3` also with no build type when the flags optimize; sanitizer and fuzz builds skip the trapping subset and FORTIFY | `runtime/CMakeLists.txt` | **VERIFIED** for libstdc++: `_GLIBCXX_ASSERTIONS` and `_FORTIFY_SOURCE=3` applied, 39 of 39 release tests pass and 39 of 39 ASan and UBSan tests pass; libc++ **UNVERIFIED** |
+| iOS build reads the same flag list and tests each group with the SDK compiler | `runtime/ci/ios-build.sh` | **UNVERIFIED**; needs a macOS worker |
+| Verifiers: compile commands (Linux GCC release, both Windows cross builds) and ELF RELRO, NX, stack protector (PIE reported only) | `runtime/ci/check_hardening.py` | **VERIFIED** on Linux: 66 first-party compile commands match the report; 7 binaries have RELRO and BIND_NOW, NX, a stack protector and PIE. Windows cross builds **UNVERIFIED** |
+| Layer 1 warnings (`-Wunsafe-buffer-usage`, `-Wthread-safety`, `-Wdangling`, `-Wreturn-stack-address`, `-Wlifetime-safety-permissive`) and clang-tidy, report only, with counts per directory | `STAGES=safety`, CI job `safety-report` | **VERIFIED** baseline with Clang 19: 588 unique first-party findings (`cli/src` 161, `runtime/src/modules` 125, `runtime/src/pal/linux` 122, `runtime/apps/devruntime` 75, `runtime/src/core` 63, `runtime/src/pairing` 35, others 7); 289 are unsafe buffer usage. Not triaged |
+| Layer 2 helpers with unit tests, not used outside tests | `runtime/src/safety/`, `runtime/tests/test_safety.cpp` | **VERIFIED**: `safety` test passes with GCC release, with ASan and UBSan, and under ThreadSanitizer. ASan found a destruction-order bug in the first version of the test itself, now fixed |
+| Marker check and budget | `scripts/check-unsafe-markers.py`, `runtime/src/safety/unsafe_budget.txt` | **VERIFIED**: 6 regions in 2 files, all within budget |
+| ThreadSanitizer unit tests and `hello` self-test, report mode | `STAGES=tsan`, option `TUREEN_TSAN`, CI job `tsan` | **VERIFIED** to run: 39 of 39 unit tests pass with no report; the `hello` self-test passes. The stage counts 70 reports; the ones inspected come from uninstrumented system libraries (WebKitGTK, GLib, `malloc`), likely false positives. Not triaged |
+| Before and after measurements of Layer 0 (startup, memory, size) | Not done | **not implemented** |
+| Warnings as errors, required checks, migration of the hotspots (stages 2 and 3) | Not started | **not implemented** |
+
 ## Findings during implementation
 
 - WebKitGTK's `webkit_uri_scheme_response_set_http_headers` replaces every

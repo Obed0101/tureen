@@ -1,0 +1,17 @@
+# Layer 0 of the C++ safety profile (specs/security/CPP_SAFETY_PROFILE.md).
+# One source of truth: cmake/Hardening.cmake and ci/ios-build.sh both read
+# this file. Do not copy these lists by hand.
+#
+# Lines:
+#   flag always <flags...>  one group, applied if the compiler accepts all of it
+#   flag trap <flags...>    like always, but skipped in sanitizer builds
+#   define <libcxx|libstdcxx> <macro>  applied if that standard library is in use
+# Anything else is ignored. The MSVC front end (cl, clang-cl) does not read
+# this file; CMakeLists.txt keeps its own list.
+flag always -ftrivial-auto-var-init=zero
+flag always -fstack-clash-protection
+flag always -fcf-protection=full
+flag always -mbranch-protection=standard
+flag trap -fsanitize=signed-integer-overflow,bounds,shift -fsanitize-trap=all
+define libcxx _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST
+define libstdcxx _GLIBCXX_ASSERTIONS

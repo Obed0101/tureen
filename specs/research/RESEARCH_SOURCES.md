@@ -423,6 +423,42 @@ Citing documents:
 - <https://docs.gtk.org/gtk3/class.FileChooserNative.html>
 - <https://specifications.freedesktop.org/mime-apps-spec/latest/>
 
+## C++ memory safety and hardening
+
+Used by [ADR 0018](../decisions/0018-layered-cpp-memory-safety.md) and
+[CPP_SAFETY_PROFILE](../security/CPP_SAFETY_PROFILE.md). Fetched 2026-12-18;
+some pages were read through a summarizing tool, so figures are **REPORTED**
+unless the ADR says otherwise. The OpenSSF hardening guide is listed under
+"Zig, Rust, C++ and build tooling".
+
+- <https://security.googleblog.com/2024/11/retrofitting-spatial-safety-to-hundreds.html>
+- <https://clang.llvm.org/docs/SafeBuffers.html>
+- <https://clang.llvm.org/docs/LifetimeSafety.html>
+- <https://clang.llvm.org/docs/ThreadSafetyAnalysis.html>
+- <https://clang.llvm.org/docs/AttributeReference.html>
+- <https://clang.llvm.org/docs/BoundsSafety/index.html>
+- <https://clang.llvm.org/docs/ControlFlowIntegrity.html>
+- <https://llvm.org/docs/ScudoHardenedAllocator.html>
+- <https://llvm.org/docs/GwpAsan.html>
+- <https://source.android.com/docs/security/test/memory-safety/arm-mte>
+- <https://github.com/GrapheneOS/hardened_malloc>
+- <https://fil-c.org/>
+- <https://security.googleblog.com/2022/09/use-after-freedom-miracleptr.html>
+- <https://www.open-std.org/JTC1/sc22/wg21/docs/papers/2025/p3471r4.html>
+- <https://wg21.link/P3390R0>
+- <https://www.theregister.com/2025/09/16/safe_c_proposal_ditched/>
+- <https://learn.microsoft.com/cpp/overview/cpp-conformance-improvements>
+- <https://gcc.gnu.org/onlinedocs/libstdc++/manual/using_macros.html>
+- <https://discourse.llvm.org/t/making-ftrivial-auto-var-init-zero-a-first-class-option/55143/>
+- <https://github.com/microsoft/GSL>
+- <https://blog.google/security/rust-in-android-move-fast-fix-things/>
+- <https://doc.rust-lang.org/reference/behavior-not-considered-unsafe.html>
+- <https://arxiv.org/abs/2003.03296>
+- <https://arxiv.org/abs/2404.02230>
+- <https://blog.rust-lang.org/2025/09/10/rust-compiler-performance-survey-2025-results>
+- <https://docs.carbon-lang.dev/docs/project/roadmap.html>
+- <https://github.com/hsutter/cppfront/wiki>
+
 ## Standards, security and licensing
 
 - <https://datatracker.ietf.org/doc/rfc9382/>
