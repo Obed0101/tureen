@@ -22,6 +22,7 @@
 #include <set>
 #include <thread>
 
+#include "safety/owner_link.h"
 #include "std_modules.h"
 
 #if defined(_WIN32)
@@ -316,17 +317,32 @@ Snapshot scan(const WatchState &w) {
   return s;
 }
 
+// Owned by the fs operations, so it dies with the Runtime that holds them, on
+// the main thread. Watch threads never hold a pointer to it or to the
+// Runtime: they reach both only through `link`, which the destructor severs
+// first, so a scan that finishes later is dropped.
 struct WatchRegistry {
-  std::map<uint64_t, std::shared_ptr<WatchState>> watches;
-  uint64_t next = 1;
+  explicit WatchRegistry(Runtime &r) : rt(r) {}
+  WatchRegistry(const WatchRegistry &) = delete;
+  WatchRegistry &operator=(const WatchRegistry &) = delete;
   ~WatchRegistry() {
+    link->sever();
     for (auto &kv : watches) kv.second->stop = true;
   }
+
+  Runtime &rt;
+  std::map<uint64_t, std::shared_ptr<WatchState>> watches;  // main thread only
+  uint64_t next = 1;
+  const std::shared_ptr<safety::OwnerLink<WatchRegistry>> link =
+      std::make_shared<safety::OwnerLink<WatchRegistry>>(*this);
 };
 
+using WatchLink = std::shared_ptr<safety::OwnerLink<WatchRegistry>>;
+
 // Replies to fs.watch after the first scan, so every change made after the
-// call returns is reported.
-void watch_loop(Runtime *rt, std::weak_ptr<WatchRegistry> reg, std::shared_ptr<WatchState> st, Responder resp) {
+// call returns is reported. Runs on a detached thread until the watch stops
+// or its registry is gone.
+void watch_loop(WatchLink link, std::shared_ptr<WatchState> st, Responder resp) {
   Snapshot prev = scan(*st);
   resp.respond(Result::ok(json::Value::number(static_cast<int64_t>(st->id))));
   while (!st->stop.load()) {
@@ -355,13 +371,14 @@ void watch_loop(Runtime *rt, std::weak_ptr<WatchRegistry> reg, std::shared_ptr<W
       }
     prev = std::move(cur);
     st->posted = true;
-    if (!Runtime::post_main([rt, reg, st, changes = std::move(changes)] {
-      auto live = reg.lock();
-      if (!live || st->stop.load()) return;
+    // Not posted (the registry is gone or the queue refused): stop the watch.
+    if (!safety::post_to_owner(link, Runtime::post_main, [st, changes = std::move(changes)](WatchRegistry &reg) {
+      if (st->stop.load()) return;
+      Runtime *rt = &reg.rt;
       // The grant that allowed the watch may have been revoked: stop then.
       if (!rt->check_scope(st->window, "fs:read", "fs", "path", st->path).allowed) {
         st->stop = true;
-        live->watches.erase(st->id);
+        reg.watches.erase(st->id);
         return;
       }
       json::Value allowed = json::Value::array();
@@ -625,7 +642,7 @@ void register_fs(Runtime &rt, StdContext &) {
     });
   });
 
-  auto reg = std::make_shared<WatchRegistry>();
+  auto reg = std::make_shared<WatchRegistry>(rt);
   rt.register_op("fs.watch", {}, [&rt, reg](Request &r) {
     auto p = checked(rt, r, "path", "fs:read");
     if (!p) return;
@@ -641,7 +658,7 @@ void register_fs(Runtime &rt, StdContext &) {
     st->path = *p;
     st->recursive = flag(r, "recursive");
     reg->watches[st->id] = st;
-    std::thread(watch_loop, &rt, std::weak_ptr<WatchRegistry>(reg), st, r.responder).detach();
+    std::thread(watch_loop, reg->link, st, r.responder).detach();
   });
   rt.register_op("fs.unwatch", {}, [reg](Request &r) {
     auto id = r.args.get("watch")->as_int().value_or(0);
