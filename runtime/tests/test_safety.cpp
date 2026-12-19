@@ -1,7 +1,9 @@
 // Unit tests for the header-only safety helpers in src/safety
 // (specs/security/CPP_SAFETY_PROFILE.md, Layer 2). Trapping paths are not
 // run here; the try_ variants and alive() report the same conditions.
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -15,6 +17,7 @@
 #include "safety/checked.h"
 #include "safety/handle.h"
 #include "safety/owned.h"
+#include "safety/owner_link.h"
 #include "safety/sync.h"
 #include "safety/unsafe.h"
 
@@ -347,6 +350,89 @@ static int first_of(const int *p) {
 TEST(unsafe_marker_compiles) {
   int x = 42;
   CHECK_EQ(first_of(&x), 42);
+}
+
+// A stand-in for the main-thread queue: posted work runs when drained.
+struct FakeMainQueue {
+  Guarded<std::vector<std::function<void()>>> items;
+  bool post(std::function<void()> fn) {
+    items.with([&](std::vector<std::function<void()>> &v) { v.push_back(std::move(fn)); });
+    return true;
+  }
+  std::size_t drain() {
+    auto batch = items.with([](std::vector<std::function<void()>> &v) {
+      std::vector<std::function<void()>> out;
+      out.swap(v);
+      return out;
+    });
+    for (auto &fn : batch) fn();
+    return batch.size();
+  }
+};
+
+struct LinkOwner {
+  int hits = 0;
+  std::shared_ptr<OwnerLink<LinkOwner>> link = std::make_shared<OwnerLink<LinkOwner>>(*this);
+  ~LinkOwner() { link->sever(); }
+};
+
+TEST(owner_link_runs_while_alive) {
+  FakeMainQueue q;
+  auto post = [&q](std::function<void()> fn) { return q.post(std::move(fn)); };
+  LinkOwner owner;
+  CHECK(owner.link->alive());
+  CHECK(owner.link->with([](LinkOwner &o) { o.hits++; }));
+  CHECK(post_to_owner(owner.link, post, [](LinkOwner &o) { o.hits += 10; }));
+  CHECK_EQ(q.drain(), std::size_t{1});
+  CHECK_EQ(owner.hits, 11);
+}
+
+TEST(owner_link_late_completion_is_a_no_op) {
+  FakeMainQueue q;
+  auto post = [&q](std::function<void()> fn) { return q.post(std::move(fn)); };
+  std::shared_ptr<OwnerLink<LinkOwner>> kept;
+  bool ran = false;
+  {
+    auto owner = std::make_unique<LinkOwner>();
+    kept = owner->link;
+    // Queued while the owner lives, run after it is gone.
+    CHECK(post_to_owner(kept, post, [&ran](LinkOwner &o) {
+      ran = true;
+      o.hits++;
+    }));
+  }
+  CHECK(!kept->alive());
+  CHECK_EQ(q.drain(), std::size_t{1});
+  CHECK(!ran);
+  // Posting after the owner is gone does nothing at all.
+  CHECK(!post_to_owner(kept, post, [&ran](LinkOwner &) { ran = true; }));
+  CHECK_EQ(q.drain(), std::size_t{0});
+  CHECK(!kept->with([&ran](LinkOwner &) { ran = true; }));
+  CHECK(!ran);
+}
+
+TEST(owner_link_worker_outlives_owner) {
+  // A detached-style worker keeps posting while the owner is destroyed on the
+  // main thread; under ThreadSanitizer and ASan this shows no race and no use
+  // after free.
+  FakeMainQueue q;
+  auto post = [&q](std::function<void()> fn) { return q.post(std::move(fn)); };
+  auto owner = std::make_unique<LinkOwner>();
+  std::atomic<bool> started{false};
+  std::atomic<int> posted{0};
+  std::thread worker([link = owner->link, &post, &started, &posted] {
+    started = true;
+    while (post_to_owner(link, post, [](LinkOwner &o) { o.hits++; })) posted++;
+  });
+  while (!started.load()) std::this_thread::yield();
+  while (posted.load() < 100) std::this_thread::yield();
+  q.drain();
+  int before = owner->hits;
+  CHECK(before >= 1);
+  owner.reset();
+  worker.join();
+  q.drain();  // late completions: must not touch the destroyed owner
+  CHECK(posted.load() >= 100);
 }
 
 TEST_MAIN
