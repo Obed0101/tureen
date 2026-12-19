@@ -912,9 +912,11 @@ void tauri(Project &pr, Analysis &a, const Config &c, V &app, V &manifest, Front
         auto y=field(kv.second,"y").is_number()?field(kv.second,"y").as_int():std::nullopt;
         bool shape=kv.second.is_object();
         for (auto &f:kv.second.fields()) if (f.first!="x" && f.first!="y") shape=false;
-        if (shape && x && y && *x>=0 && *x<=1024 && *y>=0 && *y<=1024)
-          win.set("trafficLightPosition",record({{"x",num(static_cast<size_t>(*x))},
-                                                 {"y",num(static_cast<size_t>(*y))}}));
+        // value_or keeps GCC from flagging the optional payload as maybe-uninitialized.
+        auto xv=x.value_or(-1), yv=y.value_or(-1);
+        if (shape && xv>=0 && xv<=1024 && yv>=0 && yv<=1024)
+          win.set("trafficLightPosition",record({{"x",num(static_cast<size_t>(xv))},
+                                                 {"y",num(static_cast<size_t>(yv))}}));
         else project(a,file,wl,"window.trafficLightPosition","manual",
                      "Expected an object with integer x and y from 0 to 1024; not copied.");
       } else if (kv.first!="label") {
