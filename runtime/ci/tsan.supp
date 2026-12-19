@@ -1,0 +1,22 @@
+# ThreadSanitizer suppressions for the tsan stage of runtime/ci/linux.sh.
+#
+# Only uninstrumented system libraries are listed. ThreadSanitizer cannot see
+# the locks and atomics inside a library that was not built with
+# -fsanitize=thread, so it reports races on memory those libraries
+# synchronize correctly. called_from_lib drops a report only when the racing
+# access comes from that library. A race in Tureen code is still reported,
+# including one where Tureen code races with a system library.
+# Never add Tureen sources or libraries built from this repository here.
+called_from_lib:libwebkit2gtk-4.1.so
+called_from_lib:libjavascriptcoregtk-4.1.so
+called_from_lib:libglib-2.0.so
+called_from_lib:libgio-2.0.so
+called_from_lib:libgobject-2.0.so
+called_from_lib:libgtk-3.so
+called_from_lib:libgdk-3.so
+called_from_lib:libgdk_pixbuf-2.0.so
+called_from_lib:libfontconfig.so
+called_from_lib:libsoup-3.0.so
+called_from_lib:libEGL_mesa.so
+called_from_lib:libgallium
+called_from_lib:libLLVM

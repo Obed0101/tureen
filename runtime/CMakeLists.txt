@@ -14,6 +14,7 @@ option(TUREEN_FUZZ "Build libFuzzer targets (Clang)" OFF)
 option(TUREEN_SANITIZE "Build with ASan and UBSan" OFF)
 option(TUREEN_TSAN "Build with ThreadSanitizer (not with TUREEN_SANITIZE)" OFF)
 option(TUREEN_SAFETY_REPORT "Clang only: report-only Layer 1 warnings of the C++ safety profile" OFF)
+option(TUREEN_HARDENING "Layer 0 hardening flags of the C++ safety profile (OFF only to measure their cost: it restores the build from before cmake/Hardening.cmake)" ON)
 option(TUREEN_APPS "Build the hello, stream and bench apps" ON)
 option(TUREEN_CLI "Build the tureen CLI" ON)
 option(TUREEN_WV2_STATIC "Windows: link Microsoft's static WebView2 loader (MSVC ABI)" OFF)
@@ -52,7 +53,21 @@ else()
   list(APPEND TUREEN_HARDENING_REPORT "applied flag -fstack-protector-strong")
   # Layer 0 of the C++ safety profile: flags from cmake/hardening.flags, library
   # hardening by standard library, and _FORTIFY_SOURCE.
-  include(cmake/Hardening.cmake)
+  if(TUREEN_HARDENING)
+    include(cmake/Hardening.cmake)
+  else()
+    # Measurement baseline (ci/linux.sh stage hardening-bench): the flags the
+    # build had before cmake/Hardening.cmake existed. Not for releases.
+    if(NOT TUREEN_SANITIZE AND NOT TUREEN_FUZZ AND CMAKE_BUILD_TYPE MATCHES "Rel")
+      add_compile_definitions(_FORTIFY_SOURCE=3)
+      list(APPEND TUREEN_HARDENING_REPORT "applied define _FORTIFY_SOURCE=3")
+    endif()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU" AND NOT WIN32)
+      add_compile_definitions(_GLIBCXX_ASSERTIONS)
+      list(APPEND TUREEN_HARDENING_REPORT "applied define _GLIBCXX_ASSERTIONS")
+    endif()
+    list(APPEND TUREEN_HARDENING_REPORT "hardening disabled")
+  endif()
   if(NOT WIN32 AND NOT APPLE)
     add_link_options(-Wl,-z,relro,-z,now -Wl,-z,noexecstack)
   endif()
@@ -130,7 +145,7 @@ target_include_directories(tureen_pack PUBLIC src/core)
 add_library(tureen_core STATIC src/core/util.cpp src/core/asset_file.cpp src/core/grant_store.cpp
   src/core/window_state.cpp src/core/runtime.cpp src/plugins/sidecar_protocol.cpp
   src/plugins/sidecar_supervisor.cpp "${BRIDGE_CPP}")
-target_include_directories(tureen_core PUBLIC include src/core src/plugins)
+target_include_directories(tureen_core PUBLIC include src/core src/plugins src)
 target_link_libraries(tureen_core PUBLIC tureen_policy Threads::Threads)
 
 # ---- modules: core (app, window, event, path, os), and the Phase 6 standard
@@ -138,7 +153,7 @@ target_link_libraries(tureen_core PUBLIC tureen_policy Threads::Threads)
 # standard or full profile link (ADR 0010). They call the PAL; executables
 # link one. ----
 add_library(tureen_modules STATIC src/modules/core_modules.cpp)
-target_include_directories(tureen_modules PUBLIC src/modules)
+target_include_directories(tureen_modules PUBLIC src/modules src)
 target_link_libraries(tureen_modules PUBLIC tureen_core)
 add_library(tureen_std_modules STATIC src/modules/std_modules.cpp src/modules/fs_modules.cpp
   src/modules/process_module.cpp src/modules/desktop_modules.cpp src/modules/updater_module.cpp)

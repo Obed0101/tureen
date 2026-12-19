@@ -10,6 +10,9 @@
 #   packages (opt-in): installer metadata, extraction, WebView self-tests and the Linux Preview tarball
 #   install (opt-in, after supply): CLI installers and package recipes in packaging/
 #     (INSTALL_CONTAINERS=1, INSTALL_SOURCE=1 and INSTALL_NIX=1 add podman tests)
+#   hardening-bench (opt-in, after dependencies): Release builds with TUREEN_HARDENING=ON and OFF
+#     (hb-on, hb-off); stripped sizes, hello self-test wall time and peak RSS (/usr/bin/time -v)
+#     and the IPC benchmark, BENCH_RUNS each, written to $RES/hardening-cost.md
 #   FUZZ_SECONDS=60 per fuzzer, BENCH_RUNS=5
 #   GEN_ALLOW_DRIFT=1 accepts regenerated files that differ from the committed ones
 set -euo pipefail
@@ -329,12 +332,15 @@ if has tsan; then
   cmake -S "$SRC" -B "$T" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
     -DTUREEN_TSAN=ON -DTUREEN_TRUSTED_KEYS= >"$T.configure.log" 2>&1 || { cat "$T.configure.log"; exit 1; }
   cmake --build "$T" >"$T.build.log" 2>&1 || { tail -80 "$T.build.log"; exit 1; }
-  tsan_opts="halt_on_error=0 exitcode=0 second_deadlock_stack=1"
+  # Suppressions cover uninstrumented system libraries only (see the file).
+  tsan_opts="halt_on_error=0 exitcode=0 second_deadlock_stack=1 suppressions=$HERE/tsan.supp"
   (cd "$T" && TSAN_OPTIONS="$tsan_opts" ctest -V) >"$WORK/tests-tsan.log" 2>&1 || echo "ctest under ThreadSanitizer exited non-zero (report mode continues)"
   sed "s|$WORK/|<work>/|g" "$WORK/tests-tsan.log" > "$RES/tests-tsan.txt"
   selftest "$T/tureen-hello" hello-tsan TSAN_OPTIONS="$tsan_opts" || echo "hello self-test under ThreadSanitizer failed (report mode continues)"
   tsan_reports=$(cat "$WORK/tests-tsan.log" "$WORK/selftest-hello-tsan.log" 2>/dev/null | grep -c 'WARNING: ThreadSanitizer' || true)
   echo "ThreadSanitizer reports (unit tests and hello self-test, report mode): $tsan_reports" | tee "$RES/tsan-summary.txt"
+  cp "$WORK/tests-tsan.log" "$RES/tests-tsan-raw.log" 2>/dev/null || true
+  cp "$WORK/selftest-hello-tsan.log" "$RES/selftest-hello-tsan-raw.log" 2>/dev/null || true
 fi
 
 if has sockets; then
@@ -358,6 +364,52 @@ if has bench; then
     echo "run $i done"
   done
   python3 "$HERE/bench_summary.py" "$RES" | tee "$RES/bench-summary.md"
+fi
+if has hardening-bench; then
+  log "Layer 0 hardening cost: Release builds with TUREEN_HARDENING=ON and OFF, $BENCH_RUNS runs each"
+  [ -x /usr/bin/time ] || \
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends time >/dev/null
+  HB="$WORK/hb-results"
+  rm -rf "$HB"
+  # GNU time runs between xvfb-run and the app, so it measures the app alone.
+  # selftest starts $WORK/hb-time.sh; HB_BIN and HB_TIME_OUT say what to run and where to write.
+  cat > "$WORK/hb-time.sh" <<'WRAP'
+#!/usr/bin/env bash
+exec /usr/bin/time -v -o "$HB_TIME_OUT" "$HB_BIN" "$@"
+WRAP
+  chmod +x "$WORK/hb-time.sh"
+  for k in on off; do
+    mkdir -p "$HB/$k/bench"
+    flag=ON; [ "$k" = on ] || flag=OFF
+    BUILD_TARGETS="tureen-hello tureen-runtime tureen tureen-bench" \
+      build "$WORK/hb-$k" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+        -DTUREEN_TRUSTED_KEYS= -DTUREEN_HARDENING=$flag
+    cp "$WORK/hb-$k/tureen-hardening.txt" "$HB/$k/"
+    for app in tureen-hello tureen-runtime tureen; do
+      strip -o "$WORK/hb-$k/$app.stripped" "$WORK/hb-$k/$app"
+      printf '%s %s\n' "$app" "$(stat -c %s "$WORK/hb-$k/$app.stripped")" >> "$HB/$k/sizes.txt"
+    done
+  done
+  # Alternate the builds so slow drift of the host hits both the same way.
+  for i in $(seq 1 "$BENCH_RUNS"); do
+    for k in on off; do
+      selftest "$WORK/hb-time.sh" "hb-$k-hello-$i" HB_BIN="$WORK/hb-$k/tureen-hello" \
+          HB_TIME_OUT="$HB/$k/time-hello-$i.txt" >/dev/null \
+        || { tail -20 "$WORK/selftest-hb-$k-hello-$i.log"; exit 1; }
+      selftest "$WORK/hb-$k/tureen-bench" "hb-$k-bench-$i" >/dev/null \
+        || { tail -20 "$WORK/selftest-hb-$k-bench-$i.log"; exit 1; }
+      cp "$RES/selftest-hb-$k-bench-$i.json" "$HB/$k/bench/selftest-bench-$i.json"
+    done
+    echo "run $i done"
+  done
+  for k in on off; do python3 "$HERE/bench_summary.py" "$HB/$k/bench" > "$RES/hardening-bench-$k.md"; done
+  {
+    echo "nproc: $(nproc)"
+    echo "kernel: $(uname -sr)"
+    echo "gcc: $(gcc -dumpfullversion)"
+    echo "date: $(date -u +%FT%TZ)"
+  } > "$HB/host.txt"
+  python3 "$HERE/hardening_cost.py" "$HB" "$HB/host.txt" | tee "$RES/hardening-cost.md"
 fi
 if has inspector; then
   log "inspector: build, runtime unit tests, shared API and WebKit UI"
