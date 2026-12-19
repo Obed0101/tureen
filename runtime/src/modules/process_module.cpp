@@ -31,6 +31,9 @@
 #include <string_view>
 #include <thread>
 
+#include "safety/owner_link.h"
+#include "safety/sync.h"
+
 extern char **environ;
 #endif
 
@@ -778,27 +781,39 @@ std::string utf8_lossy(const std::string &s) {
 
 struct Spawned {
   uint64_t handle = 0, window = 0;
-  pid_t pid = -1;
-  int in = -1;
-  std::mutex mu;
-  bool exited = false;  // reaped by the reader thread; guarded by mu
+  pid_t pid = -1;  // set before the reader thread starts, then read-only
+  int in = -1;     // main thread only
+  safety::Mutex mu;
+  bool exited TUREEN_GUARDED_BY(mu) = false;  // reaped by the reader thread
   std::atomic<unsigned> pending_output{0};
   ~Spawned() { if (in >= 0) ::close(in); }
 };
 
+// Owned by the process operations, so it dies with the Runtime that holds
+// them, on the main thread. Reader threads never hold a pointer to it or to
+// the Runtime: they reach both only through `link`, which the destructor
+// severs first, so output or an exit that arrives later is dropped.
 struct ProcRegistry {
-  std::map<uint64_t, std::shared_ptr<Spawned>> procs;
-  uint64_t next = 1;
+  explicit ProcRegistry(Runtime &r) : rt(r) {}
+  ProcRegistry(const ProcRegistry &) = delete;
+  ProcRegistry &operator=(const ProcRegistry &) = delete;
   ~ProcRegistry() {
+    link->sever();
     for (auto &kv : procs) {
-      std::lock_guard<std::mutex> lock(kv.second->mu);
+      safety::MutexLock lock(kv.second->mu);
       if (!kv.second->exited) ::kill(-kv.second->pid, SIGKILL);
     }
   }
+
+  Runtime &rt;
+  std::map<uint64_t, std::shared_ptr<Spawned>> procs;  // main thread only
+  uint64_t next = 1;
+  const std::shared_ptr<safety::OwnerLink<ProcRegistry>> link =
+      std::make_shared<safety::OwnerLink<ProcRegistry>>(*this);
 };
 
 void kill_group(Spawned &s, int sig) {
-  std::lock_guard<std::mutex> lock(s.mu);
+  safety::MutexLock lock(s.mu);
   if (!s.exited) ::kill(-s.pid, sig);
 }
 
@@ -905,7 +920,7 @@ void register_process(Runtime &rt, StdContext &ctx) {
     if (!queued) r.responder.respond(Result::error(code::kBusy, "the task queue is full"));
   });
 
-  auto reg = std::make_shared<ProcRegistry>();
+  auto reg = std::make_shared<ProcRegistry>(rt);
   rt.register_op("process.spawn", {}, [&rt, &ctx, reg, overrides](Request &r) {
     size_t mine = 0;
     for (const auto &kv : reg->procs) mine += kv.second->window == r.window_id;
@@ -926,22 +941,22 @@ void register_process(Runtime &rt, StdContext &ctx) {
     s->pid = c.pid;
     s->in = c.in;
     reg->procs[s->handle] = s;
-    Runtime *rtp = &rt;
-    std::weak_ptr<ProcRegistry> wreg = reg;
-    std::thread([rtp, wreg, s, out = c.out, err = c.err]() mutable {
+    // The thread is detached: it ends when the child closes its output, which
+    // the registry forces by killing the group when it is destroyed.
+    std::thread([link = reg->link, s, out = c.out, err = c.err]() mutable {
       auto post = [&](const char *stream, std::string data) {
         // Backpressure a noisy child rather than queue unlimited GLib idle sources.
-        while (s->pending_output.load() >= 4 && !wreg.expired())
+        while (s->pending_output.load() >= 4 && link->alive())
           std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        if (wreg.expired()) return;
+        if (!link->alive()) return;
         json::Value p = json::Value::object();
         p.set("handle", json::Value::number(static_cast<int64_t>(s->handle)));
         p.set("stream", json::Value::string(stream));
         p.set("data", json::Value::string(utf8_lossy(data)));
         ++s->pending_output;
-        if (!Runtime::post_main([rtp, wreg, s, p = std::move(p)] {
+        if (!Runtime::post_main([link, s, p = std::move(p)] {
           --s->pending_output;
-          if (!wreg.expired()) rtp->emit(s->window, "process.output", p, true);
+          link->with([&](ProcRegistry &reg) { reg.rt.emit(s->window, "process.output", p, true); });
         })) --s->pending_output;
       };
       while (out >= 0 || err >= 0) {
@@ -971,20 +986,18 @@ void register_process(Runtime &rt, StdContext &ctx) {
       siginfo_t info{};
       while (::waitid(P_PID, static_cast<id_t>(s->pid), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
       {
-        std::lock_guard<std::mutex> lock(s->mu);
+        safety::MutexLock lock(s->mu);
         while (::waitpid(s->pid, &status, 0) < 0 && errno == EINTR) {}
         s->exited = true;
       }
-      Runtime::post_main([rtp, wreg, s, code = exit_code(status)] {
-        auto reg = wreg.lock();
-        if (!reg) return;
-        reg->procs.erase(s->handle);
+      safety::post_to_owner(link, Runtime::post_main, [s, code = exit_code(status)](ProcRegistry &reg) {
+        reg.procs.erase(s->handle);
         if (s->in >= 0) ::close(s->in);
         s->in = -1;
         json::Value p = json::Value::object();
         p.set("handle", json::Value::number(static_cast<int64_t>(s->handle)));
         p.set("code", json::Value::number(code));
-        rtp->emit(s->window, "process.exit", p, true);
+        reg.rt.emit(s->window, "process.exit", p, true);
       });
     }).detach();
     r.responder.respond(Result::ok(json::Value::number(static_cast<int64_t>(s->handle))));

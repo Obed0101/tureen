@@ -15,8 +15,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "safety/annotations.h"
-#include "safety/checked.h"
+#include "annotations.h"
+#include "checked.h"
 
 namespace tureen::safety {
 

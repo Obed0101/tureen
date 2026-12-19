@@ -20,6 +20,7 @@
 #endif
 
 #include "check.h"
+#include "../src/modules/callback_context.h"
 #include "core_modules.h"
 #include "fake_pal.h"
 #include "manifest.h"
@@ -918,6 +919,21 @@ TEST(subtree_denials) {
   CHECK(!f.ok(f.call("fs.mkdir", R"({"recursive":true,"path":)" + quote(f.outside + "/missing/leaf") + "}")));
   CHECK(!fsys::exists(f.outside + "/missing"));
   CHECK(f.ok(f.call("fs.unwatch", R"({"watch":1})")));
+}
+
+TEST(desktop_context_rejects_cancelled_and_duplicate_callbacks) {
+  using namespace tureen::mod::callback;
+  auto old = park(1);
+  CHECK(old.valid());
+  forget(old);
+  auto current = park(2);
+  CHECK(current.valid());
+  CHECK_EQ(current.index, old.index);
+  CHECK(!peek<int>(old.to_context()));
+  CHECK(!unpark<int>(old.to_context()));
+  CHECK(peek<int>(current.to_context()) == 2);
+  CHECK(unpark<int>(current.to_context()) == 2);
+  CHECK(!unpark<int>(current.to_context()));
 }
 
 TEST(desktop_services) {
@@ -3502,5 +3518,30 @@ TEST(macos_dmg) {
 }
 #endif
 #endif
+
+// Detached watch and process threads that finish after their Runtime is gone:
+// what they post back must be dropped without touching the Runtime (ASan and
+// ThreadSanitizer builds catch a use after free or a race here).
+TEST(late_thread_completion_after_runtime_teardown) {
+  Fixture f;
+  CHECK(f.ok(f.call("fs.watch", R"({"path":)" + quote(f.root) + "}")));
+#if !defined(_WIN32)
+  CHECK(f.ok(f.call("process.spawn", R"({"command":"greet"})")));
+#endif
+  // The watch thread reports this file on its next scan, after the teardown.
+  write_file(f.root + "/late.txt", "1");
+  auto count = [&] {
+    size_t n = 0;
+    for (const auto &e : fake::evaluated(f.w)) n += contains(e, "late.txt") || contains(e, "process.");
+    return n;
+  };
+  size_t before = count();
+  auto old = std::move(f.rt);
+  old.reset();
+  // Give the threads time to scan, read and post back, then run what they posted.
+  for (int i = 0; i < 10; i++) fake::drain_once(100);
+  CHECK_EQ(count(), before);
+  CHECK(!f.events_contain("late.txt"));
+}
 
 TEST_MAIN
