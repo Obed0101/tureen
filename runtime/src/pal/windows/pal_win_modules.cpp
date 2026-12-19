@@ -21,19 +21,22 @@
 #include <windowsx.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
 #include <map>
 #include <memory>
-#include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "pal_win_internal.h"
+#include "pal_win_safety.h"
 #include "tureen/pal_modules.h"
 
 #ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
@@ -63,16 +66,16 @@ void copy_field(WCHAR (&dst)[N], const std::wstring &src) {
 
 struct Pending {
   tureen_window *w = nullptr;
-  std::function<void()> *entry = nullptr;
+  std::unique_ptr<std::function<void()>> entry;
+  ~Pending() { detach(); }
   void attach(tureen_window *win, std::function<void()> f) {
     w = win;
-    entry = new std::function<void()>(std::move(f));
-    w->pending.insert(entry);
+    entry = std::make_unique<std::function<void()>>(std::move(f));
+    w->pending.insert(entry.get());
   }
   void detach() {
     if (w && entry) {
-      w->pending.erase(entry);
-      delete entry;
+      w->pending.erase(entry.get());
     }
     entry = nullptr;
     w = nullptr;
@@ -274,10 +277,11 @@ struct TrayItem {
 struct Tray {
   std::wstring tooltip;
   HICON icon = nullptr;  // ours; null: the app icon
+  ~Tray() { if (icon) DestroyIcon(icon); }
   std::vector<TrayItem> items;
   bool added = false;
 };
-Tray *g_tray = nullptr;
+std::unique_ptr<Tray> g_tray;
 bool g_note_added = false;
 uint64_t g_note_current = 0, g_next_note = 1;
 
@@ -396,17 +400,32 @@ UINT png_format() {
   return f;
 }
 
-bool set_bytes(UINT format, const void *data, size_t len) {
-  HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, len ? len : 1);
+// A view of `count` elements of a block returned by GlobalLock.
+template <class T>
+tureen::safety::Span<T> locked_span(void *p, size_t count) {
+  // SAFETY: p comes from GlobalLock on a block of at least count * sizeof(T)
+  // bytes: set_bytes allocated it with that size, read_clipboard derives
+  // count from GlobalSize. GlobalLock returns memory aligned for any
+  // fundamental type, and the block stays locked while the span is used.
+  TUREEN_UNSAFE_BEGIN("view of a locked HGLOBAL block");
+  return tureen::safety::Span<T>::from_raw(static_cast<T *>(p), count);
+  TUREEN_UNSAFE_END();
+}
+
+template <class T>
+bool set_bytes(UINT format, tureen::safety::Span<const T> data) {
+  std::optional<size_t> bytes = tureen::safety::checked_mul<size_t>(data.size(), sizeof(T));
+  if (!bytes) return false;
+  HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, *bytes ? *bytes : 1);
   if (!g) return false;
   void *p = GlobalLock(g);
   if (!p) {
     GlobalFree(g);
     return false;
   }
-  if (len) std::memcpy(p, data, len);
+  bool copied = tureen::safety::try_copy(locked_span<T>(p, data.size()), data);
   GlobalUnlock(g);
-  if (!SetClipboardData(format, g)) {
+  if (!copied || !SetClipboardData(format, g)) {
     GlobalFree(g);
     return false;
   }
@@ -415,35 +434,8 @@ bool set_bytes(UINT format, const void *data, size_t len) {
 
 bool set_text(const std::string &utf8) {
   std::wstring w = widen(utf8);
-  return set_bytes(CF_UNICODETEXT, w.c_str(), (w.size() + 1) * sizeof(wchar_t));
-}
-
-// CF_HTML: https://learn.microsoft.com/windows/win32/dataxchg/html-clipboard-format
-std::string cf_html(const std::string &fragment) {
-  const char kHeader[] =
-      "Version:0.9\r\nStartHTML:%010zu\r\nEndHTML:%010zu\r\nStartFragment:%010zu\r\nEndFragment:%010zu\r\n";
-  const std::string pre = "<html><body>\r\n<!--StartFragment-->", post = "<!--EndFragment-->\r\n</body>\r\n</html>";
-  char probe[160];
-  size_t header = static_cast<size_t>(std::snprintf(probe, sizeof probe, kHeader, size_t{0}, size_t{0}, size_t{0}, size_t{0}));
-  size_t start_frag = header + pre.size(), end_frag = start_frag + fragment.size();
-  size_t end_html = end_frag + post.size();
-  std::snprintf(probe, sizeof probe, kHeader, header, end_html, start_frag, end_frag);
-  return probe + pre + fragment + post;
-}
-
-std::string html_fragment(const std::string &cf) {
-  auto offset = [&](const char *key) -> long long {
-    size_t at = cf.find(key);
-    if (at == std::string::npos || at > 1024) return -1;
-    return std::atoll(cf.c_str() + at + std::strlen(key));
-  };
-  long long s = offset("StartFragment:"), e = offset("EndFragment:");
-  if (s < 0 || e < s || static_cast<size_t>(e) > cf.size()) {
-    s = offset("StartHTML:");
-    e = offset("EndHTML:");
-    if (s < 0 || e < s || static_cast<size_t>(e) > cf.size()) return {};
-  }
-  return cf.substr(static_cast<size_t>(s), static_cast<size_t>(e - s));
+  w.push_back(L'\0');  // CF_UNICODETEXT ends with a null character
+  return set_bytes<wchar_t>(CF_UNICODETEXT, tureen::safety::Span<const wchar_t>(w));
 }
 
 bool read_clipboard(tureen_clip_kind kind, std::string &out) {
@@ -452,18 +444,20 @@ bool read_clipboard(tureen_clip_kind kind, std::string &out) {
   UINT format = kind == TUREEN_CLIP_TEXT ? CF_UNICODETEXT : kind == TUREEN_CLIP_HTML ? html_format() : png_format();
   HANDLE g = IsClipboardFormatAvailable(format) ? GetClipboardData(format) : nullptr;
   if (g) {
-    size_t size = GlobalSize(g);
-    const void *p = GlobalLock(g);
+    size_t size = GlobalSize(g);  // bytes; the data comes from another process
+    void *p = GlobalLock(g);
     if (p && size <= (64u << 20)) {
       if (kind == TUREEN_CLIP_TEXT) {
-        const wchar_t *w = static_cast<const wchar_t *>(p);
-        std::wstring s(w, wcsnlen(w, size / sizeof(wchar_t)));
+        tureen::safety::Span<const wchar_t> w = locked_span<const wchar_t>(p, size / sizeof(wchar_t));
+        std::wstring s(w.begin(), std::find(w.begin(), w.end(), L'\0'));
         out = narrow(s.c_str());
       } else {
-        out.assign(static_cast<const char *>(p), size);
+        tureen::safety::Span<const char> bytes = locked_span<const char>(p, size);
+        out.assign(bytes.begin(), bytes.end());
         if (kind == TUREEN_CLIP_HTML) {
-          out.resize(strnlen(out.data(), out.size()));
-          out = html_fragment(out);
+          size_t nul = out.find('\0');
+          if (nul != std::string::npos) out.resize(nul);
+          out = tureen::pal_win::html_fragment(out);
         }
       }
     }
@@ -500,22 +494,31 @@ bool executable_type(const wchar_t *path) {
 
 // ---- http ----
 
-struct HttpJob {
-  uint64_t handle = 0;
+// What a worker thread shares with the main thread. The request fields are
+// written before the worker starts and only read afterwards.
+struct HttpIo {
   std::string method, url, headers, body;
   uint32_t timeout_ms = 0;
   size_t max_bytes = 0;
+  tureen::safety::Mutex mu;
+  HINTERNET req TUREEN_GUARDED_BY(mu) = nullptr;
+  const char *stop TUREEN_GUARDED_BY(mu) = nullptr;  // why the main thread stopped it
+};
+
+// The main-thread record of a request; `done` runs at most once, when the
+// record is taken out of g_http.
+struct HttpJob {
+  std::shared_ptr<HttpIo> io;
   tureen_http_done done = nullptr;
   void *ctx = nullptr;
   uint64_t timer = 0;
-  bool finished = false;  // main thread only
-  std::mutex mu;          // guards req and stop
-  HINTERNET req = nullptr;
-  const char *stop = nullptr;  // why the main thread stopped it
 };
-std::map<uint64_t, std::shared_ptr<HttpJob>> g_http;
-uint64_t g_next_http = 1;
-HINTERNET g_session = nullptr;
+using HttpId = tureen::pal_win::JobRegistry<HttpJob>::Id;
+
+// Requests by handle; the handle value is the public request id. Workers are
+// joined when their result arrives or at shutdown, never detached.
+tureen::pal_win::JobRegistry<HttpJob> g_http;
+HINTERNET g_session = nullptr;  // closed at shutdown, after every worker ended
 
 HINTERNET http_session() {
   if (g_session) return g_session;
@@ -533,26 +536,28 @@ HINTERNET http_session() {
   return g_session;
 }
 
-// Ends the request on the main thread: `done` runs once.
-void http_finish(const std::shared_ptr<HttpJob> &j, tureen_status st, int status, const std::string &headers,
+// Tells the worker to stop. Closing the request handle ends a blocking
+// WinHTTP call on the worker.
+void http_abort(HttpIo &io, const char *why) {
+  tureen::safety::MutexLock lock(io.mu);
+  io.stop = why;
+  if (io.req) WinHttpCloseHandle(io.req);
+  io.req = nullptr;
+}
+
+// Ends a request on the main thread with a record already taken from g_http.
+void http_finish(std::unique_ptr<HttpJob> j, tureen_status st, int status, const std::string &headers,
                  const std::string &body, const char *error) {
-  if (j->finished) return;
-  j->finished = true;
   if (j->timer) tureen_pal_timer_cancel(j->timer);
-  g_http.erase(j->handle);
   j->done(j->ctx, st, status, headers.c_str(), reinterpret_cast<const uint8_t *>(body.data()), body.size(), error);
 }
 
-// Stops a running request from the main thread. Closing the request handle
-// ends a blocking WinHTTP call on the worker.
-void http_stop(const std::shared_ptr<HttpJob> &j, const char *why) {
-  {
-    std::lock_guard<std::mutex> lock(j->mu);
-    j->stop = why;
-    if (j->req) WinHttpCloseHandle(j->req);
-    j->req = nullptr;
-  }
-  http_finish(j, TUREEN_ERROR, 0, {}, {}, why);
+// Stops a running request from the main thread; a stale handle does nothing.
+void http_stop(HttpId id, const char *why) {
+  std::unique_ptr<HttpJob> j = g_http.take(id);
+  if (!j) return;
+  http_abort(*j->io, why);
+  http_finish(std::move(j), TUREEN_ERROR, 0, {}, {}, why);
 }
 
 std::string win_error(const char *what, DWORD e) {
@@ -561,7 +566,11 @@ std::string win_error(const char *what, DWORD e) {
   return std::string(what) + " failed (WinHTTP error " + std::to_string(e) + ")";
 }
 
-void http_worker(std::shared_ptr<HttpJob> j, HINTERNET session) {
+// Runs on its own thread. It touches only `j` (shared with the record) and
+// `session` (closed only after every worker was joined), and reports back by
+// handle value: the record may be gone by then.
+void http_worker(std::shared_ptr<HttpIo> shared, HINTERNET session, uint64_t id) {
+  HttpIo *j = shared.get();  // kept alive by `shared` until the thread ends
   int status = 0;
   std::string headers, body, error;
   tureen_status st = TUREEN_ERROR;
@@ -593,7 +602,7 @@ void http_worker(std::shared_ptr<HttpJob> j, HINTERNET session) {
       break;
     }
     {
-      std::lock_guard<std::mutex> lock(j->mu);
+      tureen::safety::MutexLock lock(j->mu);
       if (j->stop) break;
       j->req = req;
       stored = true;
@@ -627,7 +636,7 @@ void http_worker(std::shared_ptr<HttpJob> j, HINTERNET session) {
     DWORD blen = static_cast<DWORD>(j->body.size());
     if (!WinHttpSendRequest(req, whdr.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : whdr.c_str(),
                             whdr.empty() ? 0 : static_cast<DWORD>(-1L),
-                            blen ? const_cast<char *>(j->body.data()) : WINHTTP_NO_REQUEST_DATA, blen, blen, 0) ||
+                            blen ? static_cast<LPVOID>(j->body.data()) : WINHTTP_NO_REQUEST_DATA, blen, blen, 0) ||
         !WinHttpReceiveResponse(req, nullptr)) {
       fail("request");
       break;
@@ -671,7 +680,7 @@ void http_worker(std::shared_ptr<HttpJob> j, HINTERNET session) {
         break;
       }
       if (!got) break;
-      if (body.size() + got > j->max_bytes) {
+      if (body.size() > j->max_bytes || got > j->max_bytes - body.size()) {
         too_big = true;
         break;
       }
@@ -684,7 +693,7 @@ void http_worker(std::shared_ptr<HttpJob> j, HINTERNET session) {
     if (read_ok) st = TUREEN_OK;
   } while (false);
   {
-    std::lock_guard<std::mutex> lock(j->mu);
+    tureen::safety::MutexLock lock(j->mu);
     // The main thread closes the stored handle when it stops the request.
     if (j->req) {
       WinHttpCloseHandle(j->req);
@@ -695,8 +704,12 @@ void http_worker(std::shared_ptr<HttpJob> j, HINTERNET session) {
   }
   if (st != TUREEN_OK && error.empty()) error = "request failed";
   if (connect) WinHttpCloseHandle(connect);
-  tureen_win_post([j, st, status, headers, body, error] {
-    http_finish(j, st, status, headers, body, st == TUREEN_OK ? nullptr : error.c_str());
+  // If the loop has ended the post fails and shutdown joins this thread.
+  tureen_win_post([id, st, status, headers, body, error] {
+    HttpId h = HttpId::from_value(id);
+    if (std::unique_ptr<HttpJob> job = g_http.take(h))
+      http_finish(std::move(job), st, status, headers, body, st == TUREEN_OK ? nullptr : error.c_str());
+    g_http.reap(h);  // the worker has nothing left to do: join it
   });
 }
 
@@ -756,6 +769,18 @@ void tureen_win_modules_init(HINSTANCE inst) {
   // A hidden top-level window: message-only windows miss TaskbarCreated.
   g_aux = CreateWindowExW(WS_EX_TOOLWINDOW, L"TureenTray", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
   g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+}
+
+void tureen_win_modules_shutdown() {
+  // Pending requests end without their callback, as when the loop stopped
+  // before their result arrived. Closing each request handle unblocks its
+  // worker; then every worker is joined.
+  g_http.shutdown([](HttpJob &j) {
+    if (j.timer) tureen_pal_timer_cancel(j.timer);
+    http_abort(*j.io, "shutting down");
+  });
+  if (g_session) WinHttpCloseHandle(g_session);
+  g_session = nullptr;
 }
 
 void tureen_win_window_closing(tureen_window *w) {
@@ -871,6 +896,7 @@ tureen_status tureen_pal_dialog_file(tureen_window *w, const tureen_file_dialog 
   if (!tureen_win_known(w) || !d || !done) return TUREEN_INVALID_ARGUMENT;
   struct FileDialog {
     IFileDialog *dlg = nullptr;
+    ~FileDialog() { if (dlg) dlg->Release(); }
     tureen_window *w = nullptr;
     tureen_file_dialog_done done = nullptr;
     void *ctx = nullptr;
@@ -888,7 +914,7 @@ tureen_status tureen_pal_dialog_file(tureen_window *w, const tureen_file_dialog 
     }
   };
   bool save = d->mode == TUREEN_DIALOG_SAVE;
-  auto *fd = new FileDialog();
+  auto fd = std::make_shared<FileDialog>();
   fd->w = w;
   fd->done = done;
   fd->ctx = ctx;
@@ -896,7 +922,6 @@ tureen_status tureen_pal_dialog_file(tureen_window *w, const tureen_file_dialog 
   HRESULT hr = CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                                 __uuidof(IFileDialog), reinterpret_cast<void **>(&fd->dlg));
   if (FAILED(hr) || !fd->dlg) {
-    delete fd;
     return TUREEN_ERROR;
   }
   FILEOPENDIALOGOPTIONS opts = 0;
@@ -929,7 +954,9 @@ tureen_status tureen_pal_dialog_file(tureen_window *w, const tureen_file_dialog 
     for (size_t i = 0; i < fd->names.size(); i++) fd->filters.push_back({fd->names[i].c_str(), fd->specs[i].c_str()});
     fd->dlg->SetFileTypes(static_cast<UINT>(fd->filters.size()), fd->filters.data());
   }
-  fd->pending.attach(w, [fd] {
+  fd->pending.attach(w, [weak = std::weak_ptr<FileDialog>(fd)] {
+    auto fd = weak.lock();
+    if (!fd) return;
     fd->finish(TUREEN_ERROR, {});
     fd->dlg->Close(HRESULT_FROM_WIN32(ERROR_CANCELLED));  // ends Show if it runs
   });
@@ -971,13 +998,9 @@ tureen_status tureen_pal_dialog_file(tureen_window *w, const tureen_file_dialog 
         fd->finish(r == HRESULT_FROM_WIN32(ERROR_CANCELLED) ? TUREEN_OK : TUREEN_ERROR, {});
       }
     }
-    fd->dlg->Release();
-    delete fd;
   });
   if (!posted) {
     fd->pending.detach();
-    fd->dlg->Release();
-    delete fd;
     return TUREEN_ERROR;
   }
   return TUREEN_OK;
@@ -1015,18 +1038,22 @@ tureen_status tureen_pal_dialog_message(tureen_window *w, const char *title, con
   }
   // OK and Cancel, as window.confirm: Esc and the close button answer no
   // (a MB_YESNO box ignores both).
-  auto *md = new MessageDialog{w, t, widen(message), (confirm ? MB_OKCANCEL : MB_OK) | icon | MB_SETFOREGROUND,
-                               done, ctx, {}, false};
-  // The message box ends when its owner window is destroyed.
-  md->pending.attach(w, [md] { md->finish(TUREEN_ERROR, 0); });
+  auto md = std::make_shared<MessageDialog>();
+  md->w = w;
+  md->title = std::move(t);
+  md->text = widen(message);
+  md->flags = (confirm ? MB_OKCANCEL : MB_OK) | icon | MB_SETFOREGROUND;
+  md->done = done;
+  md->ctx = ctx;
+  md->pending.attach(w, [weak = std::weak_ptr<MessageDialog>(md)] {
+    if (auto active = weak.lock()) active->finish(TUREEN_ERROR, 0);
+  });
   bool posted = tureen_win_post([md] {
     int r = md->finished ? 0 : MessageBoxW(md->w->hwnd, md->text.c_str(), md->title.c_str(), md->flags);
     md->finish(TUREEN_OK, r == IDOK || r == IDYES ? 1 : 0);
-    delete md;
   });
   if (!posted) {
     md->pending.detach();
-    delete md;
     return TUREEN_ERROR;
   }
   return TUREEN_OK;
@@ -1054,10 +1081,11 @@ tureen_status tureen_pal_clipboard_write(tureen_clip_kind kind, const uint8_t *d
   bool ok = EmptyClipboard() != 0;
   if (ok && kind == TUREEN_CLIP_TEXT) ok = set_text(bytes);
   if (ok && kind == TUREEN_CLIP_HTML) {
-    std::string cf = cf_html(bytes);
-    ok = set_bytes(html_format(), cf.c_str(), cf.size() + 1) && set_text(alt ? alt : "");
+    std::optional<std::string> cf = tureen::pal_win::cf_html(bytes);
+    if (cf) cf->push_back('\0');  // the format is a null-terminated string
+    ok = cf && set_bytes<char>(html_format(), tureen::safety::Span<const char>(*cf)) && set_text(alt ? alt : "");
   }
-  if (ok && kind == TUREEN_CLIP_PNG) ok = set_bytes(png_format(), bytes.data(), bytes.size());
+  if (ok && kind == TUREEN_CLIP_PNG) ok = set_bytes<char>(png_format(), tureen::safety::Span<const char>(bytes));
   CloseClipboard();
   return ok ? TUREEN_OK : TUREEN_ERROR;
 }
@@ -1195,7 +1223,8 @@ tureen_status tureen_pal_window_popup_menu(tureen_window *w, const tureen_menu_i
   if (!tureen_win_known(w) || !items || !count || !done) return TUREEN_INVALID_ARGUMENT;
   struct Popup {
     tureen_window *w;
-    HMENU menu;
+    HMENU menu = nullptr;
+    ~Popup() { if (menu) DestroyMenu(menu); }
     std::map<UINT, tureen_win_command> cmds;
     tureen_popup_done done;
     void *ctx;
@@ -1208,10 +1237,17 @@ tureen_status tureen_pal_window_popup_menu(tureen_window *w, const tureen_menu_i
       done(ctx, st, id.c_str());
     }
   };
-  auto *p = new Popup{w, CreatePopupMenu(), {}, done, ctx, {}, false};
+  auto p = std::make_shared<Popup>();
+  p->w = w;
+  p->menu = CreatePopupMenu();
+  if (!p->menu) return TUREEN_ERROR;
+  p->done = done;
+  p->ctx = ctx;
   UINT next = 1;
   fill_menu(p->menu, items, count, w, p->cmds, nullptr, next, nullptr);
-  p->pending.attach(w, [p] {
+  p->pending.attach(w, [weak = std::weak_ptr<Popup>(p)] {
+    auto p = weak.lock();
+    if (!p) return;
     p->finish(TUREEN_ERROR, "");
     EndMenu();  // ends TrackPopupMenuEx if it runs
   });
@@ -1225,13 +1261,9 @@ tureen_status tureen_pal_window_popup_menu(tureen_window *w, const tureen_menu_i
       p->finish(TUREEN_OK, it == p->cmds.end() ? std::string() : it->second.id);
       if (!role.empty()) win_run_role(p->w, role);  // after finish: close may fail the pending call
     }
-    DestroyMenu(p->menu);
-    delete p;
   });
   if (!posted) {
     p->pending.detach();
-    DestroyMenu(p->menu);
-    delete p;
     return TUREEN_ERROR;
   }
   return TUREEN_OK;
@@ -1272,7 +1304,7 @@ tureen_status tureen_pal_tray_set(const char *tooltip, const uint8_t *png, size_
     if (!icon) return TUREEN_INVALID_ARGUMENT;
   }
   bool fresh = !g_tray;
-  if (fresh) g_tray = new Tray();
+  if (fresh) g_tray = std::make_unique<Tray>();
   if (icon) {
     if (g_tray->icon) DestroyIcon(g_tray->icon);
     g_tray->icon = icon;
@@ -1284,9 +1316,7 @@ tureen_status tureen_pal_tray_set(const char *tooltip, const uint8_t *png, size_
   if (!ok && g_tray->added) ok = tray_apply(true);  // Explorer restarted meanwhile
   g_tray->added = ok;
   if (!ok && fresh) {
-    if (g_tray->icon) DestroyIcon(g_tray->icon);
-    delete g_tray;
-    g_tray = nullptr;
+    g_tray.reset();
   }
   return ok ? TUREEN_OK : TUREEN_ERROR;
 }
@@ -1298,9 +1328,7 @@ tureen_status tureen_pal_tray_remove(void) {
   n.hWnd = g_aux;
   n.uID = kTrayIcon;
   Shell_NotifyIconW(NIM_DELETE, &n);
-  if (g_tray->icon) DestroyIcon(g_tray->icon);
-  delete g_tray;
-  g_tray = nullptr;
+  g_tray.reset();
   return TUREEN_OK;
 }
 
@@ -1310,44 +1338,38 @@ uint64_t tureen_pal_http_request(const tureen_http_request *r, tureen_http_done 
   if (!r || !r->url || !r->method || !done) return 0;
   HINTERNET session = http_session();
   if (!session) return 0;
-  auto j = std::make_shared<HttpJob>();
-  j->handle = g_next_http++;
-  j->method = r->method;
-  j->url = r->url;
-  j->headers = r->headers ? r->headers : "";
-  if (r->body_len) j->body.assign(reinterpret_cast<const char *>(r->body), r->body_len);
-  j->timeout_ms = r->timeout_ms;
-  j->max_bytes = r->max_bytes;
-  j->done = done;
-  j->ctx = ctx;
-  g_http[j->handle] = j;
-  if (r->timeout_ms)
-    j->timer = tureen_pal_timer_start(
-        r->timeout_ms,
-        [](void *p) {
-          auto it = g_http.find(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(p)));
-          if (it == g_http.end()) return;
-          auto job = it->second;
-          job->timer = 0;
-          http_stop(job, "timed out");
-        },
-        reinterpret_cast<void *>(static_cast<uintptr_t>(j->handle)));
+  auto io = std::make_shared<HttpIo>();
+  io->method = r->method;
+  io->url = r->url;
+  io->headers = r->headers ? r->headers : "";
+  if (r->body_len) io->body.assign(reinterpret_cast<const char *>(r->body), r->body_len);
+  io->timeout_ms = r->timeout_ms;
+  io->max_bytes = r->max_bytes;
+  auto job = std::make_unique<HttpJob>();
+  job->io = io;
+  job->done = done;
+  job->ctx = ctx;
+  HttpId id = g_http.add(std::move(job));
+  if (!id.valid()) return 0;  // after shutdown
+  if (r->timeout_ms) {
+    // The timer carries the handle, not the job: a finished job's handle is stale.
+    uint64_t timer = tureen_pal_timer_start(
+        r->timeout_ms, [](void *p) { http_stop(HttpId::from_context(p), "timed out"); }, id.to_context());
+    g_http.with(id, [timer](HttpJob &j) { j.timer = timer; });
+  }
+  std::thread worker;
   try {
-    std::thread(http_worker, j, session).detach();
+    worker = std::thread(http_worker, io, session, id.value());
   } catch (...) {
-    if (j->timer) tureen_pal_timer_cancel(j->timer);
-    g_http.erase(j->handle);
+    if (std::unique_ptr<HttpJob> j = g_http.take(id))
+      if (j->timer) tureen_pal_timer_cancel(j->timer);
     return 0;
   }
-  return j->handle;
+  g_http.attach(id, std::move(worker));
+  return id.value();
 }
 
-void tureen_pal_http_cancel(uint64_t handle) {
-  auto it = g_http.find(handle);
-  if (it == g_http.end()) return;
-  auto j = it->second;
-  http_stop(j, "cancelled");
-}
+void tureen_pal_http_cancel(uint64_t handle) { http_stop(HttpId::from_value(handle), "cancelled"); }
 
 // ---- single instance: not implemented on Windows yet ----
 

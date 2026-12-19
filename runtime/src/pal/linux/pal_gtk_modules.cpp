@@ -14,58 +14,104 @@
 #include <unistd.h>
 
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "async_ops.h"
 #include "pal_gtk_internal.h"
 #include "tureen/pal_modules.h"
 
 namespace {
 
+using tureen::gtk::AbiCallback;
+using tureen::gtk::AsyncOps;
+using tureen::safety::Handle;
+using tureen::safety::Owned;
+
 tureen_pal_module_callbacks g_mcb{};
+
+// Each kind of in-flight operation lives in its own table (async_ops.h).
+// The tables are function-local statics: they are built after main starts,
+// so they are destroyed before the window registry in pal_gtk.cpp, which
+// their operations still look up on the way out.
+template <class Op>
+AsyncOps<Op> &ops() {
+  static AsyncOps<Op> table;
+  return table;
+}
+
+// Frees signal-handler data when GLib destroys the closure. Only
+// connect_owned() hands data to it.
+template <class T>
+void delete_closure_data(gpointer data, GClosure *) {
+  std::unique_ptr<T> owned(static_cast<T *>(data));
+}
+
+// Connects handler to signal and gives GLib ownership of data: it is freed
+// with the closure (when the handler is disconnected or the instance dies).
+template <class T>
+gulong connect_owned(gpointer instance, const char *signal, GCallback handler, std::unique_ptr<T> data) {
+  return g_signal_connect_data(instance, signal, handler, data.release(), delete_closure_data<T>, GConnectFlags(0));
+}
 
 // ---- pending operations that must finish when their window closes ----
 
-struct Pending {
-  tureen_window *w = nullptr;
-  std::function<void()> *entry = nullptr;
-  void attach(tureen_window *win, std::function<void()> f) {
-    w = win;
-    entry = new std::function<void()>(std::move(f));
-    w->pending.insert(entry);
+// A close hook in the window's `pending` set. It owns the hook and refers to
+// the window by handle, so it never touches a window that is gone.
+class PendingClose {
+ public:
+  PendingClose() = default;
+  PendingClose(const PendingClose &) = delete;
+  PendingClose &operator=(const PendingClose &) = delete;
+  ~PendingClose() { detach(); }
+
+  void attach(tureen_window *w, std::function<void()> on_close) {
+    detach();
+    window_ = w->self;
+    hook_ = std::make_unique<std::function<void()>>(std::move(on_close));
+    w->pending.insert(hook_.get());
   }
+
   void detach() {
-    if (w && entry) {
-      w->pending.erase(entry);
-      delete entry;
-    }
-    entry = nullptr;
-    w = nullptr;
+    if (!hook_) return;
+    if (tureen_window *w = tureen_gtk_window_from_context(window_.to_context())) w->pending.erase(hook_.get());
+    hook_.reset();
+    window_ = {};
   }
+
+ private:
+  Handle<tureen_window> window_;
+  std::unique_ptr<std::function<void()>> hook_;
 };
 
 // ---- dialogs ----
 
 struct FileDialog {
-  GtkFileChooserNative *native = nullptr;
-  tureen_file_dialog_done done;
-  void *ctx;
-  Pending pending;
-  bool finished = false;
+  Owned<GtkFileChooserNative, tureen_gobject_unref> native;
+  AbiCallback<tureen_file_dialog_done> done;
+  PendingClose pending;
+  gulong response = 0;
+
+  ~FileDialog() { disconnect(); }
+  void disconnect() {
+    if (response) g_signal_handler_disconnect(native.get(), response);
+    response = 0;
+  }
   void finish(tureen_status st, const std::vector<std::string> &paths) {
-    if (finished) return;
-    finished = true;
     pending.detach();
     std::vector<const char *> p;
     for (const auto &s : paths) p.push_back(s.c_str());
-    done(ctx, st, p.data(), p.size());
+    done(st, p.data(), p.size());
   }
 };
 
-void on_file_response(GtkNativeDialog *d, gint response, gpointer data) {
-  auto *fd = static_cast<FileDialog *>(data);
+void on_file_response(GtkNativeDialog *d, gint response, gpointer ctx) {
+  std::unique_ptr<FileDialog> fd = ops<FileDialog>().take(Handle<FileDialog>::from_context(ctx));
+  if (!fd) return;
+  fd->disconnect();
   std::vector<std::string> paths;
   if (response == GTK_RESPONSE_ACCEPT) {
     GSList *files = gtk_file_chooser_get_files(GTK_FILE_CHOOSER(d));
@@ -77,38 +123,43 @@ void on_file_response(GtkNativeDialog *d, gint response, gpointer data) {
     g_slist_free_full(files, g_object_unref);
   }
   fd->finish(TUREEN_OK, paths);
-  g_object_unref(fd->native);
-  delete fd;
-}
+}  // fd drops the dialog reference
 
 struct MessageDialog {
-  GtkWidget *dialog = nullptr;
-  tureen_message_done done;
-  void *ctx;
-  Pending pending;
-  bool finished = false;
+  // Our own reference; GTK keeps the toplevel alive until it is destroyed.
+  Owned<GtkWidget, tureen_gobject_unref> dialog;
+  AbiCallback<tureen_message_done> done;
+  PendingClose pending;
+  gulong response = 0;
+
+  ~MessageDialog() { disconnect(); }
+  void disconnect() {
+    if (response) g_signal_handler_disconnect(dialog.get(), response);
+    response = 0;
+  }
+  // Runs the completion once, then destroys the widget. The caller holds
+  // the owner, which drops the last reference.
+  void finish(tureen_status st, int answer) {
+    pending.detach();
+    disconnect();
+    done(st, answer);
+    gtk_widget_destroy(dialog.get());
+  }
 };
 
-void on_message_response(GtkDialog *d, gint response, gpointer data) {
-  auto *md = static_cast<MessageDialog *>(data);
-  if (!md->finished) {
-    md->finished = true;
-    md->pending.detach();
-    md->done(md->ctx, TUREEN_OK, response == GTK_RESPONSE_OK || response == GTK_RESPONSE_YES ? 1 : 0);
-  }
-  g_signal_handlers_disconnect_by_data(d, md);
-  gtk_widget_destroy(GTK_WIDGET(d));
-  g_object_unref(d);
-  delete md;
+void on_message_response(GtkDialog *, gint response, gpointer ctx) {
+  std::unique_ptr<MessageDialog> md = ops<MessageDialog>().take(Handle<MessageDialog>::from_context(ctx));
+  if (!md) return;
+  md->finish(TUREEN_OK, response == GTK_RESPONSE_OK || response == GTK_RESPONSE_YES ? 1 : 0);
 }
 
 // ---- clipboard ----
 
 struct ClipRead {
-  tureen_clip_done done;
-  void *ctx;
+  AbiCallback<tureen_clip_done> done;
 };
 
+// Owned by GTK from a successful gtk_clipboard_set_with_data until clip_clear.
 struct ClipData {
   std::string data, alt;
   tureen_clip_kind kind;
@@ -125,7 +176,8 @@ void clip_get(GtkClipboard *, GtkSelectionData *sel, guint info, gpointer p) {
                          static_cast<gint>(cd->data.size()));
 }
 
-void clip_clear(GtkClipboard *, gpointer p) { delete static_cast<ClipData *>(p); }
+// GTK calls this exactly once for data it accepted: take the owner back.
+void clip_clear(GtkClipboard *, gpointer p) { std::unique_ptr<ClipData> owned(static_cast<ClipData *>(p)); }
 
 // ---- menus ----
 
@@ -157,11 +209,14 @@ std::string gtk_accel(const char *a) {
   return out;
 }
 
+struct Popup;
+
+// Owned by the item's "activate" closure (connect_owned).
 struct ItemData {
-  tureen_window *w;  // null: tray
+  Handle<tureen_window> window;  // menu bar items
   std::string id;
   std::string role;
-  std::string *popup_choice;  // popups: where the picked id goes
+  Handle<Popup> popup;  // popup items: the popup that records the choice
 };
 
 bool gtk_role_supported(const std::string &role) {
@@ -170,12 +225,12 @@ bool gtk_role_supported(const std::string &role) {
          role == "paste" || role == "selectAll";
 }
 
-void run_role(ItemData *d) {
-  tureen_window *w = d->w;
+void run_role(const ItemData *d) {
+  tureen_window *w = tureen_gtk_window_from_context(d->window.to_context());
   if (!w || !tureen_gtk_known(w)) return;
   const std::string &r = d->role;
   auto edit = [w](const char *command) {
-    if (w->view) webkit_web_view_execute_editing_command(w->view, command);
+    if (w->view.get()) webkit_web_view_execute_editing_command(w->view.get(), command);
   };
   if (r == "undo") edit("Undo");
   else if (r == "redo") edit("Redo");
@@ -201,21 +256,46 @@ void run_role(ItemData *d) {
   }
 }
 
-void on_item_activate(GtkMenuItem *, gpointer p) {
-  auto *d = static_cast<ItemData *>(p);
-  if (!d->role.empty()) {
-    run_role(d);
-    return;
+struct Popup {
+  Owned<GtkWidget, tureen_gobject_unref> menu;
+  AbiCallback<tureen_popup_done> done;
+  std::string choice;
+  PendingClose pending;
+  gulong deactivate = 0;
+  guint idle = 0;
+
+  ~Popup() {
+    if (idle) g_source_remove(idle);
+    if (deactivate) g_signal_handler_disconnect(menu.get(), deactivate);
   }
-  if (d->popup_choice) {
-    *d->popup_choice = d->id;
-    return;
-  }
-  if (g_mcb.on_menu && (!d->w || tureen_gtk_known(d->w))) g_mcb.on_menu(g_mcb.ctx, d->w, d->id.c_str());
+};
+
+// Completes a popup that was taken from its table: runs `done` once,
+// destroys the menu and frees the state.
+void popup_dispose(std::unique_ptr<Popup> p, tureen_status st) {
+  if (!p) return;
+  if (p->idle) g_source_remove(p->idle);
+  p->idle = 0;
+  if (p->deactivate) g_signal_handler_disconnect(p->menu.get(), p->deactivate);
+  p->deactivate = 0;
+  p->pending.detach();
+  p->done(st, p->choice.c_str());
+  gtk_widget_destroy(p->menu.get());
 }
 
-void fill_menu(GtkMenuShell *shell, const tureen_menu_item *items, size_t count, tureen_window *w,
-               GtkAccelGroup *accel, std::string *choice) {
+void on_item_activate(GtkMenuItem *, gpointer p) {
+  const auto *d = static_cast<const ItemData *>(p);
+  if (!d->role.empty()) return run_role(d);
+  if (d->popup.valid()) {
+    if (Popup *popup = ops<Popup>().get(d->popup)) popup->choice = d->id;
+    return;
+  }
+  tureen_window *w = tureen_gtk_window_from_context(d->window.to_context());
+  if (g_mcb.on_menu && w && tureen_gtk_known(w)) g_mcb.on_menu(g_mcb.ctx, w, d->id.c_str());
+}
+
+void fill_menu(GtkMenuShell *shell, const tureen_menu_item *items, size_t count, Handle<tureen_window> window,
+               GtkAccelGroup *accel, Handle<Popup> popup) {
   for (size_t i = 0; i < count; i++) {
     const tureen_menu_item &m = items[i];
     GtkWidget *item;
@@ -230,20 +310,18 @@ void fill_menu(GtkMenuShell *shell, const tureen_menu_item *items, size_t count,
         // A non-null items pointer is a submenu even when it is empty.
         GtkWidget *sub = gtk_menu_new();
         if (accel) gtk_menu_set_accel_group(GTK_MENU(sub), accel);
-        fill_menu(GTK_MENU_SHELL(sub), m.items, m.count, w, accel, choice);
+        fill_menu(GTK_MENU_SHELL(sub), m.items, m.count, window, accel, popup);
         gtk_menu_item_set_submenu(GTK_MENU_ITEM(item), sub);
       } else if (role && !gtk_role_supported(m.role)) {
         // No direct GTK action: show the label, visibly unavailable, rather
         // than triggering something else.
         gtk_widget_set_sensitive(item, FALSE);
       } else if (role) {
-        auto *d = new ItemData{w, std::string(), m.role, nullptr};
-        g_signal_connect_data(item, "activate", G_CALLBACK(on_item_activate), d,
-                              [](gpointer p, GClosure *) { delete static_cast<ItemData *>(p); }, GConnectFlags(0));
+        connect_owned(item, "activate", G_CALLBACK(on_item_activate),
+                      std::make_unique<ItemData>(ItemData{window, {}, m.role, {}}));
       } else if (m.id && *m.id) {
-        auto *d = new ItemData{w, m.id, std::string(), choice};
-        g_signal_connect_data(item, "activate", G_CALLBACK(on_item_activate), d,
-                              [](gpointer p, GClosure *) { delete static_cast<ItemData *>(p); }, GConnectFlags(0));
+        connect_owned(item, "activate", G_CALLBACK(on_item_activate),
+                      std::make_unique<ItemData>(ItemData{window, m.id, {}, popup}));
       }
       if (accel && !role && m.accelerator) {
         guint key = 0;
@@ -257,30 +335,6 @@ void fill_menu(GtkMenuShell *shell, const tureen_menu_item *items, size_t count,
     gtk_menu_shell_append(shell, item);
   }
 }
-
-struct Popup {
-  GtkWidget *menu;
-  tureen_popup_done done;
-  void *ctx;
-  std::string choice;
-  Pending pending;
-  bool finished = false;
-  guint idle = 0;
-  void finish(tureen_status st) {
-    if (finished) return;
-    finished = true;
-    pending.detach();
-    done(ctx, st, choice.c_str());
-  }
-  void dispose(tureen_status st) {
-    if (idle) g_source_remove(idle);
-    g_signal_handlers_disconnect_by_data(menu, this);
-    finish(st);
-    gtk_widget_destroy(menu);
-    g_object_unref(menu);
-    delete this;
-  }
-};
 
 // ---- D-Bus: notifications and tray ----
 
@@ -308,6 +362,9 @@ bool name_has_owner(const char *name) {
 }
 
 uint64_t g_next_note = 1;
+// Carries our notification id through the D-Bus reply's user_data as a
+// number (Handle::to_context), never as a pointer.
+using NoteTag = Handle<struct NoteCall>;
 std::map<uint32_t, uint64_t> g_note_ids;  // server id -> our id
 guint g_note_signal = 0;
 
@@ -339,7 +396,7 @@ struct Tray {
   uint32_t revision = 1;
   bool registered = false;
 };
-Tray *g_tray = nullptr;
+std::unique_ptr<Tray> g_tray;
 
 const char kItemXml[] =
     "<node><interface name='org.kde.StatusNotifierItem'>"
@@ -552,29 +609,35 @@ SoupSession *http_session() {
 }
 
 struct Http {
-  uint64_t handle;
-  SoupMessage *msg = nullptr;
-  GInputStream *stream = nullptr;
-  GCancellable *cancel = nullptr;
+  uint64_t abi_handle = 0;  // the number returned by tureen_pal_http_request
+  Owned<SoupMessage, tureen_gobject_unref> msg;
+  Owned<GInputStream, tureen_gobject_unref> stream;
+  Owned<GCancellable, tureen_gobject_unref> cancel;
   guint timer = 0;
   bool timed_out = false;
-  size_t max_bytes;
+  size_t max_bytes = 0;
   std::string body;
-  tureen_http_done done;
-  void *ctx;
+  AbiCallback<tureen_http_done> done;
+
+  ~Http() {
+    if (timer) g_source_remove(timer);
+  }
 };
-std::map<uint64_t, Http *> g_http;
+using HttpId = Handle<Http>;
+std::map<uint64_t, HttpId> g_http;  // ABI handle -> operation
 uint64_t g_next_http = 1;
 
-void http_finish(Http *h, tureen_status st, const char *error) {
+// Completes a request that was taken from its table.
+void http_finish(std::unique_ptr<Http> h, tureen_status st, const char *error) {
+  if (!h) return;
   if (h->timer) g_source_remove(h->timer);
   h->timer = 0;
   int status = 0;
   std::string headers;
   if (st == TUREEN_OK) {
-    status = static_cast<int>(soup_message_get_status(h->msg));
+    status = static_cast<int>(soup_message_get_status(h->msg.get()));
     soup_message_headers_foreach(
-        soup_message_get_response_headers(h->msg),
+        soup_message_get_response_headers(h->msg.get()),
         [](const char *name, const char *value, gpointer p) {
           auto *out = static_cast<std::string *>(p);
           *out += name;
@@ -584,66 +647,80 @@ void http_finish(Http *h, tureen_status st, const char *error) {
         },
         &headers);
   }
-  g_http.erase(h->handle);
-  h->done(h->ctx, st, status, headers.c_str(), reinterpret_cast<const uint8_t *>(h->body.data()), h->body.size(),
-          error);
-  if (h->stream) g_object_unref(h->stream);
-  g_object_unref(h->msg);
-  g_object_unref(h->cancel);
-  delete h;
+  g_http.erase(h->abi_handle);
+  h->done(st, status, headers.c_str(), reinterpret_cast<const uint8_t *>(h->body.data()), h->body.size(), error);
+}  // h drops the stream, message and cancellable
+
+void on_http_chunk(GObject *src, GAsyncResult *res, gpointer ctx);
+
+void http_read(HttpId id, Http &h) {
+  g_input_stream_read_bytes_async(h.stream.get(), 65536, G_PRIORITY_DEFAULT, h.cancel.get(), on_http_chunk,
+                                  id.to_context());
 }
 
-void http_read(Http *h);
-
-void on_http_chunk(GObject *src, GAsyncResult *res, gpointer p) {
-  auto *h = static_cast<Http *>(p);
+void on_http_chunk(GObject *src, GAsyncResult *res, gpointer ctx) {
+  HttpId id = HttpId::from_context(ctx);
   GError *err = nullptr;
   GBytes *b = g_input_stream_read_bytes_finish(G_INPUT_STREAM(src), res, &err);
+  Http *h = ops<Http>().get(id);
+  if (!h) {  // already completed: only release what this call returned
+    if (b) g_bytes_unref(b);
+    if (err) g_error_free(err);
+    return;
+  }
   if (!b) {
     std::string e = h->timed_out ? "timed out" : err ? err->message : "read failed";
     if (err) g_error_free(err);
-    return http_finish(h, TUREEN_ERROR, e.c_str());
+    return http_finish(ops<Http>().take(id), TUREEN_ERROR, e.c_str());
   }
   gsize n = 0;
   const void *d = g_bytes_get_data(b, &n);
   if (n == 0) {
     g_bytes_unref(b);
-    return http_finish(h, TUREEN_OK, nullptr);
+    return http_finish(ops<Http>().take(id), TUREEN_OK, nullptr);
   }
   if (h->body.size() + n > h->max_bytes) {
     g_bytes_unref(b);
-    g_cancellable_cancel(h->cancel);
-    return http_finish(h, TUREEN_ERROR, "the response is larger than maxBytes");
+    g_cancellable_cancel(h->cancel.get());
+    return http_finish(ops<Http>().take(id), TUREEN_ERROR, "the response is larger than maxBytes");
   }
   h->body.append(static_cast<const char *>(d), n);
   g_bytes_unref(b);
-  http_read(h);
+  http_read(id, *h);
 }
 
-void http_read(Http *h) {
-  g_input_stream_read_bytes_async(h->stream, 65536, G_PRIORITY_DEFAULT, h->cancel, on_http_chunk, h);
-}
-
-void on_http_sent(GObject *src, GAsyncResult *res, gpointer p) {
-  auto *h = static_cast<Http *>(p);
+void on_http_sent(GObject *src, GAsyncResult *res, gpointer ctx) {
+  HttpId id = HttpId::from_context(ctx);
   GError *err = nullptr;
-  h->stream = soup_session_send_finish(SOUP_SESSION(src), res, &err);
-  if (!h->stream) {
+  GInputStream *stream = soup_session_send_finish(SOUP_SESSION(src), res, &err);
+  Http *h = ops<Http>().get(id);
+  if (!h) {  // already completed: only release what this call returned
+    if (stream) g_object_unref(stream);
+    if (err) g_error_free(err);
+    return;
+  }
+  if (!stream) {
     std::string e = h->timed_out ? "timed out" : err ? err->message : "request failed";
     if (err) g_error_free(err);
-    return http_finish(h, TUREEN_ERROR, e.c_str());
+    return http_finish(ops<Http>().take(id), TUREEN_ERROR, e.c_str());
   }
-  http_read(h);
+  h->stream.reset(stream);
+  http_read(id, *h);
+}
+
+gboolean on_http_timeout(gpointer ctx) {
+  Http *h = ops<Http>().get(HttpId::from_context(ctx));
+  if (!h) return G_SOURCE_REMOVE;
+  h->timer = 0;
+  h->timed_out = true;
+  g_cancellable_cancel(h->cancel.get());
+  return G_SOURCE_REMOVE;
 }
 
 // ---- single instance: the first launch owns the app id on the session bus
 // (as GApplication does); later launches call Open with their URLs. ----
 
-struct Single {
-  tureen_open_urls_fn fn = nullptr;
-  void *ctx = nullptr;
-};
-Single g_single;
+AbiCallback<tureen_open_urls_fn> g_single;
 
 const char kSingleXml[] =
     "<node><interface name='dev.tureen.SingleInstance1'>"
@@ -667,7 +744,7 @@ void single_method(GDBusConnection *, const gchar *, const gchar *, const gchar 
   g_dbus_method_invocation_return_value(inv, nullptr);
   std::vector<const char *> p;
   for (const auto &x : urls) p.push_back(x.c_str());
-  if (g_single.fn) g_single.fn(g_single.ctx, p.data(), p.size());
+  g_single(p.data(), p.size());
 }
 
 }  // namespace
@@ -675,15 +752,19 @@ void single_method(GDBusConnection *, const gchar *, const gchar *, const gchar 
 // ---- window hooks (pal_gtk_internal.h) ----
 
 void tureen_gtk_window_destroyed(tureen_window *w) {
+  // Each hook fails its operation, which frees the registered copy; run a
+  // copy taken out of the set first, so the loop always makes progress.
   while (!w->pending.empty()) {
-    auto close = **w->pending.begin();  // the callback detaches and destroys the registered copy
+    auto it = w->pending.begin();
+    std::function<void()> close = **it;
+    w->pending.erase(it);
     close();
   }
 }
 
 void tureen_gtk_drag_data_received(GtkWidget *, GdkDragContext *, gint, gint, GtkSelectionData *data, guint, guint,
                                    gpointer p) {
-  auto *w = static_cast<tureen_window *>(p);
+  auto *w = tureen_gtk_window_from_context(p);
   if (!tureen_gtk_known(w) || !w->drop_enabled || !g_mcb.on_drop) return;
   w->drag_inside = false;
   gchar **uris = gtk_selection_data_get_uris(data);
@@ -715,14 +796,14 @@ bool gtk_offers_files(GdkDragContext *ctx) {
 }
 
 int gtk_drag_coordinate(tureen_window *w, int value) {
-  int scale = gtk_widget_get_scale_factor(GTK_WIDGET(w->view));
+  int scale = gtk_widget_get_scale_factor(GTK_WIDGET(w->view.get()));
   return value * (scale > 0 ? scale : 1);
 }
 
 }  // namespace
 
 gboolean tureen_gtk_drag_motion(GtkWidget *, GdkDragContext *ctx, gint x, gint y, guint, gpointer p) {
-  auto *w = static_cast<tureen_window *>(p);
+  auto *w = tureen_gtk_window_from_context(p);
   if (!tureen_gtk_known(w) || !w->drop_enabled || !gtk_offers_files(ctx)) return FALSE;
   int sx = gtk_drag_coordinate(w, x), sy = gtk_drag_coordinate(w, y);
   if (!w->drag_inside) {
@@ -735,7 +816,7 @@ gboolean tureen_gtk_drag_motion(GtkWidget *, GdkDragContext *ctx, gint x, gint y
 }
 
 void tureen_gtk_drag_leave(GtkWidget *, GdkDragContext *, guint, gpointer p) {
-  auto *w = static_cast<tureen_window *>(p);
+  auto *w = tureen_gtk_window_from_context(p);
   if (!tureen_gtk_known(w) || !w->drag_inside) return;
   w->drag_inside = false;
   if (g_mcb.on_drag_leave) g_mcb.on_drag_leave(g_mcb.ctx, w, nullptr, 0, 0, 0, 0);
@@ -774,15 +855,20 @@ tureen_status tureen_pal_dialog_file(tureen_window *w, const tureen_file_dialog 
     }
     gtk_file_chooser_add_filter(fc, f);  // takes ownership
   }
-  auto *fd = new FileDialog{n, done, ctx, {}, false};
-  fd->pending.attach(w, [fd] {
-    g_signal_handlers_disconnect_by_data(fd->native, fd);
-    fd->finish(TUREEN_ERROR, {});
-    gtk_native_dialog_hide(GTK_NATIVE_DIALOG(fd->native));
-    g_object_unref(fd->native);
-    delete fd;
+  auto state = std::make_unique<FileDialog>();
+  state->native = Owned<GtkFileChooserNative, tureen_gobject_unref>(n);
+  state->done = {done, ctx};
+  FileDialog &fd = *state;
+  Handle<FileDialog> id = ops<FileDialog>().start(std::move(state));
+  if (!id.valid()) return TUREEN_ERROR;  // the table is full; the dialog was freed
+  fd.pending.attach(w, [id] {
+    std::unique_ptr<FileDialog> closing = ops<FileDialog>().take(id);
+    if (!closing) return;
+    closing->disconnect();
+    closing->finish(TUREEN_ERROR, {});
+    gtk_native_dialog_hide(GTK_NATIVE_DIALOG(closing->native.get()));
   });
-  g_signal_connect(n, "response", G_CALLBACK(on_file_response), fd);
+  fd.response = g_signal_connect(n, "response", G_CALLBACK(on_file_response), id.to_context());
   gtk_native_dialog_set_modal(GTK_NATIVE_DIALOG(n), TRUE);
   gtk_native_dialog_show(GTK_NATIVE_DIALOG(n));
   return TUREEN_OK;
@@ -799,19 +885,19 @@ tureen_status tureen_pal_dialog_message(tureen_window *w, const char *title, con
                                           confirm ? GTK_BUTTONS_YES_NO : GTK_BUTTONS_OK, "%s", message);
   if (title) gtk_window_set_title(GTK_WINDOW(dlg), title);
   gtk_dialog_set_default_response(GTK_DIALOG(dlg), confirm ? GTK_RESPONSE_YES : GTK_RESPONSE_OK);
-  auto *md = new MessageDialog{dlg, done, ctx, {}, false};
-  g_object_ref(dlg);
-  md->pending.attach(w, [md] {
-    if (md->finished) return;
-    md->finished = true;
-    md->pending.detach();
-    g_signal_handlers_disconnect_by_data(md->dialog, md);
-    md->done(md->ctx, TUREEN_ERROR, 0);
-    gtk_widget_destroy(md->dialog);
-    g_object_unref(md->dialog);
-    delete md;
+  auto state = std::make_unique<MessageDialog>();
+  state->dialog = Owned<GtkWidget, tureen_gobject_unref>(GTK_WIDGET(g_object_ref(dlg)));
+  state->done = {done, ctx};
+  MessageDialog &md = *state;
+  Handle<MessageDialog> id = ops<MessageDialog>().start(std::move(state));
+  if (!id.valid()) {  // the table is full; our reference was dropped
+    gtk_widget_destroy(dlg);
+    return TUREEN_ERROR;
+  }
+  md.pending.attach(w, [id] {
+    if (std::unique_ptr<MessageDialog> closing = ops<MessageDialog>().take(id)) closing->finish(TUREEN_ERROR, 0);
   });
-  g_signal_connect(dlg, "response", G_CALLBACK(on_message_response), md);
+  md.response = g_signal_connect(dlg, "response", G_CALLBACK(on_message_response), id.to_context());
   gtk_widget_show(dlg);
   return TUREEN_OK;
 }
@@ -819,28 +905,33 @@ tureen_status tureen_pal_dialog_message(tureen_window *w, const char *title, con
 tureen_status tureen_pal_clipboard_read(tureen_clip_kind kind, tureen_clip_done done, void *ctx) {
   if (!done) return TUREEN_INVALID_ARGUMENT;
   GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-  auto *r = new ClipRead{done, ctx};
+  auto state = std::make_unique<ClipRead>();
+  state->done = {done, ctx};
+  Handle<ClipRead> id = ops<ClipRead>().start(std::move(state));
+  if (!id.valid()) return TUREEN_ERROR;
   if (kind == TUREEN_CLIP_TEXT) {
     gtk_clipboard_request_text(
         cb,
         [](GtkClipboard *, const gchar *text, gpointer p) {
-          std::unique_ptr<ClipRead> cr(static_cast<ClipRead *>(p));
-          cr->done(cr->ctx, TUREEN_OK, reinterpret_cast<const uint8_t *>(text ? text : ""), text ? std::strlen(text) : 0);
+          std::unique_ptr<ClipRead> cr = ops<ClipRead>().take(Handle<ClipRead>::from_context(p));
+          if (!cr) return;
+          cr->done(TUREEN_OK, reinterpret_cast<const uint8_t *>(text ? text : ""), text ? std::strlen(text) : 0);
         },
-        r);
+        id.to_context());
     return TUREEN_OK;
   }
   GdkAtom target = gdk_atom_intern_static_string(kind == TUREEN_CLIP_HTML ? "text/html" : "image/png");
   gtk_clipboard_request_contents(
       cb, target,
       [](GtkClipboard *, GtkSelectionData *sel, gpointer p) {
-        std::unique_ptr<ClipRead> cr(static_cast<ClipRead *>(p));
+        std::unique_ptr<ClipRead> cr = ops<ClipRead>().take(Handle<ClipRead>::from_context(p));
+        if (!cr) return;
         gint len = sel ? gtk_selection_data_get_length(sel) : -1;
         const guchar *d = sel ? gtk_selection_data_get_data(sel) : nullptr;
-        if (len <= 0 || !d) return cr->done(cr->ctx, TUREEN_OK, reinterpret_cast<const uint8_t *>(""), 0);
-        cr->done(cr->ctx, TUREEN_OK, d, static_cast<size_t>(len));
+        if (len <= 0 || !d) return cr->done(TUREEN_OK, reinterpret_cast<const uint8_t *>(""), size_t{0});
+        cr->done(TUREEN_OK, d, static_cast<size_t>(len));
       },
-      r);
+      id.to_context());
   return TUREEN_OK;
 }
 
@@ -854,7 +945,8 @@ tureen_status tureen_pal_clipboard_write(tureen_clip_kind kind, const uint8_t *d
     gtk_clipboard_store(cb);
     return TUREEN_OK;
   }
-  auto *cd = new ClipData{std::string(reinterpret_cast<const char *>(data), len), alt ? alt : "", kind};
+  auto cd = std::make_unique<ClipData>(
+      ClipData{std::string(reinterpret_cast<const char *>(data), len), alt ? alt : "", kind});
   GtkTargetList *tl = gtk_target_list_new(nullptr, 0);
   if (kind == TUREEN_CLIP_HTML) {
     gtk_target_list_add(tl, gdk_atom_intern_static_string("text/html"), 0, 0);
@@ -864,13 +956,11 @@ tureen_status tureen_pal_clipboard_write(tureen_clip_kind kind, const uint8_t *d
   }
   gint n = 0;
   GtkTargetEntry *targets = gtk_target_table_new_from_list(tl, &n);
-  gboolean ok = gtk_clipboard_set_with_data(cb, targets, static_cast<guint>(n), clip_get, clip_clear, cd);
+  gboolean ok = gtk_clipboard_set_with_data(cb, targets, static_cast<guint>(n), clip_get, clip_clear, cd.get());
   gtk_target_table_free(targets, n);
   gtk_target_list_unref(tl);
-  if (!ok) {
-    delete cd;
-    return TUREEN_ERROR;
-  }
+  if (!ok) return TUREEN_ERROR;     // GTK did not take the data; cd frees it
+  static_cast<void>(cd.release());  // GTK owns it now and frees it in clip_clear
   return TUREEN_OK;
 }
 
@@ -978,9 +1068,9 @@ tureen_status tureen_pal_notification_show(const char *title, const char *body, 
         g_variant_get(r, "(u)", &server);
         g_variant_unref(r);
         if (g_note_ids.size() >= 1024) g_note_ids.erase(g_note_ids.begin());
-        g_note_ids[server] = reinterpret_cast<uint64_t>(p);
+        g_note_ids[server] = NoteTag::from_context(p).value();
       },
-      reinterpret_cast<gpointer>(ours));
+      NoteTag::from_value(ours).to_context());
   return TUREEN_OK;
 }
 
@@ -999,7 +1089,7 @@ tureen_status tureen_pal_window_set_menu(tureen_window *w, const tureen_menu_ite
   w->accel = gtk_accel_group_new();
   gtk_window_add_accel_group(GTK_WINDOW(w->win), w->accel);
   w->menubar = gtk_menu_bar_new();
-  fill_menu(GTK_MENU_SHELL(w->menubar), items, count, w, w->accel, nullptr);
+  fill_menu(GTK_MENU_SHELL(w->menubar), items, count, w->self, w->accel, {});
   gtk_box_pack_start(GTK_BOX(w->box), w->menubar, FALSE, FALSE, 0);
   gtk_widget_show(w->menubar);
   return TUREEN_OK;
@@ -1008,34 +1098,42 @@ tureen_status tureen_pal_window_set_menu(tureen_window *w, const tureen_menu_ite
 tureen_status tureen_pal_window_popup_menu(tureen_window *w, const tureen_menu_item *items, size_t count,
                                            tureen_popup_done done, void *ctx) {
   if (!tureen_gtk_known(w) || !items || !count || !done) return TUREEN_INVALID_ARGUMENT;
-  auto *p = new Popup{gtk_menu_new(), done, ctx, {}, {}, false};
-  g_object_ref_sink(p->menu);
-  fill_menu(GTK_MENU_SHELL(p->menu), items, count, w, nullptr, &p->choice);
-  gtk_menu_attach_to_widget(GTK_MENU(p->menu), GTK_WIDGET(w->view), nullptr);
-  p->pending.attach(w, [p] { p->dispose(TUREEN_ERROR); });
+  auto state = std::make_unique<Popup>();
+  GtkWidget *menu = gtk_menu_new();
+  g_object_ref_sink(menu);
+  state->menu = Owned<GtkWidget, tureen_gobject_unref>(menu);
+  state->done = {done, ctx};
+  Popup &p = *state;
+  Handle<Popup> id = ops<Popup>().start(std::move(state));
+  if (!id.valid()) return TUREEN_ERROR;  // the table is full; dropping our reference freed the menu
+  fill_menu(GTK_MENU_SHELL(menu), items, count, w->self, nullptr, id);
+  gtk_menu_attach_to_widget(GTK_MENU(menu), GTK_WIDGET(w->view.get()), nullptr);
+  p.pending.attach(w, [id] { popup_dispose(ops<Popup>().take(id), TUREEN_ERROR); });
   // An item's "activate" runs after the menu's "deactivate": finish from idle.
-  g_signal_connect(p->menu, "deactivate", G_CALLBACK(+[](GtkMenuShell *, gpointer data) {
-                     auto *popup = static_cast<Popup *>(data);
-                     if (popup->idle) return;
-                     popup->idle = g_idle_add(
-                         [](gpointer d) -> gboolean {
-                           auto *pp = static_cast<Popup *>(d);
-                           pp->idle = 0;
-                           pp->dispose(TUREEN_OK);
-                           return G_SOURCE_REMOVE;
-                         },
-                         data);
-                   }),
-                   p);
-  GdkWindow *gw = gtk_widget_get_window(GTK_WIDGET(w->view));
+  p.deactivate = g_signal_connect(menu, "deactivate", G_CALLBACK(+[](GtkMenuShell *, gpointer data) {
+                                    Popup *popup = ops<Popup>().from_context(data);
+                                    if (!popup || popup->idle) return;
+                                    popup->idle = g_idle_add(
+                                        [](gpointer c) -> gboolean {
+                                          std::unique_ptr<Popup> done_popup =
+                                              ops<Popup>().take(Handle<Popup>::from_context(c));
+                                          if (!done_popup) return G_SOURCE_REMOVE;
+                                          done_popup->idle = 0;  // this source ends by returning
+                                          popup_dispose(std::move(done_popup), TUREEN_OK);
+                                          return G_SOURCE_REMOVE;
+                                        },
+                                        data);
+                                  }),
+                                  id.to_context());
+  GdkWindow *gw = gtk_widget_get_window(GTK_WIDGET(w->view.get()));
   GdkSeat *seat = gdk_display_get_default_seat(gdk_display_get_default());
   gint x = 0, y = 0;
   if (gw && seat) gdk_window_get_device_position(gw, gdk_seat_get_pointer(seat), &x, &y, nullptr);
   GdkRectangle rect{x, y, 1, 1};
-  gtk_widget_show_all(p->menu);
-  if (gw) gtk_menu_popup_at_rect(GTK_MENU(p->menu), gw, &rect, GDK_GRAVITY_NORTH_WEST, GDK_GRAVITY_NORTH_WEST, nullptr);
-  if (!gw || !gtk_widget_get_visible(p->menu)) {
-    p->dispose(TUREEN_ERROR);
+  gtk_widget_show_all(menu);
+  if (gw) gtk_menu_popup_at_rect(GTK_MENU(menu), gw, &rect, GDK_GRAVITY_NORTH_WEST, GDK_GRAVITY_NORTH_WEST, nullptr);
+  if (!gw || !gtk_widget_get_visible(menu)) {
+    popup_dispose(ops<Popup>().take(id), TUREEN_ERROR);
     return TUREEN_OK;  // done already ran with the error
   }
   return TUREEN_OK;
@@ -1053,17 +1151,14 @@ tureen_status tureen_pal_tray_set(const char *tooltip, const uint8_t *png, size_
   GDBusConnection *bus = session_bus();
   if (!bus || !name_has_owner("org.kde.StatusNotifierWatcher")) return TUREEN_UNSUPPORTED;
   bool fresh = !g_tray;
-  if (fresh) g_tray = new Tray();
+  if (fresh) g_tray = std::make_unique<Tray>();
   g_tray->tooltip = tooltip ? tooltip : "";
   if (png && png_len) {
     GInputStream *in = g_memory_input_stream_new_from_data(png, static_cast<gssize>(png_len), nullptr);
     GdkPixbuf *pb = gdk_pixbuf_new_from_stream(in, nullptr, nullptr);
     g_object_unref(in);
     if (!pb) {
-      if (fresh) {
-        delete g_tray;
-        g_tray = nullptr;
-      }
+      if (fresh) g_tray.reset();
       return TUREEN_INVALID_ARGUMENT;
     }
     GdkPixbuf *rgba = gdk_pixbuf_add_alpha(pb, FALSE, 0, 0, 0);
@@ -1156,8 +1251,7 @@ tureen_status tureen_pal_tray_remove(void) {
     if (g_tray->menu_reg) g_dbus_connection_unregister_object(bus, g_tray->menu_reg);
   }
   if (g_tray->owner) g_bus_unown_name(g_tray->owner);
-  delete g_tray;
-  g_tray = nullptr;
+  g_tray.reset();
   return TUREEN_OK;
 }
 
@@ -1182,25 +1276,25 @@ uint64_t tureen_pal_http_request(const tureen_http_request *r, tureen_http_done 
     soup_message_set_request_body_from_bytes(msg, ct ? nullptr : "text/plain;charset=utf-8", b);
     g_bytes_unref(b);
   }
-  auto *h = new Http{g_next_http++, msg, nullptr, g_cancellable_new(), 0, false, r->max_bytes, {}, done, ctx};
-  g_http[h->handle] = h;
-  if (r->timeout_ms)
-    h->timer = g_timeout_add(r->timeout_ms,
-                             [](gpointer p) -> gboolean {
-                               auto *hh = static_cast<Http *>(p);
-                               hh->timer = 0;
-                               hh->timed_out = true;
-                               g_cancellable_cancel(hh->cancel);
-                               return G_SOURCE_REMOVE;
-                             },
-                             h);
-  soup_session_send_async(http_session(), msg, G_PRIORITY_DEFAULT, h->cancel, on_http_sent, h);
-  return h->handle;
+  auto state = std::make_unique<Http>();
+  state->abi_handle = g_next_http++;
+  state->msg = Owned<SoupMessage, tureen_gobject_unref>(msg);
+  state->cancel = Owned<GCancellable, tureen_gobject_unref>(g_cancellable_new());
+  state->max_bytes = r->max_bytes;
+  state->done = {done, ctx};
+  Http &h = *state;
+  HttpId id = ops<Http>().start(std::move(state));
+  if (!id.valid()) return 0;  // the table is full; the message was freed and done is not called
+  g_http[h.abi_handle] = id;
+  if (r->timeout_ms) h.timer = g_timeout_add(r->timeout_ms, on_http_timeout, id.to_context());
+  soup_session_send_async(http_session(), msg, G_PRIORITY_DEFAULT, h.cancel.get(), on_http_sent, id.to_context());
+  return h.abi_handle;
 }
 
 void tureen_pal_http_cancel(uint64_t handle) {
   auto it = g_http.find(handle);
-  if (it != g_http.end()) g_cancellable_cancel(it->second->cancel);
+  if (it == g_http.end()) return;
+  if (Http *h = ops<Http>().get(it->second)) g_cancellable_cancel(h->cancel.get());
 }
 
 }  // extern "C"

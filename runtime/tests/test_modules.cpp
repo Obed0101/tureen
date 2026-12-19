@@ -3519,4 +3519,29 @@ TEST(macos_dmg) {
 #endif
 #endif
 
+// Detached watch and process threads that finish after their Runtime is gone:
+// what they post back must be dropped without touching the Runtime (ASan and
+// ThreadSanitizer builds catch a use after free or a race here).
+TEST(late_thread_completion_after_runtime_teardown) {
+  Fixture f;
+  CHECK(f.ok(f.call("fs.watch", R"({"path":)" + quote(f.root) + "}")));
+#if !defined(_WIN32)
+  CHECK(f.ok(f.call("process.spawn", R"({"command":"greet"})")));
+#endif
+  // The watch thread reports this file on its next scan, after the teardown.
+  write_file(f.root + "/late.txt", "1");
+  auto count = [&] {
+    size_t n = 0;
+    for (const auto &e : fake::evaluated(f.w)) n += contains(e, "late.txt") || contains(e, "process.");
+    return n;
+  };
+  size_t before = count();
+  auto old = std::move(f.rt);
+  old.reset();
+  // Give the threads time to scan, read and post back, then run what they posted.
+  for (int i = 0; i < 10; i++) fake::drain_once(100);
+  CHECK_EQ(count(), before);
+  CHECK(!f.events_contain("late.txt"));
+}
+
 TEST_MAIN

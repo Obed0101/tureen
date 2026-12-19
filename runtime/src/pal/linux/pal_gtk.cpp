@@ -14,28 +14,31 @@
 #include <cstring>
 #include <ctime>
 #include <memory>
-#include <set>
 #include <string>
 #include <unordered_map>
 
+#include "pal_gtk_internal.h"
 #include "tureen/pal.h"
+#include "window_registry.h"
 
+using WindowId = tureen::safety::Handle<tureen_window>;
+
+// Owned by their window (replies, requests) until answered or the window
+// closes. They name the window by handle, not by pointer.
 struct tureen_reply {
   WebKitScriptMessageReply *reply;
   JSCValue *msg;  // keeps the JS context alive for the reply value
-  tureen_window *w;
+  WindowId window;
 };
 
 struct tureen_scheme_request {
   WebKitURISchemeRequest *req;
-  tureen_window *w;
+  WindowId window;
   std::string url, method;
   GBytes *body = nullptr;
   bool body_read = false;
   bool body_ok = true;
 };
-
-#include "pal_gtk_internal.h"
 
 namespace {
 
@@ -45,7 +48,8 @@ std::atomic<bool> g_running{false};
 std::atomic<bool> g_stopped{false};
 int g_exit_code = 0;
 std::string g_scheme;
-std::set<tureen_window *> g_windows;
+// Owns every window. Main thread only.
+tureen::gtk::WindowRegistry<tureen_window> g_windows;
 std::unordered_map<uint64_t, guint> g_timers;
 uint64_t g_next_timer = 1;
 constexpr size_t kMaxBody = (256u << 20) + 1;  // core rejects anything over the limit
@@ -72,26 +76,30 @@ void drop_request(tureen_scheme_request *r) {
   delete r;
 }
 
-gboolean on_message(WebKitUserContentManager *, JSCValue *v, WebKitScriptMessageReply *reply, gpointer data) {
-  auto *w = static_cast<tureen_window *>(data);
-  if (w->closing) return FALSE;
-  auto *r = new tureen_reply{webkit_script_message_reply_ref(reply), JSC_VALUE(g_object_ref(v)), w};
+// The live window behind a callback's user_data, or nullptr.
+tureen_window *window_from(gpointer ctx) { return g_windows.from_context(ctx); }
+
+gboolean on_message(WebKitUserContentManager *, JSCValue *v, WebKitScriptMessageReply *reply, gpointer ctx) {
+  tureen_window *w = window_from(ctx);
+  if (!w || w->closing) return FALSE;
+  auto *r = new tureen_reply{webkit_script_message_reply_ref(reply), JSC_VALUE(g_object_ref(v)), w->self};
   w->replies.insert(r);
   GBytes *bytes = jsc_value_is_string(v) ? jsc_value_to_string_as_bytes(v) : nullptr;
   gsize len = 0;
   const void *p = bytes ? g_bytes_get_data(bytes, &len) : nullptr;
   // WebKitGTK does not report the sending frame. The navigation policy keeps
   // every frame on the app origin, so the top-level origin is reported.
-  std::string origin = origin_of(webkit_web_view_get_uri(w->view));
+  std::string origin = origin_of(webkit_web_view_get_uri(w->view.get()));
   g_cb.on_message(g_cb.ctx, w, origin.c_str(), static_cast<const uint8_t *>(p ? p : ""), p ? len : 0, r);
   if (bytes) g_bytes_unref(bytes);
   return TRUE;
 }
 
-gboolean on_decide_policy(WebKitWebView *, WebKitPolicyDecision *d, WebKitPolicyDecisionType type, gpointer data) {
-  auto *w = static_cast<tureen_window *>(data);
-  if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
-    webkit_policy_decision_ignore(d);  // no popups in Phase 2
+gboolean on_decide_policy(WebKitWebView *, WebKitPolicyDecision *d, WebKitPolicyDecisionType type, gpointer ctx) {
+  tureen_window *w = window_from(ctx);
+  if (!w || type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+    // No popups in Phase 2, and no navigation once the window is gone.
+    webkit_policy_decision_ignore(d);
     return TRUE;
   }
   if (type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) return FALSE;
@@ -111,16 +119,16 @@ void initial_load(tureen_window *w, bool ok) {
   if (callback && !w->closing) callback(ok);
 }
 
-gboolean on_load_failed(WebKitWebView *, WebKitLoadEvent, const char *, GError *, gpointer data) {
-  initial_load(static_cast<tureen_window *>(data), false);
+gboolean on_load_failed(WebKitWebView *, WebKitLoadEvent, const char *, GError *, gpointer ctx) {
+  if (tureen_window *w = window_from(ctx)) initial_load(w, false);
   return FALSE;
 }
 
-void on_load_changed(WebKitWebView *view, WebKitLoadEvent ev, gpointer data) {
-  auto *w = static_cast<tureen_window *>(data);
-  if (ev == WEBKIT_LOAD_COMMITTED && !w->closing) g_cb.on_document(g_cb.ctx, w);
+void on_load_changed(WebKitWebView *view, WebKitLoadEvent ev, gpointer ctx) {
+  tureen_window *w = window_from(ctx);
+  if (ev == WEBKIT_LOAD_COMMITTED && w && !w->closing) g_cb.on_document(g_cb.ctx, w);
   if (ev == WEBKIT_LOAD_FINISHED) tureen_gtk_page_loaded();
-  if (ev == WEBKIT_LOAD_FINISHED && w->initial_load) {
+  if (ev == WEBKIT_LOAD_FINISHED && w && w->initial_load) {
     auto *resource = webkit_web_view_get_main_resource(view);
     auto *response = resource ? webkit_web_resource_get_response(resource) : nullptr;
     const auto status = response ? webkit_uri_response_get_status_code(response) : 0;
@@ -134,7 +142,7 @@ gboolean on_permission(WebKitWebView *, WebKitPermissionRequest *req, gpointer) 
 }
 
 gboolean on_delete_event(GtkWidget *, GdkEvent *, gpointer data) {
-  auto *w = static_cast<tureen_window *>(data);
+  auto *w = window_from(data);
   if (!w || w->closing) return FALSE;
   // Returning TRUE stops GTK from destroying the window. gtk_widget_destroy,
   // the runtime-decided close, does not emit this event.
@@ -142,26 +150,31 @@ gboolean on_delete_event(GtkWidget *, GdkEvent *, gpointer data) {
   return g_cb.on_close_request(g_cb.ctx, w) ? FALSE : TRUE;
 }
 
-void on_destroy(GtkWidget *, gpointer data) {
-  auto *w = static_cast<tureen_window *>(data);
+void on_destroy(GtkWidget *, gpointer ctx) {
+  tureen_window *w = window_from(ctx);
+  if (!w || w->closing) return;
   w->closing = true;
-  // The view may outlive this struct briefly: detach every handler first.
-  g_object_set_data(G_OBJECT(w->view), "tureen-window", nullptr);
-  g_signal_handlers_disconnect_by_data(w->view, w);
-  g_signal_handlers_disconnect_by_data(webkit_web_view_get_user_content_manager(w->view), w);
+  // The view may outlive this struct: detach every handler first. Handlers
+  // that still run later find a stale handle and do nothing.
+  WebKitWebView *view = w->view.get();
+  g_object_set_data(G_OBJECT(view), "tureen-window", nullptr);
+  g_signal_handlers_disconnect_by_data(view, ctx);
+  g_signal_handlers_disconnect_by_data(webkit_web_view_get_user_content_manager(view), ctx);
   tureen_gtk_window_destroyed(w);  // fails pending dialogs and menus
   g_cb.on_close(g_cb.ctx, w);
   for (auto *r : w->replies) drop_reply(r);
   for (auto *r : w->requests) drop_request(r);
   w->replies.clear();
   w->requests.clear();
-  g_windows.erase(w);
-  delete w;
+  // Drops the view reference; the box still holds the widget until GTK
+  // destroys the children of the toplevel.
+  g_windows.destroy(w->self);
 }
 
 void on_scheme(WebKitURISchemeRequest *req, gpointer) {
   WebKitWebView *view = webkit_uri_scheme_request_get_web_view(req);
-  auto *w = view ? static_cast<tureen_window *>(g_object_get_data(G_OBJECT(view), "tureen-window")) : nullptr;
+  // The view carries its window's handle, not a pointer.
+  tureen_window *w = view ? window_from(g_object_get_data(G_OBJECT(view), "tureen-window")) : nullptr;
   if (!w || w->closing) {
     GError *e = g_error_new_literal(G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "no window");
     webkit_uri_scheme_request_finish_error(req, e);
@@ -170,7 +183,7 @@ void on_scheme(WebKitURISchemeRequest *req, gpointer) {
   }
   auto *r = new tureen_scheme_request{};
   r->req = WEBKIT_URI_SCHEME_REQUEST(g_object_ref(req));
-  r->w = w;
+  r->window = w->self;
   const char *uri = webkit_uri_scheme_request_get_uri(req);
   const char *method = webkit_uri_scheme_request_get_http_method(req);
   r->url = uri ? uri : "";
@@ -198,13 +211,16 @@ struct PostData {
 };
 
 gboolean post_fire(gpointer p) {
-  auto *d = static_cast<PostData *>(p);
+  auto *d = static_cast<PostData *>(p);  // freed by the source's destroy notify
   d->fn(d->arg);
-  delete d;
   return G_SOURCE_REMOVE;
 }
 
-bool known(tureen_window *w) { return w && g_windows.count(w) && !w->closing; }
+// For pointers from the C ABI: looks w up without dereferencing it first.
+bool known(tureen_window *w) {
+  tureen_window *live = g_windows.find(w);
+  return live && !live->closing;
+}
 
 bool g_theme_captured = false;
 gboolean g_initial_prefer_dark = FALSE;
@@ -226,7 +242,7 @@ void apply_theme(int theme) {
 
 // Geometry getters also work while the window closes: the core saves the
 // final state from on_destroy, before the struct is deleted.
-bool present(tureen_window *w) { return w && g_windows.count(w) && w->win; }
+bool present(tureen_window *w) { return g_windows.find(w) && w->win; }
 
 // GTK CSS wants rgba(r,g,b,a); the PAL boundary uses "#RRGGBB" or
 // "#RRGGBBAA". Returns an empty string for an invalid value.
@@ -299,7 +315,7 @@ void clamp_position(int *x, int *y, int width, int height) {
 }
 
 gboolean on_configure(GtkWidget *widget, GdkEvent *event, gpointer data) {
-  auto *w = static_cast<tureen_window *>(data);
+  auto *w = window_from(data);
   auto *c = reinterpret_cast<GdkEventConfigure *>(event);
   if (w && c) {
     w->last_x = c->x;
@@ -322,6 +338,8 @@ int tureen_gtk_request_quit(void) {
   }
   return g_cb.on_quit_request(g_cb.ctx);
 }
+
+tureen_window *tureen_gtk_window_from_context(gpointer ctx) { return window_from(ctx); }
 
 extern "C" {
 
@@ -353,7 +371,8 @@ void tureen_pal_quit(int code) {
 tureen_status tureen_pal_post_main(tureen_main_fn fn, void *arg) {
   if (!fn) return TUREEN_INVALID_ARGUMENT;
   if (g_stopped) return TUREEN_ERROR;
-  g_idle_add_full(G_PRIORITY_DEFAULT, post_fire, new PostData{fn, arg}, nullptr);
+  g_idle_add_full(G_PRIORITY_DEFAULT, post_fire, new PostData{fn, arg},
+                  [](gpointer p) { delete static_cast<PostData *>(p); });
   return TUREEN_OK;
 }
 
@@ -401,9 +420,14 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   if (d->title_bar_style != TUREEN_TITLE_BAR_VISIBLE || d->hidden_title) return TUREEN_UNSUPPORTED;
   std::string background = d->background_color ? css_color(d->background_color) : std::string();
   if (d->background_color && background.empty()) return TUREEN_INVALID_ARGUMENT;
-  auto *w = new tureen_window{};
+  const WindowId id = g_windows.adopt(std::make_unique<tureen_window>());
+  tureen_window *w = g_windows.get(id);
+  if (!w) return TUREEN_ERROR;
+  w->self = id;
+  // Every callback below gets the handle as user_data, never the pointer.
+  gpointer ctx = id.to_context();
   WebKitUserContentManager *ucm = webkit_user_content_manager_new();
-  g_signal_connect(ucm, "script-message-with-reply-received::tureen", G_CALLBACK(on_message), w);
+  g_signal_connect(ucm, "script-message-with-reply-received::tureen", G_CALLBACK(on_message), ctx);
   webkit_user_content_manager_register_script_message_handler_with_reply(ucm, "tureen", nullptr);
   if (d->init_js && d->init_js_len) {
     std::string src(d->init_js, d->init_js_len);
@@ -412,26 +436,26 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
     webkit_user_content_manager_add_script(ucm, us);
     webkit_user_script_unref(us);
   }
-  w->view = WEBKIT_WEB_VIEW(webkit_web_view_new_with_user_content_manager(ucm));
+  // Sink the floating reference: the window owns one reference to the view.
+  w->view.reset(WEBKIT_WEB_VIEW(g_object_ref_sink(webkit_web_view_new_with_user_content_manager(ucm))));
   g_object_unref(ucm);
-  WebKitSettings *s = webkit_web_view_get_settings(w->view);
+  WebKitWebView *view = w->view.get();
+  WebKitSettings *s = webkit_web_view_get_settings(view);
   webkit_settings_set_enable_developer_extras(s, d->devtools ? TRUE : FALSE);
   if (!!webkit_settings_get_enable_developer_extras(s) != !!d->devtools) {
     std::fprintf(stderr, "tureen: cannot enforce WebView inspection setting\n");
-    g_object_ref_sink(w->view);
-    g_object_unref(w->view);
-    delete w;
+    g_windows.destroy(id);  // releases the only reference to the view
     return TUREEN_ERROR;
   }
   webkit_settings_set_javascript_can_open_windows_automatically(s, FALSE);
   tureen_gtk_configure_view(s);
   webkit_settings_set_enable_write_console_messages_to_stdout(s, g_getenv("TUREEN_CONSOLE") ? TRUE : FALSE);
-  g_object_set_data(G_OBJECT(w->view), "tureen-window", w);
-  g_signal_connect(w->view, "decide-policy", G_CALLBACK(on_decide_policy), w);
-  g_signal_connect(w->view, "load-changed", G_CALLBACK(on_load_changed), w);
+  g_object_set_data(G_OBJECT(view), "tureen-window", ctx);
+  g_signal_connect(view, "decide-policy", G_CALLBACK(on_decide_policy), ctx);
+  g_signal_connect(view, "load-changed", G_CALLBACK(on_load_changed), ctx);
   if ((w->initial_load = d->initial_load))
-    g_signal_connect(w->view, "load-failed", G_CALLBACK(on_load_failed), w);
-  g_signal_connect(w->view, "permission-request", G_CALLBACK(on_permission), w);
+    g_signal_connect(view, "load-failed", G_CALLBACK(on_load_failed), ctx);
+  g_signal_connect(view, "permission-request", G_CALLBACK(on_permission), ctx);
 
   w->win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_title(GTK_WINDOW(w->win), d->title ? d->title : "Tureen");
@@ -458,7 +482,7 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
                                    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(provider);
     GdkRGBA rgba{};
-    if (gdk_rgba_parse(&rgba, background.c_str())) webkit_web_view_set_background_color(w->view, &rgba);
+    if (gdk_rgba_parse(&rgba, background.c_str())) webkit_web_view_set_background_color(view, &rgba);
   }
   apply_theme(d->theme);
   if (d->has_position) {
@@ -473,34 +497,35 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   if (d->maximized) gtk_window_maximize(GTK_WINDOW(w->win));
   // A vertical box: the menu bar (menu module) above the WebView.
   w->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-  gtk_box_pack_end(GTK_BOX(w->box), GTK_WIDGET(w->view), TRUE, TRUE, 0);
+  gtk_box_pack_end(GTK_BOX(w->box), GTK_WIDGET(view), TRUE, TRUE, 0);
   gtk_container_add(GTK_CONTAINER(w->win), w->box);
-  g_signal_connect(w->view, "drag-data-received", G_CALLBACK(tureen_gtk_drag_data_received), w);
-  g_signal_connect(w->view, "drag-motion", G_CALLBACK(tureen_gtk_drag_motion), w);
-  g_signal_connect(w->view, "drag-leave", G_CALLBACK(tureen_gtk_drag_leave), w);
-  g_signal_connect(w->win, "delete-event", G_CALLBACK(on_delete_event), w);
-  g_signal_connect(w->win, "destroy", G_CALLBACK(on_destroy), w);
-  g_signal_connect(w->win, "configure-event", G_CALLBACK(on_configure), w);
-  g_windows.insert(w);
+  g_signal_connect(view, "drag-data-received", G_CALLBACK(tureen_gtk_drag_data_received), ctx);
+  g_signal_connect(view, "drag-motion", G_CALLBACK(tureen_gtk_drag_motion), ctx);
+  g_signal_connect(view, "drag-leave", G_CALLBACK(tureen_gtk_drag_leave), ctx);
+  g_signal_connect(w->win, "delete-event", G_CALLBACK(on_delete_event), ctx);
+  g_signal_connect(w->win, "destroy", G_CALLBACK(on_destroy), ctx);
+  g_signal_connect(w->win, "configure-event", G_CALLBACK(on_configure), ctx);
   // A hidden window realizes its children so that the page loads; showing
   // it later maps only the toplevel.
   if (d->hidden)
     gtk_widget_show_all(w->box);
   else
     gtk_widget_show_all(w->win);
-  // Load from the main loop so the core registers the window first.
+  // Load from the main loop so the core registers the window first. The
+  // payload is owned by the source and freed by its destroy notify.
   struct Load {
-    tureen_window *w;
+    WindowId window;
     std::string url;
   };
   g_idle_add_full(
       G_PRIORITY_DEFAULT,
       [](gpointer p) -> gboolean {
         auto *l = static_cast<Load *>(p);
-        if (known(l->w)) webkit_web_view_load_uri(l->w->view, l->url.c_str());
+        tureen_window *lw = g_windows.get(l->window);
+        if (lw && !lw->closing) webkit_web_view_load_uri(lw->view.get(), l->url.c_str());
         return G_SOURCE_REMOVE;
       },
-      new Load{w, d->url}, [](gpointer p) { delete static_cast<Load *>(p); });
+      new Load{id, d->url}, [](gpointer p) { delete static_cast<Load *>(p); });
   *out = w;
   return TUREEN_OK;
 }
@@ -687,14 +712,14 @@ tureen_status tureen_pal_window_snapshot(tureen_window *w, tureen_snapshot_done 
   if (!known(w) || !done) return TUREEN_INVALID_ARGUMENT;
   // WebKit keeps the view alive until the callback, which runs on the main
   // loop even if the window is destroyed first (it then reports an error).
-  webkit_web_view_get_snapshot(w->view, WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE, nullptr,
+  webkit_web_view_get_snapshot(w->view.get(), WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE, nullptr,
                                on_snapshot, new Snapshot{done, ctx});
   return TUREEN_OK;
 }
 
 tureen_status tureen_pal_webview_eval(tureen_window *w, const char *js, size_t len) {
   if (!known(w) || !js) return TUREEN_INVALID_ARGUMENT;
-  webkit_web_view_evaluate_javascript(w->view, js, static_cast<gssize>(len), nullptr, nullptr, nullptr, nullptr,
+  webkit_web_view_evaluate_javascript(w->view.get(), js, static_cast<gssize>(len), nullptr, nullptr, nullptr, nullptr,
                                       nullptr);
   return TUREEN_OK;
 }
@@ -709,8 +734,8 @@ tureen_status tureen_pal_webview_post(tureen_window *w, const uint8_t *json, siz
 
 tureen_status tureen_pal_reply(tureen_reply *r, const uint8_t *json, size_t len) {
   if (!r) return TUREEN_INVALID_ARGUMENT;
-  tureen_window *w = r->w;
-  if (!w->replies.erase(r)) return TUREEN_INVALID_ARGUMENT;
+  tureen_window *w = g_windows.get(r->window);
+  if (!w || !w->replies.erase(r)) return TUREEN_INVALID_ARGUMENT;
   GBytes *b = g_bytes_new(json, len);
   JSCValue *v = jsc_value_new_string_from_bytes(jsc_value_get_context(r->msg), b);
   g_bytes_unref(b);
@@ -841,7 +866,8 @@ tureen_status tureen_pal_scheme_body(tureen_scheme_request *r, const uint8_t **d
 tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, const char *mime, const char *headers,
                                        const uint8_t *data, size_t len) {
   if (!r) return TUREEN_INVALID_ARGUMENT;
-  if (!r->w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
+  tureen_window *w = g_windows.get(r->window);
+  if (!w || !w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
   GBytes *b = g_bytes_new(data, len);
   GInputStream *in = g_memory_input_stream_new_from_bytes(b);
   g_bytes_unref(b);
@@ -859,7 +885,8 @@ tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int stat
                                               const char *headers, uint64_t length, tureen_scheme_read read,
                                               void *ctx, tureen_scheme_release release) {
   if (!release) return TUREEN_INVALID_ARGUMENT;
-  if (!r || !read || !r->w->requests.erase(r)) {
+  auto *w = r ? g_windows.get(r->window) : nullptr;
+  if (!w || !read || !w->requests.erase(r)) {
     release(ctx);
     return TUREEN_INVALID_ARGUMENT;
   }
