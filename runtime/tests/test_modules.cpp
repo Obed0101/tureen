@@ -20,7 +20,7 @@
 #endif
 
 #include "check.h"
-#include "../src/modules/callback_context.h"
+#include "../src/safety/callback_context.h"
 #include "core_modules.h"
 #include "fake_pal.h"
 #include "manifest.h"
@@ -922,7 +922,7 @@ TEST(subtree_denials) {
 }
 
 TEST(desktop_context_rejects_cancelled_and_duplicate_callbacks) {
-  using namespace tureen::mod::callback;
+  using namespace tureen::safety::callback;
   auto old = park(1);
   CHECK(old.valid());
   forget(old);

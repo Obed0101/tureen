@@ -23,6 +23,7 @@
 #include <unistd.h>
 #endif
 
+#include "../safety/callback_context.h"
 #include "asset_file.h"
 #include "plugin_model.h"
 #include "sidecar_supervisor.h"
@@ -58,7 +59,9 @@ size_t asset_stream_read(void *raw, uint64_t offset, uint8_t *buf, size_t len) {
   return s->file->read_into(s->base + offset, buf, want) ? want : 0;
 }
 
-void asset_stream_release(void *raw) { delete static_cast<AssetStream *>(raw); }
+void asset_stream_release(void *raw) {
+  std::unique_ptr<AssetStream> owner(static_cast<AssetStream *>(raw));
+}
 
 }  // namespace
 
@@ -1538,28 +1541,20 @@ struct RuntimeImpl {
     s->producing = true;
     size_t max = lim.stream_chunk;
     uint64_t wid = w.id;
-    RuntimeImpl *im = this;
-    bool ok = submit([im, s, max, wid] {
-      struct Produced {
-        RuntimeImpl *im;
-        std::shared_ptr<StreamState> s;
-        uint64_t wid;
-        bool ok;
-        Chunk chunk;
-      };
-      auto *p = new Produced{im, s, wid, false, {}};
+    std::weak_ptr<RuntimeImpl> owner = std::shared_ptr<RuntimeImpl>(responder_anchor, this);
+    bool ok = submit([owner, s, max, wid] {
+      Chunk chunk;
       CancelToken token(s->cancel);
-      if (!token.cancelled()) {
-        p->ok = s->producer(p->chunk.data, max, p->chunk.last, token);
-        if (p->chunk.data.size() > max) p->ok = false;
-      }
-      if (tureen_pal_post_main([](void *arg) {
-            std::unique_ptr<Produced> p(static_cast<Produced *>(arg));
-            if (p->s->cancel->load()) return;
-            p->im->produced(p->wid, p->s, p->ok, std::move(p->chunk));
-          },
-                               p) != TUREEN_OK)
-        delete p;
+      if (token.cancelled()) return;
+      bool produced_ok = s->producer(chunk.data, max, chunk.last, token) && chunk.data.size() <= max;
+      Runtime::post_main([owner, s, wid, produced_ok, chunk = std::move(chunk)]() mutable {
+        if (s->cancel->load()) return;
+        auto live = owner.lock();
+        if (!live) return;
+        auto *target = live.get();
+        live.reset();  // reentrant teardown must invalidate other completions
+        target->produced(wid, s, produced_ok, std::move(chunk));
+      });
     });
     if (!ok) {
       s->producing = false;
@@ -1902,12 +1897,12 @@ struct RuntimeImpl {
       return;
     }
     if (plan.length > asset::kMaxBody) {
-      auto *stream = new AssetStream;
+      auto stream = std::make_unique<AssetStream>();
       stream->file = std::move(file);
       stream->base = plan.start;
       stream->length = plan.length;
       tureen_pal_scheme_finish_stream(req, plan.status, mime.c_str(), (headers + slice).c_str(), plan.length,
-                                      asset_stream_read, stream, asset_stream_release);
+                                      asset_stream_read, stream.release(), asset_stream_release);
       return;
     }
     std::string body;
@@ -2705,7 +2700,10 @@ uint64_t Runtime::window_id_of(tureen_window *pal) const {
 bool Runtime::submit(std::function<void()> fn) { return impl_->submit(std::move(fn)); }
 
 bool Runtime::post_main(std::function<void()> fn) {
-  auto *p = new std::function<void()>(std::move(fn));
+  if (!fn) return false;
+  auto task = std::make_unique<std::function<void()>>(std::move(fn));
+  // The main thread may run the callback before the posting thread returns.
+  auto *p = task.release();
   tureen_status s = tureen_pal_post_main(
       [](void *arg) {
         std::unique_ptr<std::function<void()>> f(static_cast<std::function<void()> *>(arg));
@@ -2713,7 +2711,7 @@ bool Runtime::post_main(std::function<void()> fn) {
       },
       p);
   if (s != TUREEN_OK) {
-    delete p;
+    task.reset(p);
     return false;
   }
   return true;
@@ -3061,7 +3059,8 @@ struct SnapshotCall {
   std::function<void(bool, std::string)> done;
 };
 void snapshot_done(void *ctx, tureen_status st, const uint8_t *png, size_t len) {
-  std::unique_ptr<SnapshotCall> c(static_cast<SnapshotCall *>(ctx));
+  auto c = safety::callback::unpark<SnapshotCall>(ctx);
+  if (!c) return;
   if (st == TUREEN_OK && png)
     c->done(true, std::string(reinterpret_cast<const char *>(png), len));
   else
@@ -3071,10 +3070,11 @@ void snapshot_done(void *ctx, tureen_status st, const uint8_t *png, size_t len) 
 
 bool Runtime::snapshot_window(uint64_t id, std::function<void(bool ok, std::string png)> done) {
   WindowState *w = impl_->window(id);
-  if (!w) return false;
-  auto *c = new SnapshotCall{std::move(done)};
-  if (tureen_pal_window_snapshot(w->pal, snapshot_done, c) != TUREEN_OK) {
-    delete c;
+  if (!w || !done) return false;
+  auto c = safety::callback::park(SnapshotCall{std::move(done)});
+  if (!c.valid()) return false;
+  if (tureen_pal_window_snapshot(w->pal, snapshot_done, c.to_context()) != TUREEN_OK) {
+    safety::callback::forget(c);
     return false;
   }
   return true;

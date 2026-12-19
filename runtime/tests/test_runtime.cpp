@@ -739,6 +739,19 @@ TEST(dev_origin) {
   CHECK(!fake::navigate_allowed(f.w, "http://127.0.0.1:5173.evil/"));
 }
 
+TEST(snapshot_rejects_replayed_completions) {
+  Fixture f;
+  int delivered = 0;
+  auto done = [&](bool ok, std::string) { if (ok) ++delivered; };
+  CHECK(f.rt->snapshot_window(f.wid, done));
+  auto old = fake::last_snapshot_completion();
+  CHECK(old);
+  CHECK(f.rt->snapshot_window(f.wid, done));
+  old();
+  fake::last_snapshot_completion()();
+  CHECK_EQ(delivered, 2);
+}
+
 TEST(dev_eval_and_snapshot) {
   Fixture f;
   CHECK(f.rt->eval_in_window(f.wid, "1+1"));
