@@ -45,18 +45,27 @@
 #endif
 #endif
 
+#include <array>
 #include <cerrno>
-#include <chrono>
 #include <charconv>
-#include <cstdio>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+// Relative, so that every target that includes this header finds it.
+#include "../safety/checked.h"
 
 namespace tureen::update {
 namespace fs = std::filesystem;
@@ -87,6 +96,39 @@ inline const char *target() {
 #else
   return "linux-unknown";
 #endif
+}
+
+// ---- untrusted command-line input ----
+
+// A decimal number from untrusted text: digits only (no sign, no spaces),
+// and the value must fit in T. Leading zeros are accepted.
+template <class T>
+std::optional<T> parse_decimal(std::string_view text) {
+  static_assert(std::is_integral_v<T> && !std::is_same_v<T, bool>, "integer types only");
+  if (text.empty()) return std::nullopt;
+  T value = 0;
+  for (char c : text) {
+    if (c < '0' || c > '9') return std::nullopt;
+    std::optional<T> times = safety::checked_mul<T>(value, T{10});
+    std::optional<T> next = times ? safety::checked_add<T>(*times, static_cast<T>(c - '0')) : std::nullopt;
+    if (!next) return std::nullopt;
+    value = *next;
+  }
+  return value;
+}
+
+// The entries of a null-terminated argument vector, the terminating null
+// included, so the result is never empty. Traps on a null argv.
+inline safety::Span<char *> argv_span(char **argv) {
+  if (argv == nullptr) safety::trap();
+  // SAFETY: argv is an argument vector as main receives it (or one built the
+  // same way): it ends with a null pointer. The loop stops at that entry, so
+  // the span covers exactly the entries and the terminator.
+  TUREEN_UNSAFE_BEGIN("count a null-terminated argument vector");
+  std::size_t n = 0;
+  while (argv[n] != nullptr) ++n;
+  return safety::Span<char *>::from_raw(argv, n + 1);
+  TUREEN_UNSAFE_END();
 }
 
 inline bool slot(const fs::path &name) { return name == ".tureen-slot-a" || name == ".tureen-slot-b"; }
@@ -318,6 +360,34 @@ inline std::wstring quote_arg(const std::wstring &arg) {
   return out + L"\"";
 }
 
+// A PROC_THREAD_ATTRIBUTE_LIST in memory from the process heap, which is
+// aligned for any type. Deleted and freed on every path. get() is null if
+// the list could not be made.
+class AttributeList {
+ public:
+  explicit AttributeList(DWORD count) {
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, count, 0, &size);
+    if (size == 0) return;
+    list_ = static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(HeapAlloc(GetProcessHeap(), 0, size));
+    if (list_ && !InitializeProcThreadAttributeList(list_, count, 0, &size)) {
+      HeapFree(GetProcessHeap(), 0, list_);
+      list_ = nullptr;
+    }
+  }
+  AttributeList(const AttributeList &) = delete;
+  AttributeList &operator=(const AttributeList &) = delete;
+  ~AttributeList() {
+    if (!list_) return;
+    DeleteProcThreadAttributeList(list_);
+    HeapFree(GetProcessHeap(), 0, list_);
+  }
+  LPPROC_THREAD_ATTRIBUTE_LIST get() const { return list_; }
+
+ private:
+  LPPROC_THREAD_ATTRIBUTE_LIST list_ = nullptr;
+};
+
 // Starts exe with this process's arguments (after argv[0]), `extra` first.
 // The child joins a job that kills it when this process goes away; it
 // inherits only `handle` (may be null) and the standard handles.
@@ -326,17 +396,22 @@ inline Child spawn(const fs::path &exe, const std::vector<std::wstring> &extra, 
   for (const auto &a : extra) line += L" " + quote_arg(a);
   int n = 0;
   if (LPWSTR *args = CommandLineToArgvW(GetCommandLineW(), &n)) {
-    for (int i = 1; i < n; ++i) line += L" " + quote_arg(args[i]);
+    // SAFETY: CommandLineToArgvW returns an array of n argument strings; a
+    // negative n is treated as none.
+    TUREEN_UNSAFE_BEGIN("argument array from CommandLineToArgvW");
+    const auto list = safety::Span<LPWSTR>::from_raw(args, n > 0 ? static_cast<std::size_t>(n) : 0);
+    TUREEN_UNSAFE_END();
+    for (std::size_t i = 1; i < list.size(); ++i) line += L" " + quote_arg(safety::at(list, i));
     LocalFree(args);
   }
   std::vector<HANDLE> inherit;
   if (handle) inherit.push_back(handle);
   STARTUPINFOEXW si{};
   si.StartupInfo.cb = sizeof si;
-  HANDLE std_handles[3]{};
-  const DWORD ids[3]{STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
+  std::array<HANDLE, 3> std_handles{};
+  const std::array<DWORD, 3> ids{STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
   bool all_std = true;
-  for (int i = 0; i < 3; ++i) {
+  for (std::size_t i = 0; i < ids.size(); ++i) {
     HANDLE h = GetStdHandle(ids[i]);
     if (!h || h == INVALID_HANDLE_VALUE ||
         !DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &std_handles[i], 0, TRUE,
@@ -345,7 +420,7 @@ inline Child spawn(const fs::path &exe, const std::vector<std::wstring> &extra, 
   }
   // A GUI launcher started from the shell has no standard handles.
   if (all_std) {
-    inherit.insert(inherit.end(), std_handles, std_handles + 3);
+    inherit.insert(inherit.end(), std_handles.begin(), std_handles.end());
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     si.StartupInfo.hStdInput = std_handles[0];
     si.StartupInfo.hStdOutput = std_handles[1];
@@ -355,22 +430,20 @@ inline Child spawn(const fs::path &exe, const std::vector<std::wstring> &extra, 
     for (HANDLE h : std_handles)
       if (h) CloseHandle(h);
   };
-  SIZE_T size = 0;
-  InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
-  std::vector<char> attrs(size);
-  si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrs.data());
-  if (!InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &size)) {
+  AttributeList attrs(1);
+  si.lpAttributeList = attrs.get();
+  if (!si.lpAttributeList) {
     close_std();
     return {};
   }
+  std::optional<SIZE_T> list_bytes = safety::checked_mul<SIZE_T>(inherit.size(), sizeof(HANDLE));
   bool listed = inherit.empty() ||
-                UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit.data(),
-                                          inherit.size() * sizeof(HANDLE), nullptr, nullptr);
+                (list_bytes && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                                         inherit.data(), *list_bytes, nullptr, nullptr));
   PROCESS_INFORMATION pi{};
   BOOL ok = listed && CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, !inherit.empty(),
                                      EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
                                      nullptr, nullptr, &si.StartupInfo, &pi);
-  DeleteProcThreadAttributeList(si.lpAttributeList);
   close_std();
   if (!ok) return {};
   Child child{pi.hProcess, CreateJobObjectW(nullptr, nullptr)};
@@ -397,9 +470,11 @@ inline Child start_trial(const fs::path &exe, char **) {
   HANDLE rd = nullptr, wr = nullptr;
   if (!CreatePipe(&rd, &wr, &sa, 0)) return {};
   SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
-  Child child = spawn(exe, {std::wstring(kTrialFlag, kTrialFlag + sizeof kTrialFlag - 1),
-                            std::to_wstring(reinterpret_cast<uintptr_t>(wr))},
-                      wr);
+  // Inheritable handles have 32 significant bits, also in 64-bit processes
+  // (Microsoft: interprocess communication between 32-bit and 64-bit
+  // applications), so the number survives the round trip.
+  const std::string_view flag = kTrialFlag;
+  Child child = spawn(exe, {std::wstring(flag.begin(), flag.end()), std::to_wstring(HandleToULong(wr))}, wr);
   CloseHandle(wr);
   bool ready = false;
   if (child) {
@@ -445,11 +520,9 @@ struct Ready {
 };
 
 inline bool parse_ready(const char *arg, Ready &out) {
-  uintptr_t value = 0;
-  auto end = arg + std::strlen(arg);
-  auto r = std::from_chars(arg, end, value);
-  if (r.ec != std::errc{} || r.ptr != end || !value) return false;
-  HANDLE h = reinterpret_cast<HANDLE>(value);
+  std::optional<ULONG> value = arg ? parse_decimal<ULONG>(arg) : std::nullopt;
+  if (!value || !*value) return false;
+  HANDLE h = ULongToHandle(*value);
   if (GetFileType(h) != FILE_TYPE_PIPE || !SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0)) return false;
   out.h = h;
   return true;
@@ -465,8 +538,33 @@ inline bool signal_ready(Ready &r) {
 #else
 using Child = pid_t;
 
+// Owns one file descriptor and closes it on every path.
+class UniqueFd {
+ public:
+  explicit UniqueFd(int fd = -1) noexcept : fd_(fd) {}
+  UniqueFd(UniqueFd &&o) noexcept : fd_(std::exchange(o.fd_, -1)) {}
+  UniqueFd &operator=(UniqueFd &&o) noexcept {
+    if (this != &o) {
+      reset();
+      fd_ = std::exchange(o.fd_, -1);
+    }
+    return *this;
+  }
+  UniqueFd(const UniqueFd &) = delete;
+  UniqueFd &operator=(const UniqueFd &) = delete;
+  ~UniqueFd() { reset(); }
+  int get() const noexcept { return fd_; }
+  void reset() noexcept {
+    if (fd_ >= 0) close(fd_);
+    fd_ = -1;
+  }
+
+ private:
+  int fd_;
+};
+
 inline int wait_for_exit(pid_t child) {
-  int status;
+  int status = 0;
   if (child <= 0) return 2;
   while (waitpid(child, &status, 0) < 0)
     if (errno != EINTR) return 2;
@@ -476,44 +574,44 @@ inline int wait_for_exit(pid_t child) {
 // Start the actual app once. Neither a successful preflight nor exit(0)
 // commits a slot: only the window's initial-load callback writes this byte.
 inline pid_t start_trial(const fs::path &exe, char **argv) {
-  int pipefd[2];
+  std::array<int, 2> pipefd{-1, -1};
 #if defined(__linux__)
-  if (pipe2(pipefd, O_CLOEXEC) != 0) return -1;
+  if (pipe2(pipefd.data(), O_CLOEXEC) != 0) return -1;
 #else
-  if (pipe(pipefd) != 0) return -1;
+  if (pipe(pipefd.data()) != 0) return -1;
   for (int fd : pipefd) fcntl(fd, F_SETFD, FD_CLOEXEC);
 #endif
+  UniqueFd reader(pipefd[0]), writer(pipefd[1]);
   // GUI launchers need not provide stdio. Never mistake stdout/stderr
   // from the app for a readiness notification.
-  if (pipefd[1] <= STDERR_FILENO) {
-    int writer = fcntl(pipefd[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
-    close(pipefd[1]);
-    if (writer < 0) {
-      close(pipefd[0]);
-      return -1;
-    }
-    pipefd[1] = writer;
+  if (writer.get() <= STDERR_FILENO) {
+    UniqueFd moved(fcntl(writer.get(), F_DUPFD_CLOEXEC, STDERR_FILENO + 1));
+    if (moved.get() < 0) return -1;
+    writer = std::move(moved);
   }
-  std::string flag(kTrialFlag), fd_arg = std::to_string(pipefd[1]);
-  std::vector<char *> args{argv[0], flag.data(), fd_arg.data()};
-  for (auto p = argv + 1; *p; ++p) args.push_back(*p);
+  std::string flag(kTrialFlag), fd_arg = std::to_string(writer.get());
+  const safety::Span<char *> given = argv_span(argv);
+  std::vector<char *> args{safety::at(given, 0), flag.data(), fd_arg.data()};
+  // given ends with the terminating null, which is added below.
+  for (std::size_t i = 1; i + 1 < given.size(); ++i) args.push_back(safety::at(given, i));
   args.push_back(nullptr);
   const pid_t parent = getpid(), child = fork();
   if (child == 0) {
-    close(pipefd[0]);
+    // The child execs or exits; no destructor runs here.
+    close(reader.get());
 #if defined(__linux__)
     if (prctl(PR_SET_PDEATHSIG, SIGKILL)) _exit(2);
 #endif
-    if (getppid() != parent || fcntl(pipefd[1], F_SETFD, 0) < 0) _exit(2);
+    if (getppid() != parent || fcntl(writer.get(), F_SETFD, 0) < 0) _exit(2);
     execv(exe.c_str(), args.data());
     _exit(2);
   }
-  close(pipefd[1]);
+  writer.reset();
   bool ready = false;
   if (child > 0) {
     using namespace std::chrono;
     const auto deadline = steady_clock::now() + seconds(kTrialSeconds);
-    pollfd fd{pipefd[0], POLLIN, 0};
+    pollfd fd{reader.get(), POLLIN, 0};
     for (;;) {
       auto ms = duration_cast<milliseconds>(deadline - steady_clock::now()).count();
       if (ms <= 0) break;
@@ -527,7 +625,6 @@ inline pid_t start_trial(const fs::path &exe, char **argv) {
       wait_for_exit(child);
     }
   }
-  close(pipefd[0]);
   return ready ? child : -1;
 }
 
@@ -551,27 +648,29 @@ inline std::atomic<bool> &ready_sent() {
 #endif
 
 inline bool parse_ready(const char *arg, Ready &out) {
-  int fd = -1;
-  auto end = arg + std::strlen(arg);
-  auto r = std::from_chars(arg, end, fd);
+  std::optional<int> parsed = arg ? parse_decimal<int>(arg) : std::nullopt;
+  if (!parsed) return false;
+  const int fd = *parsed;
   struct stat st{};
-  if (r.ec != std::errc{} || r.ptr != end || fd <= STDERR_FILENO || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode) ||
+  if (fd <= STDERR_FILENO || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode) ||
       (fcntl(fd, F_GETFL) & O_ACCMODE) != O_WRONLY || fcntl(fd, F_SETFD, FD_CLOEXEC) < 0)
     return false;
 #if defined(__APPLE__)
   // No parent-death signal on macOS: until the trial is ready, leave when
   // the launcher goes away (it no longer counts on this process).
   const pid_t parent = getppid();
-  int kq = kqueue();
+  UniqueFd kq(kqueue());
   struct kevent ev;
   EV_SET(&ev, parent, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, nullptr);
-  if (parent <= 1 || kq < 0 || kevent(kq, &ev, 1, nullptr, 0, nullptr) != 0) return false;
-  std::thread([kq] {
+  if (parent <= 1 || kq.get() < 0 || kevent(kq.get(), &ev, 1, nullptr, 0, nullptr) != 0) return false;
+  // The thread owns the queue and holds nothing else. It is detached because
+  // it waits for the launcher's exit, which may never come; at that point it
+  // ends the process unless the trial is ready.
+  std::thread([kq = std::move(kq)] {
     struct kevent got;
-    while (kevent(kq, nullptr, 0, &got, 1, nullptr) < 0 && errno == EINTR) {
+    while (kevent(kq.get(), nullptr, 0, &got, 1, nullptr) < 0 && errno == EINTR) {
     }
     if (!ready_sent()) _exit(2);
-    close(kq);
   }).detach();
 #endif
   out.fd = fd;
@@ -592,10 +691,15 @@ inline bool signal_ready(Ready &r) {
 // Consumes `--tureen-trial-start <n>` when this executable runs from a slot.
 // Returns 0 (not a trial), 1 (a trial; argc and argv no longer hold the two
 // arguments) or -1 (invalid: exit).
+// An argv whose length does not match argc is invalid.
 inline int take_trial_args(const fs::path &exe, int &argc, char **argv, Ready &out) {
-  if (argc < 3 || !slot(exe.parent_path().filename()) || std::strcmp(argv[1], kTrialFlag) != 0) return 0;
-  if (!parse_ready(argv[2], out)) return -1;
-  for (int i = 1; i < argc - 1; ++i) argv[i] = argv[i + 2];
+  if (argc < 3 || !slot(exe.parent_path().filename())) return 0;
+  const safety::Span<char *> args = argv_span(argv);
+  if (args.size() != static_cast<std::size_t>(argc) + 1) return -1;
+  if (std::string_view(safety::at(args, 1)) != kTrialFlag) return 0;
+  if (!parse_ready(safety::at(args, 2), out)) return -1;
+  // Moves the remaining arguments and the terminating null down by two.
+  for (std::size_t i = 1; i + 2 < args.size(); ++i) safety::at(args, i) = safety::at(args, i + 2);
   argc -= 2;
   return 1;
 }
