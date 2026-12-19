@@ -1,3 +1,11 @@
 # Ownership is assigned as maintainers join. Until then every path requires
 # review from the maintainers team.
 * @Obed0101
+
+# Unsafe-marker rules of the C++ safety profile
+# (specs/security/CPP_SAFETY_PROFILE.md#the-unsafe-marker). Changes here need
+# security-focused review. Replace the owner with the security reviewers when
+# they join.
+/runtime/src/safety/unsafe.h @Obed0101
+/runtime/src/safety/unsafe_budget.txt @Obed0101
+/scripts/check-unsafe-markers.py @Obed0101

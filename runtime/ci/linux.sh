@@ -2,7 +2,9 @@
 # Linux CI for the runtime: build, unit tests, ASan/UBSan, fuzzers, app
 # self-tests under Xvfb, listening-socket check and the IPC benchmark.
 # For a disposable Debian/Ubuntu builder with sudo, or a CI runner.
-#   STAGES="generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist" (default: all)
+#   STAGES="markers generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist" (default: all)
+#   safety (opt-in): C++ safety profile, report mode: Clang Layer 1 warnings and clang-tidy; never fails on findings
+#   tsan (opt-in): ThreadSanitizer build, unit tests and hello self-test; report mode, never fails on reports
 #   DEVLOOP_MODES="static vite" for the devloop stage (Phase 4 live reload and agent task)
 #   dist: Phase 5 runtime store, signed downloads, `tureen build` and storage benchmark
 #   packages (opt-in): installer metadata, extraction, WebView self-tests and the Linux Preview tarball
@@ -18,7 +20,7 @@ if [[ "${STAGES:-}" == android ]]; then exec "$HERE/android.sh"; fi
 SRC="$(dirname "$HERE")"
 WORK="${WORK:-/var/tmp/tureen-runtime}"
 RES="${RES:-$WORK/results}"
-STAGES="${STAGES:-generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist agenttests}"
+STAGES="${STAGES:-markers generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist agenttests}"
 DEVLOOP_MODES="${DEVLOOP_MODES:-static vite}"
 FUZZ_SECONDS="${FUZZ_SECONDS:-60}"
 BENCH_RUNS="${BENCH_RUNS:-5}"
@@ -47,6 +49,13 @@ if has docs; then
   python3 "$ROOT/scripts/docsite/check.py" "$DOCS_WORK/html"
   echo "Documentation site: $DOCS_WORK/html"
   if [[ "$STAGES" == docs ]]; then exit 0; fi
+fi
+
+# Unsafe-marker rules and budget of the C++ safety profile; needs only Python.
+if has markers; then
+  log "unsafe marker rules and budget"
+  python3 "$SRC/../scripts/check-unsafe-markers.py" | tee "$RES/unsafe-markers.txt"
+  if [[ "$STAGES" == markers ]]; then exit 0; fi
 fi
 
 # Portable host contract only; no Apple SDK, GTK or fetched CMake dependencies.
@@ -209,6 +218,10 @@ if has build; then
   mkdir -p "$WORK"
   build "$WORK/release" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DTUREEN_TRUSTED_KEYS=
   cp "$WORK/release.warnings.txt" "$RES/warnings-gcc.txt"
+  log "Layer 0 hardening verifiers (compile commands and ELF)"
+  python3 "$HERE/check_hardening.py" compile "$WORK/release" | tee "$RES/hardening-compile.txt"
+  python3 "$HERE/check_hardening.py" elf "$WORK"/release/tureen-{hello,stream,bench,modules,dev-runtime,runtime} "$WORK/release/tureen" \
+    | tee "$RES/hardening-elf.txt"
   echo "warnings: $(wc -l < "$RES/warnings-gcc.txt")"
   cat "$RES/warnings-gcc.txt"
   for app in hello stream bench modules dev-runtime runtime; do
@@ -286,6 +299,42 @@ if has apps; then
     [ -s "$RES/asan-app-findings.txt" ] && { cat "$RES/asan-app-findings.txt"; fail=1; }
   fi
   [ "$fail" = 0 ] || exit 1
+fi
+
+if has safety; then
+  log "C++ safety profile, report mode: Clang Layer 1 warnings and clang-tidy (findings never fail the stage)"
+  [ "${SKIP_DEPS:-0}" = 1 ] || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends clang-tidy >/dev/null || true
+  S="$WORK/safety"
+  cmake -S "$SRC" -B "$S" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DTUREEN_SAFETY_REPORT=ON -DTUREEN_TRUSTED_KEYS= >"$S.configure.log" 2>&1 || { cat "$S.configure.log"; exit 1; }
+  cp "$S/tureen-hardening.txt" "$RES/safety-flags.txt"
+  clang --version | head -1 | tee "$RES/safety-clang-version.txt"
+  # Keep going after errors: the report counts warnings, it does not gate.
+  cmake --build "$S" -- -k 0 >"$S.build.log" 2>&1 || echo "build had errors; see the log (report mode continues)"
+  : > "$S.tidy.log"
+  if command -v clang-tidy >/dev/null; then
+    python3 "$HERE/safety_report.py" tidy-files "$S" "$SRC/.." > "$WORK/safety-tidy-files.txt"
+    xargs -a "$WORK/safety-tidy-files.txt" -r -P "$(nproc)" -n 1 clang-tidy -p "$S" --quiet >"$S.tidy.log" 2>&1 || true
+  else
+    echo "clang-tidy not installed: tidy findings are not reported"
+  fi
+  python3 "$HERE/safety_report.py" report "$SRC/.." "$S.build.log" "$S.tidy.log" | tee "$RES/safety-report.txt"
+fi
+
+if has tsan; then
+  log "ThreadSanitizer build (clang): unit tests and hello self-test, report mode"
+  T="$WORK/tsan"
+  # Newer kernels randomize mappings more than ThreadSanitizer supports.
+  sudo sysctl -w vm.mmap_rnd_bits=28 >/dev/null 2>&1 || true
+  cmake -S "$SRC" -B "$T" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DTUREEN_TSAN=ON -DTUREEN_TRUSTED_KEYS= >"$T.configure.log" 2>&1 || { cat "$T.configure.log"; exit 1; }
+  cmake --build "$T" >"$T.build.log" 2>&1 || { tail -80 "$T.build.log"; exit 1; }
+  tsan_opts="halt_on_error=0 exitcode=0 second_deadlock_stack=1"
+  (cd "$T" && TSAN_OPTIONS="$tsan_opts" ctest -V) >"$WORK/tests-tsan.log" 2>&1 || echo "ctest under ThreadSanitizer exited non-zero (report mode continues)"
+  sed "s|$WORK/|<work>/|g" "$WORK/tests-tsan.log" > "$RES/tests-tsan.txt"
+  selftest "$T/tureen-hello" hello-tsan TSAN_OPTIONS="$tsan_opts" || echo "hello self-test under ThreadSanitizer failed (report mode continues)"
+  tsan_reports=$(cat "$WORK/tests-tsan.log" "$WORK/selftest-hello-tsan.log" 2>/dev/null | grep -c 'WARNING: ThreadSanitizer' || true)
+  echo "ThreadSanitizer reports (unit tests and hello self-test, report mode): $tsan_reports" | tee "$RES/tsan-summary.txt"
 fi
 
 if has sockets; then

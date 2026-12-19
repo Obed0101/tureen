@@ -1,0 +1,18 @@
+# clang-tidy profile of the C++ safety profile (Layer 1), report mode in
+# stage 1: findings are printed by ci/linux.sh STAGES=safety and never fail
+# the build. WarningsAsErrors stays empty until stage 3.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-avoid-c-arrays,
+  cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  cppcoreguidelines-pro-bounds-constant-array-index,
+  cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  cppcoreguidelines-pro-type-const-cast,
+  cppcoreguidelines-pro-type-cstyle-cast,
+  cppcoreguidelines-pro-type-reinterpret-cast
+WarningsAsErrors: ''
+HeaderFilterRegex: 'runtime/(src|include)/'

@@ -87,6 +87,7 @@ build_and_test() {
     printf '%s %s %s\n' "$(basename "$f")" "$(stat -c %s "$f")" "$(stat -c %s "$f.stripped")"
   done | tee "$RES/sizes-$name.txt"
   pe_flags "$B" | tee "$RES/pe-flags-$name.txt"
+  python3 "$HERE/check_hardening.py" compile "$B" | tee "$RES/hardening-compile-$name.txt"
   python3 "$HERE/verify_binary.py" --graph "$B"
   python3 "$HERE/verify_binary.py" "$B/tureen-runtime.exe" "$B/tureen-runtime.exe.stripped"
   {

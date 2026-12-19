@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Report-mode summary for the C++ safety profile (stage 1). Never fails on findings.
+
+  safety_report.py tidy-files BUILD_DIR ROOT
+      Prints the first-party sources in BUILD_DIR/compile_commands.json,
+      one per line, for clang-tidy.
+  safety_report.py report ROOT LOG...
+      Counts unique "file:line:col: warning: text [name]" lines from compiler
+      and clang-tidy logs per first-party directory and per warning name.
+      ROOT is the repository root.
+"""
+import collections
+import json
+import re
+import sys
+from pathlib import Path
+
+FIRST_PARTY = ("runtime/src/", "runtime/include/", "runtime/apps/", "cli/src/")
+EXCLUDED = ("/generated/", "/_deps/")
+WARNING = re.compile(r"^(?P<file>[^\s:][^:]*):(?P<line>\d+):(?P<col>\d+): warning: (?P<text>.*) \[(?P<name>[^\]\s]+)\]$")
+
+
+def rel(path, root):
+    p = Path(path)
+    try:
+        return p.resolve().relative_to(root).as_posix()
+    except (ValueError, OSError):
+        return path.replace("\\", "/")
+
+
+def first_party(r):
+    return r.startswith(FIRST_PARTY) and not any(e in "/" + r for e in EXCLUDED)
+
+
+def tidy_files(build, root):
+    root = Path(root).resolve()
+    seen = []
+    for entry in json.loads((Path(build) / "compile_commands.json").read_text()):
+        f = entry["file"]
+        r = rel(f if Path(f).is_absolute() else str(Path(entry["directory"]) / f), root)
+        if first_party(r) and r.endswith((".cpp", ".cc")) and f not in seen:
+            seen.append(f)
+    print("\n".join(seen))
+    return 0
+
+
+def report(root, logs):
+    root = Path(root).resolve()
+    unique = set()
+    for log in logs:
+        path = Path(log)
+        if not path.is_file():
+            continue
+        for line in path.read_text(errors="replace").splitlines():
+            m = WARNING.match(line)
+            if not m:
+                continue
+            r = rel(m["file"], root)
+            if first_party(r):
+                unique.add((r, int(m["line"]), int(m["col"]), m["name"]))
+    by_dir = collections.Counter(str(Path(r).parent) for r, _, _, _ in unique)
+    by_name = collections.Counter(n for _, _, _, n in unique)
+    print(f"Findings in first-party code (unique locations): {len(unique)}")
+    print("\nPer directory")
+    for d, n in sorted(by_dir.items()):
+        print(f"{n:6d}  {d}")
+    print("\nPer warning or check")
+    for name, n in by_name.most_common():
+        print(f"{n:6d}  {name}")
+    print("\nReport mode: these findings do not fail the build.")
+    return 0
+
+
+def main(argv):
+    if len(argv) == 4 and argv[1] == "tidy-files":
+        return tidy_files(argv[2], argv[3])
+    if len(argv) >= 3 and argv[1] == "report":
+        return report(argv[2], argv[3:])
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

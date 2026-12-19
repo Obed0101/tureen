@@ -1,0 +1,6 @@
+# Marked unsafe regions allowed per file (specs/security/CPP_SAFETY_PROFILE.md).
+# Format: <path from the repository root> <count>
+# The count may go down freely. Raising it needs a pull request that explains
+# why and approval from a code owner (.github/CODEOWNERS).
+runtime/src/safety/checked.h 4
+runtime/src/safety/handle.h 2
