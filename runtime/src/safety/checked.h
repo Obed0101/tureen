@@ -15,8 +15,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "safety/annotations.h"
-#include "safety/unsafe.h"
+#include "annotations.h"
+#include "unsafe.h"
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
