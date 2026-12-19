@@ -12,6 +12,7 @@
 #define TUREEN_BORROW_CHECKS 1
 
 #include "check.h"
+#include "pal/linux/async_ops.h"
 #include "pal/linux/window_registry.h"
 #include "safety/checked.h"
 #include "safety/handle.h"
@@ -420,6 +421,116 @@ TEST(gtk_window_registry_rejects_stale_handles) {
   CHECK(registry.get(id) == nullptr);
 #endif
   CHECK(!registry.adopt(nullptr).valid());
+}
+
+// An in-flight GTK operation (dialog, popup, clipboard read) as the PAL
+// modules hold it in tureen::gtk::AsyncOps.
+struct FakeAsyncOp {
+  int *destroyed;
+  int value = 0;
+  explicit FakeAsyncOp(int *d, int v = 0) : destroyed(d), value(v) {}
+  ~FakeAsyncOp() { ++*destroyed; }
+};
+
+TEST(async_ops_take_once) {
+  int destroyed = 0;
+  tureen::gtk::AsyncOps<FakeAsyncOp> table;
+  auto id = table.start(std::make_unique<FakeAsyncOp>(&destroyed, 7));
+  CHECK(id.valid());
+  CHECK_EQ(table.size(), std::size_t{1});
+  CHECK(table.get(id) != nullptr);
+  CHECK_EQ(table.get(id)->value, 7);
+
+  // The completing callback takes the owner; the id is stale at once.
+  std::unique_ptr<FakeAsyncOp> op = table.take(id);
+  CHECK(op != nullptr);
+  CHECK_EQ(table.size(), std::size_t{0});
+  CHECK(table.get(id) == nullptr);
+  CHECK_EQ(destroyed, 0);
+  // A second callback for the same operation (cancel after response, a
+  // window close after the dialog answered) finds nothing.
+  CHECK(table.take(id) == nullptr);
+  op.reset();
+  CHECK_EQ(destroyed, 1);
+
+  CHECK(!table.start(nullptr).valid());
+  CHECK(table.take({}) == nullptr);
+}
+
+TEST(async_ops_stale_handle_after_reuse) {
+  int destroyed = 0;
+  tureen::gtk::AsyncOps<FakeAsyncOp> table;
+  auto first = table.start(std::make_unique<FakeAsyncOp>(&destroyed, 1));
+  CHECK(table.take(first) != nullptr);
+  auto second = table.start(std::make_unique<FakeAsyncOp>(&destroyed, 2));
+  CHECK_EQ(second.index, first.index);  // the slot is reused
+  CHECK(second != first);
+  // A late callback for the first operation must not reach the second.
+  CHECK(table.get(first) == nullptr);
+  CHECK(table.take(first) == nullptr);
+  CHECK_EQ(table.get(second)->value, 2);
+#if INTPTR_MAX >= INT64_MAX
+  CHECK(table.from_context(first.to_context()) == nullptr);
+  CHECK(table.from_context(second.to_context()) != nullptr);
+  CHECK(table.from_context(nullptr) == nullptr);
+#endif
+}
+
+TEST(async_ops_completion_starts_another) {
+  int destroyed = 0;
+  tureen::gtk::AsyncOps<FakeAsyncOp> table;
+  auto id = table.start(std::make_unique<FakeAsyncOp>(&destroyed, 1));
+  std::unique_ptr<FakeAsyncOp> op = table.take(id);
+  // A completion may start new operations, which can grow the table; the
+  // taken operation is no longer in it, so it stays valid.
+  std::vector<tureen::gtk::AsyncOps<FakeAsyncOp>::Id> more;
+  for (int i = 0; i < 64; i++) more.push_back(table.start(std::make_unique<FakeAsyncOp>(&destroyed, i)));
+  CHECK_EQ(op->value, 1);
+  CHECK_EQ(table.size(), std::size_t{64});
+  for (const auto &m : more) CHECK(table.get(m) != nullptr);
+  // The first new operation reuses the slot with a new generation.
+  CHECK_EQ(more.front().index, id.index);
+  CHECK(table.get(id) == nullptr);
+  CHECK(table.take(id) == nullptr);
+}
+
+TEST(async_ops_free_leftovers) {
+  // An operation whose callback never runs (the app quits with a dialog
+  // open) is freed with its table, not leaked.
+  int destroyed = 0;
+  {
+    tureen::gtk::AsyncOps<FakeAsyncOp> table;
+    table.start(std::make_unique<FakeAsyncOp>(&destroyed));
+    table.start(std::make_unique<FakeAsyncOp>(&destroyed));
+    CHECK_EQ(destroyed, 0);
+  }
+  CHECK_EQ(destroyed, 2);
+}
+
+namespace {
+struct AbiSeen {
+  int calls = 0;
+  int status = 0;
+  std::string text;
+};
+void abi_done(void *ctx, int status, const char *text) {
+  auto *seen = static_cast<AbiSeen *>(ctx);
+  seen->calls++;
+  seen->status = status;
+  seen->text = text;
+}
+}  // namespace
+
+TEST(abi_callback_passes_context_back) {
+  AbiSeen seen;
+  tureen::gtk::AbiCallback<void (*)(void *, int, const char *)> cb{abi_done, &seen};
+  cb(3, "picked");
+  CHECK_EQ(seen.calls, 1);
+  CHECK_EQ(seen.status, 3);
+  CHECK(seen.text == "picked");
+  tureen::gtk::AbiCallback<void (*)(void *, int, const char *)> none;
+  none(1, "ignored");  // no function: nothing runs
+  CHECK_EQ(seen.calls, 1);
 }
 
 TEST_MAIN
