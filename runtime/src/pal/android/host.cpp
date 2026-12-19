@@ -6,65 +6,217 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstring>
+#include <cstdint>
+#include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
-#include <set>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 
+#include "../../safety/unsafe.h"
 #include "core_modules.h"
 #include "manifest.h"
 #include "pack.h"
 #include "runtime.h"
 #include "resource.h"
 
+namespace tureen::android::jni {
+
+JavaVM *vm;
+
+// The JNIEnv of the calling thread, or null if it is not attached.
+inline JNIEnv *thread_env() {
+  JNIEnv *env = nullptr;
+  if (!vm || vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) return nullptr;
+  return env;
+}
+
+// A local reference, deleted when it goes out of scope. The local reference
+// table of a native frame is limited, and code that makes many calls in one
+// frame (a burst of replies) would otherwise fill it.
+template <class T>
+class LocalRef {
+ public:
+  LocalRef() = default;
+  LocalRef(JNIEnv *env, T ref) noexcept : env_(env), ref_(ref) {}
+  LocalRef(LocalRef &&o) noexcept : env_(o.env_), ref_(std::exchange(o.ref_, nullptr)) {}
+  LocalRef &operator=(LocalRef &&o) noexcept {
+    if (this != &o) {
+      reset();
+      env_ = o.env_;
+      ref_ = std::exchange(o.ref_, nullptr);
+    }
+    return *this;
+  }
+  LocalRef(const LocalRef &) = delete;
+  LocalRef &operator=(const LocalRef &) = delete;
+  ~LocalRef() { reset(); }
+
+  T get() const noexcept { return ref_; }
+  void reset() noexcept {
+    if (ref_ && env_) env_->DeleteLocalRef(ref_);
+    ref_ = nullptr;
+  }
+
+ private:
+  JNIEnv *env_ = nullptr;
+  T ref_ = nullptr;
+};
+
+// A global reference, deleted when it goes out of scope. Deleting needs an
+// attached thread; on a thread that is not attached the reference is kept
+// (a leak, never a crash).
+class GlobalRef {
+ public:
+  GlobalRef() = default;
+  GlobalRef(JNIEnv *env, jobject local) : ref_(env && local ? env->NewGlobalRef(local) : nullptr) {}
+  GlobalRef(GlobalRef &&o) noexcept : ref_(std::exchange(o.ref_, nullptr)) {}
+  GlobalRef &operator=(GlobalRef &&o) noexcept {
+    if (this != &o) {
+      reset();
+      ref_ = std::exchange(o.ref_, nullptr);
+    }
+    return *this;
+  }
+  GlobalRef(const GlobalRef &) = delete;
+  GlobalRef &operator=(const GlobalRef &) = delete;
+  ~GlobalRef() { reset(); }
+
+  jobject get() const noexcept { return ref_; }
+  explicit operator bool() const noexcept { return ref_ != nullptr; }
+  void reset() noexcept {
+    if (ref_)
+      if (JNIEnv *env = thread_env()) env->DeleteGlobalRef(ref_);
+    ref_ = nullptr;
+  }
+
+ private:
+  jobject ref_ = nullptr;
+};
+
+// Attaches the calling thread to the VM for this scope if it was not
+// attached, and detaches it again on every path. get() is null on failure.
+class AttachedEnv {
+ public:
+  AttachedEnv() {
+    if (!vm) return;
+    jint got = vm->GetEnv(reinterpret_cast<void **>(&env_), JNI_VERSION_1_6);
+    if (got == JNI_EDETACHED) {
+      env_ = nullptr;
+      attached_ = vm->AttachCurrentThread(&env_, nullptr) == JNI_OK;
+      if (!attached_) env_ = nullptr;
+    } else if (got != JNI_OK) {
+      env_ = nullptr;
+    }
+  }
+  AttachedEnv(const AttachedEnv &) = delete;
+  AttachedEnv &operator=(const AttachedEnv &) = delete;
+  ~AttachedEnv() {
+    if (attached_) vm->DetachCurrentThread();
+  }
+  JNIEnv *get() const noexcept { return env_; }
+
+ private:
+  JNIEnv *env_ = nullptr;
+  bool attached_ = false;
+};
+
+// Bytes passed through the C ABI as a pointer and a length. nullopt for a
+// null pointer with a nonzero length.
+template <class C>
+std::optional<std::string_view> abi_bytes(const C *p, size_t n) {
+  static_assert(sizeof(C) == 1 && std::is_integral_v<C>, "byte types only");
+  if (n == 0) return std::string_view();
+  if (p == nullptr) return std::nullopt;
+  // SAFETY: the callers of the PAL (include/tureen/pal.h) and the asset
+  // manager pass a pointer to n valid bytes that stay valid while the view
+  // is in use: during the call for the PAL, for the asset's life for the
+  // asset buffer. char may alias any byte type.
+  TUREEN_UNSAFE_BEGIN("pointer and length from the C ABI");
+  return std::string_view(reinterpret_cast<const char *>(p), n);
+  TUREEN_UNSAFE_END();
+}
+
+// A Java byte[] with the bytes of s, or null if s does not fit in one.
+inline LocalRef<jbyteArray> bytes(JNIEnv *env, std::string_view s) {
+  if (s.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) return {};
+  const auto n = static_cast<jsize>(s.size());
+  LocalRef<jbyteArray> b(env, env->NewByteArray(n));
+  if (b.get() && n > 0) env->SetByteArrayRegion(b.get(), 0, n, reinterpret_cast<const jbyte *>(s.data()));
+  return b;
+}
+
+// The bytes of a Java byte[]; empty for null.
+inline std::string read_bytes(JNIEnv *env, jbyteArray b) {
+  if (!b) return {};
+  const jsize n = env->GetArrayLength(b);
+  if (n <= 0) return {};
+  std::string s(static_cast<size_t>(n), '\0');
+  env->GetByteArrayRegion(b, 0, n, reinterpret_cast<jbyte *>(s.data()));
+  return s;
+}
+
+}  // namespace tureen::android::jni
+
+using tureen::android::jni::abi_bytes;
+using tureen::android::jni::bytes;
+using tureen::android::jni::GlobalRef;
+using tureen::android::jni::LocalRef;
+using tureen::android::jni::read_bytes;
+using tureen::android::jni::vm;
+
 struct tureen_window {};
-struct tureen_reply { jobject peer; };
+struct tureen_reply {
+  GlobalRef peer;
+};
 struct tureen_scheme_request {
   std::string url, method;
+  // A local reference that resource() returns to Java.
   jobject response = nullptr;
 };
 
 namespace {
-JavaVM *vm;
 JNIEnv *ui;
+// A global reference for the life of the process: the class stays loaded
+// while this library is, and other threads may still schedule work at exit.
 jclass cls;
-jobject activity;
+GlobalRef activity;
 tureen_pal_callbacks callbacks;
 tureen_window window;
 bool opened;
+constexpr char kAppOrigin[] = "tureen://app";
 constexpr char kDevOrigin[] = "http://127.0.0.1:5173";
 bool development;
 std::unique_ptr<tureen::Runtime> runtime;
-std::set<tureen_reply *> pending;
+// Replies the runtime has not sent yet. The runtime holds the raw pointer
+// only as a key; tureen_pal_reply checks it here before any use.
+tureen::android::PendingReplies<tureen_reply> pending;
 std::mutex queue_lock;
+// The argument is the caller's (include/tureen/pal.h); it is never
+// dereferenced here, only passed back to fn.
 std::map<uint64_t, std::pair<tureen_main_fn, void *>> queue;
 uint64_t serial;
 
-jbyteArray bytes(std::string_view s) {
-  auto b = ui->NewByteArray(static_cast<jsize>(s.size()));
-  if (b && !s.empty()) ui->SetByteArrayRegion(b, 0, s.size(), reinterpret_cast<const jbyte *>(s.data()));
-  return b;
-}
-std::string string(jbyteArray b) {
-  std::string s(ui->GetArrayLength(b), '\0');
-  ui->GetByteArrayRegion(b, 0, s.size(), reinterpret_cast<jbyte *>(s.data()));
-  return s;
-}
+const uint8_t *abi_data(std::string_view s) { return reinterpret_cast<const uint8_t *>(s.data()); }
+
 uint64_t schedule(uint32_t delay, tureen_main_fn fn, void *arg) {
-  JNIEnv *env = nullptr;
-  bool attached = vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_EDETACHED;
-  if (attached && vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return 0;
+  tureen::android::jni::AttachedEnv attached;
+  JNIEnv *env = attached.get();
+  if (!env) return 0;
   std::lock_guard<std::mutex> guard(queue_lock);
   uint64_t id = ++serial;
   queue.emplace(id, std::make_pair(fn, arg));
   auto method = env->GetStaticMethodID(cls, "schedule", "(JJ)Z");
-  bool ok = env->CallStaticBooleanMethod(cls, method, static_cast<jlong>(id), static_cast<jlong>(delay));
+  bool ok = method && env->CallStaticBooleanMethod(cls, method, static_cast<jlong>(id), static_cast<jlong>(delay));
   if (!ok) queue.erase(id);
-  if (attached) vm->DetachCurrentThread();
   return ok ? id : 0;
 }
 bool owner(JNIEnv *env, jobject self) {
-  return opened && env->IsSameObject(activity, self);
+  return opened && env->IsSameObject(activity.get(), self);
 }
 }  // namespace
 
@@ -73,17 +225,27 @@ bool owner(JNIEnv *env, jobject self) {
 JNI_HOST(jboolean, start)(JNIEnv *env, jobject self, jobject manager, jboolean preview) {
   if (activity) return false;
   ui = env;
-  env->GetJavaVM(&vm);
-  if (!cls) cls = static_cast<jclass>(env->NewGlobalRef(env->GetObjectClass(self)));
+  if (!vm && env->GetJavaVM(&vm) != JNI_OK) return false;
+  if (!cls) {
+    LocalRef<jclass> local(env, env->GetObjectClass(self));
+    if (!local.get()) return false;
+    cls = static_cast<jclass>(env->NewGlobalRef(local.get()));
+    if (!cls) return false;
+  }
   using Asset = std::shared_ptr<AAsset>;
-  AAsset *raw = AAssetManager_open(AAssetManager_fromJava(env, manager), "app.tpak", AASSET_MODE_BUFFER);
+  auto *assets = manager ? AAssetManager_fromJava(env, manager) : nullptr;
+  if (!assets) return false;
+  AAsset *raw = AAssetManager_open(assets, "app.tpak", AASSET_MODE_BUFFER);
   if (!raw) return false;
   Asset asset(raw, AAsset_close);
-  if (!AAsset_getLength64(asset.get()) || AAsset_getLength64(asset.get()) > (512ll << 20)) return false;
-  auto buf = static_cast<const char *>(AAsset_getBuffer(asset.get()));
-  if (!buf) return false;
+  const auto length = AAsset_getLength64(asset.get());
+  if (length <= 0 || length > (512ll << 20)) return false;
+  // The buffer belongs to the asset, which the asset callback below keeps.
+  std::optional<std::string_view> buf =
+      abi_bytes(static_cast<const char *>(AAsset_getBuffer(asset.get())), static_cast<size_t>(length));
+  if (!buf || buf->empty()) return false;
   std::string error;
-  auto pack = tureen::pack::parse({buf, static_cast<size_t>(AAsset_getLength64(asset.get()))}, error);
+  auto pack = tureen::pack::parse(*buf, error);
   if (!pack) return false;
   auto m = tureen::parse_manifest(pack->manifest, error);
   if (!m || m->windows.size() > 1 || !m->modules.is_null()) return false;
@@ -111,51 +273,57 @@ JNI_HOST(jboolean, start)(JNIEnv *env, jobject self, jobject manager, jboolean p
   tureen::WindowOptions opts;
   if (!m->windows.empty()) {
     opts.label = m->windows[0].label;
-    opts.url = "tureen://app" + m->windows[0].url;
+    opts.url = kAppOrigin + m->windows[0].url;
   }
   if (development) {
-    if (!runtime->set_dev_origin(kDevOrigin)) return false;
-    opts.url.replace(0, strlen("tureen://app"), kDevOrigin);
+    if (!runtime->set_dev_origin(kDevOrigin)) {
+      runtime.reset();
+      return false;
+    }
+    opts.url.replace(0, std::string_view(kAppOrigin).size(), kDevOrigin);
   }
-  activity = env->NewGlobalRef(self);
-  return runtime->init() == TUREEN_OK && runtime->open_window(opts).has_value();
+  activity = GlobalRef(env, self);
+  if (activity && runtime->init() == TUREEN_OK && runtime->open_window(opts).has_value()) return true;
+  runtime.reset();
+  activity.reset();
+  return false;
 }
 
 JNI_HOST(void, stop)(JNIEnv *env, jobject self) {
-  if (!activity || !env->IsSameObject(self, activity)) return;
+  if (!activity || !env->IsSameObject(self, activity.get())) return;
   if (opened) callbacks.on_close(callbacks.ctx, &window);
   opened = false;
-  for (auto *r : pending) { env->DeleteGlobalRef(r->peer); delete r; }
-  pending.clear();
+  pending.clear();  // deletes the global references of unsent replies
   runtime.reset();
-  env->DeleteGlobalRef(activity);
-  activity = nullptr;
+  activity.reset();
 }
 JNI_HOST(void, dispatch)(JNIEnv *, jclass, jlong id) {
   std::pair<tureen_main_fn, void *> task;
   {
     std::lock_guard<std::mutex> guard(queue_lock);
-    auto it = queue.find(id);
+    auto it = queue.find(static_cast<uint64_t>(id));
     if (it == queue.end()) return;
     task = it->second;
     queue.erase(it);
   }
-  task.first(task.second);
+  if (task.first) task.first(task.second);
 }
 JNI_HOST(void, document)(JNIEnv *env, jobject self) {
   if (owner(env, self)) callbacks.on_document(callbacks.ctx, &window);
 }
 JNI_HOST(void, message)(JNIEnv *env, jobject self, jbyteArray data, jobject target) {
   if (!owner(env, self)) return;
-  auto s = string(data);
-  auto *r = new tureen_reply{env->NewGlobalRef(target)};
-  pending.insert(r);
-  callbacks.on_message(callbacks.ctx, &window, development ? kDevOrigin : "tureen://app",
-                       reinterpret_cast<const uint8_t *>(s.data()), s.size(), r);
+  auto s = read_bytes(env, data);
+  auto reply = std::make_unique<tureen_reply>();
+  reply->peer = GlobalRef(env, target);
+  if (!reply->peer) return;
+  tureen_reply *r = pending.add(std::move(reply));
+  if (!r) return;
+  callbacks.on_message(callbacks.ctx, &window, development ? kDevOrigin : kAppOrigin, abi_data(s), s.size(), r);
 }
 JNI_HOST(jobject, resource)(JNIEnv *env, jobject self, jbyteArray url, jbyteArray method) {
   if (!owner(env, self)) return nullptr;
-  tureen_scheme_request req{string(url), string(method)};
+  tureen_scheme_request req{read_bytes(env, url), read_bytes(env, method)};
   // Android does not authenticate a subresource's initiating frame. Never
   // route it to a privileged endpoint, even for requests with no body.
   if (!tureen::android::public_asset(req.url))
@@ -166,10 +334,12 @@ JNI_HOST(jobject, resource)(JNIEnv *env, jobject self, jbyteArray url, jbyteArra
 }
 
 tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) { callbacks = *cb; return TUREEN_OK; }
-tureen_status tureen_pal_scheme_register(const char *s) { return !strcmp(s, "tureen") ? TUREEN_OK : TUREEN_UNSUPPORTED; }
+tureen_status tureen_pal_scheme_register(const char *s) {
+  return std::string_view(s ? s : "") == "tureen" ? TUREEN_OK : TUREEN_UNSUPPORTED;
+}
 int tureen_pal_run() { return -1; } // Activity-driven, no nested loop
 void tureen_pal_quit(int) {
-  if (activity) ui->CallVoidMethod(activity, ui->GetMethodID(cls, "finish", "()V"));
+  if (activity) ui->CallVoidMethod(activity.get(), ui->GetMethodID(cls, "finish", "()V"));
 }
 tureen_status tureen_pal_post_main(tureen_main_fn fn, void *arg) {
   return schedule(0, fn, arg) ? TUREEN_OK : TUREEN_ERROR;
@@ -184,14 +354,23 @@ int64_t tureen_pal_now_ns() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_window **out) {
-  std::string prefix = std::string(development ? kDevOrigin : "tureen://app") + "/";
-  if (opened || strncmp(d->url, prefix.c_str(), prefix.size())) return TUREEN_UNSUPPORTED;
+  std::string prefix = std::string(development ? kDevOrigin : kAppOrigin) + "/";
+  const std::string_view url = d->url ? d->url : "";
+  if (opened || url.substr(0, prefix.size()) != prefix) return TUREEN_UNSUPPORTED;
   // Desktop window chrome has no meaning for one full-screen activity.
   if (d->title_bar_style != TUREEN_TITLE_BAR_VISIBLE || d->hidden_title || d->theme != TUREEN_THEME_SYSTEM ||
       d->min_width > 0 || d->min_height > 0 || (d->background_color && *d->background_color) ||
       d->has_traffic_light_position)
     return TUREEN_UNSUPPORTED;
-  ui->CallVoidMethod(activity, ui->GetMethodID(cls, "open", "([B[B)V"), bytes(d->url), bytes({d->init_js,d->init_js_len}));
+  std::optional<std::string_view> js = abi_bytes(d->init_js, d->init_js_len);
+  if (!js) return TUREEN_INVALID_ARGUMENT;
+  auto url_bytes = bytes(ui, url);
+  if (!url_bytes.get()) return TUREEN_ERROR;
+  auto js_bytes = bytes(ui, *js);
+  if (!js_bytes.get()) return TUREEN_ERROR;
+  auto open = ui->GetMethodID(cls, "open", "([B[B)V");
+  if (!open) return TUREEN_ERROR;
+  ui->CallVoidMethod(activity.get(), open, url_bytes.get(), js_bytes.get());
   if (ui->ExceptionCheck()) return TUREEN_ERROR;
   opened = true;
   *out = &window;
@@ -227,15 +406,26 @@ tureen_status tureen_pal_webview_eval(tureen_window *, const char *, size_t) {
   return TUREEN_UNSUPPORTED;
 }
 tureen_status tureen_pal_webview_post(tureen_window *, const uint8_t *s, size_t n) {
-  return ui->CallBooleanMethod(activity, ui->GetMethodID(cls, "event", "([B)Z"),
-                               bytes({reinterpret_cast<const char *>(s),n})) ? TUREEN_OK : TUREEN_ERROR;
+  std::optional<std::string_view> body = abi_bytes(s, n);
+  if (!body || !activity) return TUREEN_ERROR;
+  LocalRef<jbyteArray> payload = bytes(ui, *body);
+  if (!payload.get()) return TUREEN_ERROR;
+  auto event = ui->GetMethodID(cls, "event", "([B)Z");
+  return event && ui->CallBooleanMethod(activity.get(), event, payload.get()) ? TUREEN_OK : TUREEN_ERROR;
 }
 tureen_status tureen_pal_reply(tureen_reply *r, const uint8_t *s, size_t n) {
-  if (!pending.erase(r)) return TUREEN_ERROR;
-  ui->CallVoidMethod(r->peer, ui->GetMethodID(ui->GetObjectClass(r->peer), "send", "([B)V"),
-                     bytes({reinterpret_cast<const char *>(s),n}));
-  ui->DeleteGlobalRef(r->peer);
-  delete r;
+  auto reply = pending.take(r);
+  if (!reply) return TUREEN_ERROR;
+  std::optional<std::string_view> body = abi_bytes(s, n);
+  if (!body) return TUREEN_ERROR;
+  jobject peer = reply->peer.get();
+  LocalRef<jclass> type(ui, ui->GetObjectClass(peer));
+  if (!type.get()) return TUREEN_ERROR;
+  LocalRef<jbyteArray> payload = bytes(ui, *body);
+  if (!payload.get()) return TUREEN_ERROR;
+  auto send = ui->GetMethodID(type.get(), "send", "([B)V");
+  if (!send) return TUREEN_ERROR;
+  ui->CallVoidMethod(peer, send, payload.get());
   return ui->ExceptionCheck() ? TUREEN_ERROR : TUREEN_OK;
 }
 const char *tureen_pal_scheme_url(tureen_scheme_request *r) { return r->url.c_str(); }
@@ -244,9 +434,19 @@ const char *tureen_pal_scheme_header(tureen_scheme_request *, const char *) { re
 tureen_status tureen_pal_scheme_body(tureen_scheme_request *, const uint8_t **, size_t *) { return TUREEN_UNSUPPORTED; }
 tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, const char *mime, const char *headers,
                                        const uint8_t *data, size_t len) {
-  r->response = ui->CallStaticObjectMethod(cls, ui->GetStaticMethodID(cls, "response",
-      "(I[B[B[B)Landroid/webkit/WebResourceResponse;"), status, bytes(mime), bytes(headers ? headers : ""),
-      bytes({reinterpret_cast<const char *>(data), len}));
+  std::optional<std::string_view> body = abi_bytes(data, len);
+  if (!body) return TUREEN_ERROR;
+  auto mime_bytes = bytes(ui, mime ? mime : "");
+  if (!mime_bytes.get()) return TUREEN_ERROR;
+  auto header_bytes = bytes(ui, headers ? headers : "");
+  if (!header_bytes.get()) return TUREEN_ERROR;
+  auto body_bytes = bytes(ui, *body);
+  if (!body_bytes.get()) return TUREEN_ERROR;
+  auto response = ui->GetStaticMethodID(cls, "response", "(I[B[B[B)Landroid/webkit/WebResourceResponse;");
+  if (!response) return TUREEN_ERROR;
+  // A second finish replaces the first response; its reference goes.
+  if (r->response) ui->DeleteLocalRef(r->response);
+  r->response = ui->CallStaticObjectMethod(cls, response, status, mime_bytes.get(), header_bytes.get(), body_bytes.get());
   return r->response ? TUREEN_OK : TUREEN_ERROR;
 }
 
@@ -259,7 +459,7 @@ tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int stat
     return TUREEN_INVALID_ARGUMENT;
   }
   std::string body;
-  if (length > static_cast<uint64_t>(static_cast<size_t>(-1))) {
+  if (length > static_cast<uint64_t>(std::numeric_limits<jsize>::max())) {
     release(ctx);
     return TUREEN_ERROR;
   }
@@ -281,5 +481,6 @@ tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int stat
                                   body.size());
 }
 tureen_status tureen_pal_scheme_fail(tureen_scheme_request *r, int status, const char *why) {
-  return tureen_pal_scheme_finish(r, status, "text/plain", nullptr, reinterpret_cast<const uint8_t *>(why), strlen(why));
+  const std::string_view text = why ? why : "";
+  return tureen_pal_scheme_finish(r, status, "text/plain", nullptr, abi_data(text), text.size());
 }

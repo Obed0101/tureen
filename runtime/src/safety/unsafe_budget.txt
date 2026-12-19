@@ -4,3 +4,4 @@
 # why and approval from a code owner (.github/CODEOWNERS).
 runtime/src/safety/checked.h 4
 runtime/src/safety/handle.h 2
+runtime/src/pal/android/host.cpp 1
