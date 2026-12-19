@@ -519,6 +519,22 @@ struct FakeAsyncOp {
   ~FakeAsyncOp() { ++*destroyed; }
 };
 
+TEST(gtk_sources_reject_late_destroy_after_dispatch) {
+  tureen::gtk::SourceCalls calls;
+  int ran = 0;
+  void *old = nullptr;
+  std::thread worker([&] { old = calls.add([&] { ++ran; }); });
+  worker.join();
+  auto first = calls.take(old);
+  CHECK(first != nullptr);
+  (*first)();
+  auto *next = calls.add([&] { ++ran; });
+  CHECK(!calls.take(old));
+  CHECK(calls.take(next) != nullptr);  // cancelled without running
+  CHECK(!calls.take(next));
+  CHECK_EQ(ran, 1);
+}
+
 TEST(async_ops_take_once) {
   int destroyed = 0;
   tureen::gtk::AsyncOps<FakeAsyncOp> table;
