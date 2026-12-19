@@ -118,8 +118,8 @@ class Responder {
 
  private:
   std::shared_ptr<CallState> call_;
-  RuntimeImpl *im_ = nullptr;
-  std::weak_ptr<int> lifetime_;
+  // Only the main thread may lock this reference and use the runtime.
+  std::weak_ptr<RuntimeImpl> owner_;
   friend struct RuntimeImpl;
 };
 

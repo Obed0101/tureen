@@ -312,8 +312,8 @@ static bool bridge_error_code(std::string_view c) {
   return false;
 }
 
-static std::thread::id g_main_thread;
-static bool on_main_thread() { return std::this_thread::get_id() == g_main_thread; }
+static std::atomic<std::thread::id> g_main_thread{std::thread::id()};
+static bool on_main_thread() { return std::this_thread::get_id() == g_main_thread.load(); }
 
 static std::string result_envelope(const json::Value *id, const Result &r) {
   std::string o = "{\"k\":\"result\",\"id\":";
@@ -453,6 +453,8 @@ static bool decode_envelope(const json::Value &root, Envelope &e) {
 // ---- implementation ----------------------------------------------------------------
 
 struct RuntimeImpl {
+  // A client may lock lifetime(); that must not prolong responder access.
+  std::shared_ptr<int> responder_anchor = std::make_shared<int>(0);
   std::shared_ptr<int> lifetime = std::make_shared<int>(0);
   Runtime *rt = nullptr;
   Limits lim;
@@ -939,8 +941,7 @@ struct RuntimeImpl {
 
     Responder responder;
     responder.call_ = c;
-    responder.im_ = this;
-    responder.lifetime_ = lifetime;
+    responder.owner_ = std::shared_ptr<RuntimeImpl>(responder_anchor, this);
     if (op.opts.blocking) {
       Handler handler = op.handler;
       uint64_t wid = w.id;
@@ -1921,14 +1922,21 @@ struct RuntimeImpl {
 // ---- Responder -------------------------------------------------------------------------
 
 void Responder::respond(Result r) const {
-  if (!call_ || !im_ || lifetime_.expired()) return;
-  if (on_main_thread()) return im_->finish(call_, std::move(r));
-  Runtime::post_main([self = *this, r = std::move(r)]() mutable {
-    if (!self.lifetime_.expired()) self.im_->finish(self.call_, std::move(r));
-  });
+  if (!call_ || owner_.expired()) return;
+  auto finish = [owner = owner_, call = call_, r = std::move(r)]() mutable {
+    // Teardown also runs on the main thread. Drop the anchor before
+    // calling out so a reentrant shutdown invalidates all other replies.
+    auto live = owner.lock();
+    if (!live) return;
+    auto *target = live.get();
+    live.reset();
+    target->finish(call, std::move(r));
+  };
+  if (on_main_thread()) return finish();
+  Runtime::post_main(std::move(finish));
 }
 bool Responder::cancelled() const {
-  return call_ && (lifetime_.expired() || call_->cancel->load(std::memory_order_acquire));
+  return call_ && (owner_.expired() || call_->cancel->load(std::memory_order_acquire));
 }
 void Responder::on_cancel(std::function<void()> fn) const {
   if (!call_ || cancelled()) return;
@@ -1947,6 +1955,7 @@ Runtime::Runtime(Limits limits) : limits_(limits), impl_(std::make_unique<Runtim
 }
 
 Runtime::~Runtime() {
+  impl_->responder_anchor.reset();
   impl_->lifetime.reset();
   for (auto &kv : impl_->plugins)
     if (kv.second->supervisor) kv.second->supervisor->shutdown();
