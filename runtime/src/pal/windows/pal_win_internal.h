@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "../../safety/handle.h"
 #include "WebView2.h"
 #include "tureen/pal.h"
 
@@ -26,6 +27,9 @@ struct tureen_win_accel {
 };
 
 struct tureen_window {
+  // This window in the window table of pal_win.cpp; GWLP_USERDATA holds its
+  // value, never the pointer.
+  tureen::safety::Handle<tureen_window> self;
   HWND hwnd = nullptr;
   ICoreWebView2Controller *ctrl = nullptr;
   ICoreWebView2 *wv = nullptr;
@@ -60,6 +64,8 @@ bool tureen_win_post(std::function<void()> fn);
 
 // Hooks into pal_win_modules.cpp.
 void tureen_win_modules_init(HINSTANCE inst);
+// After the message loop ended: stops and joins the HTTP workers.
+void tureen_win_modules_shutdown();
 void tureen_win_window_closing(tureen_window *w);  // fails pending dialogs and menus
 void tureen_win_window_destroyed(tureen_window *w);
 bool tureen_win_menu_command(tureen_window *w, UINT id);

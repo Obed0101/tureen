@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-#include "safety/unsafe.h"
+#include "unsafe.h"
 
 namespace tureen::safety {
 

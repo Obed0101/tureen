@@ -349,4 +349,154 @@ TEST(unsafe_marker_compiles) {
   CHECK_EQ(first_of(&x), 42);
 }
 
+// ---- Windows PAL patterns (pal/windows/pal_win_safety.h; portable) ----
+
+#include <atomic>
+
+#include "pal/windows/pal_win_safety.h"
+
+namespace {
+struct FakeWinWindow {
+  int hwnd = 0;
+};
+struct FakeHttpJob {
+  std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>>(false);
+  int value = 0;
+};
+}  // namespace
+
+TEST(win_window_userdata_rejects_stale_handle) {
+  using tureen::pal_win::from_userdata;
+  using tureen::pal_win::to_userdata;
+  HandleTable<FakeWinWindow> windows;
+  auto first = std::make_unique<FakeWinWindow>();
+  first->hwnd = 1;
+  Handle<FakeWinWindow> h = windows.insert(std::move(first));
+  std::int64_t slot = to_userdata(h);  // what GWLP_USERDATA holds
+  CHECK(windows.resolve(from_userdata<FakeWinWindow>(slot)) != nullptr);
+  CHECK(windows.resolve(from_userdata<FakeWinWindow>(0)) == nullptr);  // before SetWindowLongPtrW
+  CHECK(windows.destroy(h));
+  auto second = std::make_unique<FakeWinWindow>();
+  second->hwnd = 2;
+  Handle<FakeWinWindow> h2 = windows.insert(std::move(second));
+  CHECK_EQ(h2.index, h.index);  // the slot is reused
+  CHECK(windows.resolve(from_userdata<FakeWinWindow>(slot)) == nullptr);
+  FakeWinWindow *now = windows.resolve(from_userdata<FakeWinWindow>(to_userdata(h2)));
+  CHECK(now != nullptr && now->hwnd == 2);
+}
+
+TEST(win_post_queue_owns_calls) {
+  tureen::pal_win::PostQueue q;
+  int runs = 0;
+  std::uint64_t a = q.push([&runs] { runs++; });
+  std::uint64_t b = q.push([&runs] { runs += 10; });
+  CHECK(a != 0 && b != 0 && a != b);
+  CHECK(q.push({}) == 0);
+  // The message for `a` is delivered once; a second delivery finds nothing.
+  if (auto call = q.take(a)) call();
+  CHECK(!q.take(a));
+  CHECK_EQ(runs, 1);
+  // A failed post takes its call back; the late message is a no-op.
+  CHECK(static_cast<bool>(q.take(b)));
+  CHECK(!q.take(b));
+  CHECK_EQ(runs, 1);
+  // Calls never delivered are destroyed by close(), not run and not leaked.
+  auto payload = std::make_shared<int>(7);
+  std::weak_ptr<int> watch = payload;
+  std::uint64_t c = q.push([payload, &runs] { runs += *payload; });
+  payload.reset();
+  CHECK(c != 0 && !watch.expired());
+  q.close();
+  CHECK(watch.expired());
+  CHECK_EQ(runs, 1);
+  CHECK_EQ(q.size(), std::size_t{0});
+  CHECK(q.push([] {}) == 0);
+}
+
+TEST(win_http_registry_rejects_stale_handle) {
+  tureen::pal_win::JobRegistry<FakeHttpJob> jobs;
+  auto job = std::make_unique<FakeHttpJob>();
+  job->value = 5;
+  auto id = jobs.add(std::move(job));
+  CHECK(id.valid());
+  std::atomic<bool> ran{false};
+  CHECK(jobs.attach(id, std::thread([&ran] { ran = true; })));
+  int seen = 0;
+  CHECK(jobs.with(id, [&seen](FakeHttpJob &j) { seen = j.value; }));
+  CHECK_EQ(seen, 5);
+  // The result arrives: the record is taken once, then the worker is joined.
+  std::unique_ptr<FakeHttpJob> taken = jobs.take(id);
+  CHECK(taken != nullptr);
+  CHECK(jobs.take(id) == nullptr);
+  CHECK_EQ(jobs.size(), std::size_t{1});  // the worker is not reaped yet
+  jobs.reap(id);
+  CHECK(ran.load());
+  CHECK_EQ(jobs.size(), std::size_t{0});
+  // A late timer or cancel with the old handle finds nothing, even after the
+  // slot is reused.
+  auto id2 = jobs.add(std::make_unique<FakeHttpJob>());
+  CHECK_EQ(id2.index, id.index);
+  CHECK(id2 != id);
+  CHECK(!jobs.with(id, [](FakeHttpJob &) {}));
+  CHECK(jobs.take(id) == nullptr);
+  jobs.reap(id);
+  CHECK_EQ(jobs.size(), std::size_t{1});
+  CHECK(jobs.take(id2) != nullptr);  // no worker: the slot goes at once
+  CHECK_EQ(jobs.size(), std::size_t{0});
+  CHECK(!jobs.attach(id2, std::thread([] {})));  // stale: joined, not kept
+}
+
+TEST(win_http_registry_shutdown_stops_and_joins) {
+  tureen::pal_win::JobRegistry<FakeHttpJob> jobs;
+  std::vector<Handle<FakeHttpJob>> ids;
+  for (int i = 0; i < 3; i++) {
+    auto job = std::make_unique<FakeHttpJob>();
+    auto stop = job->stop;
+    auto id = jobs.add(std::move(job));
+    // A worker that blocks until the main thread stops it, like a WinHTTP
+    // call that ends when its request handle is closed.
+    CHECK(jobs.attach(id, std::thread([stop] {
+      while (!stop->load()) std::this_thread::yield();
+    })));
+    ids.push_back(id);
+  }
+  // One request already finished (its worker ends on its own) but its
+  // worker is not reaped yet.
+  std::unique_ptr<FakeHttpJob> done = jobs.take(ids[0]);
+  CHECK(done != nullptr);
+  if (done) done->stop->store(true);
+  int stopped = 0;
+  jobs.shutdown([&stopped](FakeHttpJob &j) {
+    j.stop->store(true);
+    stopped++;
+  });
+  CHECK_EQ(stopped, 2);
+  CHECK_EQ(jobs.size(), std::size_t{0});
+  for (auto id : ids) CHECK(jobs.take(id) == nullptr);
+  CHECK(!jobs.add(std::make_unique<FakeHttpJob>()).valid());
+}
+
+TEST(win_cf_html_offsets_are_checked) {
+  using tureen::pal_win::cf_html;
+  using tureen::pal_win::cf_html_offset;
+  using tureen::pal_win::html_fragment;
+  std::optional<std::string> doc = cf_html("<b>hi</b>");
+  CHECK(doc.has_value());
+  CHECK_EQ(html_fragment(*doc), std::string("<b>hi</b>"));
+  std::optional<std::size_t> start_html = cf_html_offset(*doc, "StartHTML:");
+  CHECK(start_html && doc->compare(*start_html, 6, "<html>") == 0);
+  CHECK(cf_html_offset(*doc, "EndHTML:") == std::optional<std::size_t>(doc->size()));
+  // Hostile headers from another process: no read outside the data.
+  CHECK(!cf_html_offset("StartFragment:99999999999999999999999999", "StartFragment:"));
+  CHECK(!cf_html_offset("StartFragment:-1", "StartFragment:"));
+  CHECK(!cf_html_offset("StartFragment:", "StartFragment:"));
+  CHECK(!cf_html_offset("Version:0.9", "StartFragment:"));
+  CHECK_EQ(html_fragment("StartFragment:10\r\nEndFragment:999999\r\n"), std::string());
+  CHECK_EQ(html_fragment("StartFragment:30\r\nEndFragment:20\r\n"), std::string());
+  CHECK_EQ(html_fragment("StartFragment:99999999999999999999999\r\nEndFragment:1\r\n"), std::string());
+  // Bad fragment offsets fall back to the HTML range.
+  std::string fallback = "StartHTML:0000000060\r\nEndHTML:0000000068\r\nStartFragment:-1\r\n<p>x</p>";
+  CHECK_EQ(html_fragment(fallback), std::string("<p>x</p>"));
+}
+
 TEST_MAIN
