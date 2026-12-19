@@ -14,10 +14,12 @@
 // Not thread safe: use it only on the GTK main thread.
 #pragma once
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <utility>
 
 #include "../../safety/handle.h"
+#include "../../safety/sync.h"
 
 namespace tureen::gtk {
 
@@ -74,6 +76,24 @@ class AsyncOps {
   static SlotId to_slot(Id id) noexcept { return SlotId{id.index, id.generation}; }
 
   tureen::safety::HandleTable<Slot> table_;
+};
+
+// A source can be posted by a worker and destroyed on a different thread.
+// Both dispatch and destroy take the same id, without running user code
+// (including captured destructors) while holding the table lock.
+class SourceCalls {
+  using Call = std::function<void()>;
+  using Table = AsyncOps<Call>;
+  safety::Guarded<Table> calls_;
+
+ public:
+  void *add(Call fn) {
+    auto call = std::make_unique<Call>(std::move(fn));
+    return calls_.with([&](Table &t) { return t.start(std::move(call)); }).to_context();
+  }
+  std::unique_ptr<Call> take(void *ctx) {
+    return calls_.with([&](Table &t) { return t.take(Table::Id::from_context(ctx)); });
+  }
 };
 
 // A completion callback of the C ABI (include/tureen/pal_modules.h) with the

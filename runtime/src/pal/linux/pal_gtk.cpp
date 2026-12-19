@@ -18,6 +18,7 @@
 #include <unordered_map>
 
 #include "../../safety/opaque_ops.h"
+#include "async_ops.h"
 #include "pal_gtk_internal.h"
 #include "tureen/pal.h"
 #include "window_registry.h"
@@ -202,27 +203,12 @@ void on_scheme(WebKitURISchemeRequest *req, gpointer) {
   g_cb.on_scheme(g_cb.ctx, w, token);
 }
 
-struct TimerData {
-  uint64_t id;
-  tureen_main_fn fn;
-  void *arg;
-};
+tureen::gtk::SourceCalls g_sources;
 
-gboolean timer_fire(gpointer p) {
-  auto *t = static_cast<TimerData *>(p);
-  g_timers.erase(t->id);
-  t->fn(t->arg);
-  return G_SOURCE_REMOVE;
-}
-
-struct PostData {
-  tureen_main_fn fn;
-  void *arg;
-};
+void source_destroy(gpointer p) { g_sources.take(p); }
 
 gboolean post_fire(gpointer p) {
-  auto *d = static_cast<PostData *>(p);  // freed by the source's destroy notify
-  d->fn(d->arg);
+  if (auto call = g_sources.take(p)) (*call)();
   return G_SOURCE_REMOVE;
 }
 
@@ -381,18 +367,28 @@ void tureen_pal_quit(int code) {
 tureen_status tureen_pal_post_main(tureen_main_fn fn, void *arg) {
   if (!fn) return TUREEN_INVALID_ARGUMENT;
   if (g_stopped) return TUREEN_ERROR;
-  g_idle_add_full(G_PRIORITY_DEFAULT, post_fire, new PostData{fn, arg},
-                  [](gpointer p) { delete static_cast<PostData *>(p); });
+  auto *token = g_sources.add([fn, arg] { fn(arg); });
+  if (!token) return TUREEN_ERROR;
+  if (!g_idle_add_full(G_PRIORITY_DEFAULT, post_fire, token, source_destroy)) {
+    source_destroy(token);
+    return TUREEN_ERROR;
+  }
   return TUREEN_OK;
 }
 
 uint64_t tureen_pal_timer_start(uint32_t ms, tureen_main_fn fn, void *arg) {
   if (!fn) return 0;
   uint64_t id = g_next_timer++;
-  auto *t = new TimerData{id, fn, arg};
-  guint src = g_timeout_add_full(G_PRIORITY_DEFAULT, ms, timer_fire, t, [](gpointer p) {
-    delete static_cast<TimerData *>(p);
+  auto *token = g_sources.add([id, fn, arg] {
+    g_timers.erase(id);
+    fn(arg);
   });
+  if (!token) return 0;
+  guint src = g_timeout_add_full(G_PRIORITY_DEFAULT, ms, post_fire, token, source_destroy);
+  if (!src) {
+    source_destroy(token);
+    return 0;
+  }
   g_timers[id] = src;
   return id;
 }
@@ -521,21 +517,16 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
     gtk_widget_show_all(w->box);
   else
     gtk_widget_show_all(w->win);
-  // Load from the main loop so the core registers the window first. The
-  // payload is owned by the source and freed by its destroy notify.
-  struct Load {
-    WindowId window;
-    std::string url;
-  };
-  g_idle_add_full(
-      G_PRIORITY_DEFAULT,
-      [](gpointer p) -> gboolean {
-        auto *l = static_cast<Load *>(p);
-        tureen_window *lw = g_windows.get(l->window);
-        if (lw && !lw->closing) webkit_web_view_load_uri(lw->view.get(), l->url.c_str());
-        return G_SOURCE_REMOVE;
-      },
-      new Load{id, d->url}, [](gpointer p) { delete static_cast<Load *>(p); });
+  // Load from the main loop so the core registers the window first.
+  auto *load = g_sources.add([id, url = std::string(d->url)] {
+    auto *lw = g_windows.get(id);
+    if (lw && !lw->closing) webkit_web_view_load_uri(lw->view.get(), url.c_str());
+  });
+  if (!load || !g_idle_add_full(G_PRIORITY_DEFAULT, post_fire, load, source_destroy)) {
+    source_destroy(load);
+    gtk_widget_destroy(w->win);
+    return TUREEN_ERROR;
+  }
   *out = w;
   return TUREEN_OK;
 }
@@ -687,25 +678,31 @@ tureen_status tureen_pal_screen_work_area(int x, int y, int width, int height, i
 
 namespace {
 struct Snapshot {
+  WindowId window;
   tureen_snapshot_done done;
   void *ctx;
+  std::string png;
 };
+tureen::gtk::AsyncOps<Snapshot> g_snapshots;
 
 cairo_status_t append_png(void *closure, const unsigned char *data, unsigned int len) {
-  static_cast<std::string *>(closure)->append(reinterpret_cast<const char *>(data), len);
+  auto *snapshot = g_snapshots.from_context(closure);
+  if (!snapshot) return CAIRO_STATUS_WRITE_ERROR;
+  snapshot->png.append(reinterpret_cast<const char *>(data), len);
   return CAIRO_STATUS_SUCCESS;
 }
 
 void on_snapshot(GObject *view, GAsyncResult *res, gpointer data) {
-  std::unique_ptr<Snapshot> s(static_cast<Snapshot *>(data));
   GError *err = nullptr;
   cairo_surface_t *surface = webkit_web_view_get_snapshot_finish(WEBKIT_WEB_VIEW(view), res, &err);
   if (err) g_error_free(err);
-  std::string png;
-  bool ok = surface && cairo_surface_write_to_png_stream(surface, append_png, &png) == CAIRO_STATUS_SUCCESS;
+  bool ok = surface && cairo_surface_write_to_png_stream(surface, append_png, data) == CAIRO_STATUS_SUCCESS;
   if (surface) cairo_surface_destroy(surface);
-  if (ok)
-    s->done(s->ctx, TUREEN_OK, reinterpret_cast<const uint8_t *>(png.data()), png.size());
+  auto s = g_snapshots.take(decltype(g_snapshots)::Id::from_context(data));
+  if (!s) return;
+  auto *window = g_windows.get(s->window);
+  if (ok && window && !window->closing)
+    s->done(s->ctx, TUREEN_OK, reinterpret_cast<const uint8_t *>(s->png.data()), s->png.size());
   else
     s->done(s->ctx, TUREEN_ERROR, nullptr, 0);
 }
@@ -722,8 +719,10 @@ tureen_status tureen_pal_window_snapshot(tureen_window *w, tureen_snapshot_done 
   if (!known(w) || !done) return TUREEN_INVALID_ARGUMENT;
   // WebKit keeps the view alive until the callback, which runs on the main
   // loop even if the window is destroyed first (it then reports an error).
+  auto token = g_snapshots.start(std::make_unique<Snapshot>(Snapshot{w->self, done, ctx, {}}));
+  if (!token.valid()) return TUREEN_ERROR;
   webkit_web_view_get_snapshot(w->view.get(), WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE, nullptr,
-                               on_snapshot, new Snapshot{done, ctx});
+                               on_snapshot, token.to_context());
   return TUREEN_OK;
 }
 
