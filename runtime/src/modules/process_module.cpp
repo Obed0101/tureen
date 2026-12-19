@@ -58,6 +58,22 @@ constexpr size_t kMaxSpawnedPerWindow = 32;
 // argument, and the total bytes of all arguments.
 constexpr size_t kMaxArgv = 1024;
 constexpr size_t kMaxArgBytes = 8192;
+
+// libstdc++ matches with a depth-first executor that recurses once per input
+// character, so an 8 KiB argument can exhaust the stack (seen under ASan).
+// Its __polynomial mode uses the breadth-first executor, whose recursion is
+// bounded by the size of the pattern. Patterns with back-references are
+// rejected in that mode; they fall back to the default executor.
+bool regex_match_bounded(const std::string &v, const std::string &pattern) {
+#if defined(__GLIBCXX__)
+  try {
+    return std::regex_match(v, std::regex(pattern, std::regex::ECMAScript | std::regex_constants::__polynomial));
+  } catch (const std::regex_error &e) {
+    if (e.code() != std::regex_constants::error_complexity) throw;
+  }
+#endif
+  return std::regex_match(v, std::regex(pattern, std::regex::ECMAScript));
+}
 constexpr size_t kMaxArgvBytes = 1u << 20;
 constexpr size_t kMaxGroupRows = 128;  // also the default and the manifest maximum
 // Program overrides: the runtime-private file holds at most 256 commands and
@@ -482,7 +498,7 @@ std::optional<Prepared> prepare(Runtime &rt, Request &r, const StdContext &ctx, 
     if (a.kind == ModuleConfig::Arg::Kind::Regex) {
       bool ok = false;
       try {
-        ok = std::regex_match(v, std::regex(a.value, std::regex::ECMAScript));
+        ok = regex_match_bounded(v, a.value);
       } catch (const std::exception &) {
         ok = false;
       }
