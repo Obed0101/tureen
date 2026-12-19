@@ -1065,10 +1065,10 @@ void Supervisor::Impl::handle_exit(std::shared_ptr<Impl> self, std::shared_ptr<P
       pio->writer_stop = true;
       cv.notify_all();
       // threads are decremented by the loops; starter already finished.
-      pipe_close(pio->from_child);
-      pipe_close(pio->err_child);
-      pipe_close(pio->to_child);
-      cv.notify_all();
+      // Do not close the pipes here: the stderr and writer loops may still be
+      // using them, and a closed descriptor can be reused by another open.
+      // The loops see writer_stop within one poll interval and the last
+      // reference to ProcessIo closes the pipes.
     } else {
       if (protocol) {
         state = State::Quarantined;
