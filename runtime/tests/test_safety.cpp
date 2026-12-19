@@ -12,6 +12,7 @@
 #define TUREEN_BORROW_CHECKS 1
 
 #include "check.h"
+#include "pal/linux/window_registry.h"
 #include "safety/checked.h"
 #include "safety/handle.h"
 #include "safety/owned.h"
@@ -347,6 +348,78 @@ static int first_of(const int *p) {
 TEST(unsafe_marker_compiles) {
   int x = 42;
   CHECK_EQ(first_of(&x), 42);
+}
+
+// The GTK PAL pattern (src/pal/linux/pal_gtk.cpp): the registry owns the
+// windows, callbacks get the handle as user_data, and a late callback after
+// the window is destroyed finds nothing.
+namespace {
+struct FakeGtkWindow;
+using FakeRegistry = tureen::gtk::WindowRegistry<FakeGtkWindow>;
+struct FakeGtkWindow {
+  Handle<FakeGtkWindow> self;
+  FakeRegistry *registry = nullptr;
+  int events = 0;
+  bool *saw_stale = nullptr;
+  ~FakeGtkWindow() {
+    if (saw_stale) *saw_stale = registry->get(self) == nullptr && registry->find(this) == nullptr;
+  }
+};
+
+// A signal handler: does nothing if the window is gone.
+bool fake_signal(FakeRegistry &registry, void *ctx) {
+  FakeGtkWindow *w = registry.from_context(ctx);
+  if (!w) return false;
+  w->events++;
+  return true;
+}
+
+// The "destroy" handler: destroys the window from inside its own callback.
+void fake_destroy(FakeRegistry &registry, void *ctx) {
+  if (FakeGtkWindow *w = registry.from_context(ctx)) registry.destroy(w->self);
+}
+}  // namespace
+
+TEST(gtk_window_registry_rejects_stale_handles) {
+  bool saw_stale = false;  // declared first: a window's destructor writes to it
+  FakeRegistry registry;
+  auto id = registry.adopt(std::make_unique<FakeGtkWindow>());
+  FakeGtkWindow *w = registry.get(id);
+  CHECK(w != nullptr);
+  w->self = id;
+  w->registry = &registry;
+  w->saw_stale = &saw_stale;
+  CHECK(registry.find(w) == w);
+  CHECK(registry.find(nullptr) == nullptr);
+  CHECK_EQ(registry.size(), std::size_t{1});
+#if INTPTR_MAX >= INT64_MAX
+  void *ctx = id.to_context();
+  CHECK(fake_signal(registry, ctx));
+  CHECK_EQ(w->events, 1);
+  fake_destroy(registry, ctx);
+  CHECK(saw_stale);
+  CHECK_EQ(registry.size(), std::size_t{0});
+  // Late signals, idle and timer payloads keep the old handle: rejected.
+  CHECK(!fake_signal(registry, ctx));
+  fake_destroy(registry, ctx);
+  CHECK(registry.from_context(nullptr) == nullptr);
+
+  // A new window may reuse the slot; the old handle stays stale.
+  auto id2 = registry.adopt(std::make_unique<FakeGtkWindow>());
+  CHECK(id2.valid());
+  CHECK_EQ(id2.index, id.index);
+  CHECK(id2 != id);
+  CHECK(registry.get(id) == nullptr);
+  CHECK(!fake_signal(registry, ctx));
+  CHECK(fake_signal(registry, id2.to_context()));
+  CHECK(registry.destroy(id2));
+  CHECK(!registry.destroy(id2));
+#else
+  CHECK(registry.destroy(id));
+  CHECK(saw_stale);
+  CHECK(registry.get(id) == nullptr);
+#endif
+  CHECK(!registry.adopt(nullptr).valid());
 }
 
 TEST_MAIN

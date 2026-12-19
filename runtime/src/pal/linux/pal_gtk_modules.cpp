@@ -175,7 +175,7 @@ void run_role(ItemData *d) {
   if (!w || !tureen_gtk_known(w)) return;
   const std::string &r = d->role;
   auto edit = [w](const char *command) {
-    if (w->view) webkit_web_view_execute_editing_command(w->view, command);
+    if (w->view.get()) webkit_web_view_execute_editing_command(w->view.get(), command);
   };
   if (r == "undo") edit("Undo");
   else if (r == "redo") edit("Redo");
@@ -683,7 +683,7 @@ void tureen_gtk_window_destroyed(tureen_window *w) {
 
 void tureen_gtk_drag_data_received(GtkWidget *, GdkDragContext *, gint, gint, GtkSelectionData *data, guint, guint,
                                    gpointer p) {
-  auto *w = static_cast<tureen_window *>(p);
+  auto *w = tureen_gtk_window_from_context(p);
   if (!tureen_gtk_known(w) || !w->drop_enabled || !g_mcb.on_drop) return;
   w->drag_inside = false;
   gchar **uris = gtk_selection_data_get_uris(data);
@@ -715,14 +715,14 @@ bool gtk_offers_files(GdkDragContext *ctx) {
 }
 
 int gtk_drag_coordinate(tureen_window *w, int value) {
-  int scale = gtk_widget_get_scale_factor(GTK_WIDGET(w->view));
+  int scale = gtk_widget_get_scale_factor(GTK_WIDGET(w->view.get()));
   return value * (scale > 0 ? scale : 1);
 }
 
 }  // namespace
 
 gboolean tureen_gtk_drag_motion(GtkWidget *, GdkDragContext *ctx, gint x, gint y, guint, gpointer p) {
-  auto *w = static_cast<tureen_window *>(p);
+  auto *w = tureen_gtk_window_from_context(p);
   if (!tureen_gtk_known(w) || !w->drop_enabled || !gtk_offers_files(ctx)) return FALSE;
   int sx = gtk_drag_coordinate(w, x), sy = gtk_drag_coordinate(w, y);
   if (!w->drag_inside) {
@@ -735,7 +735,7 @@ gboolean tureen_gtk_drag_motion(GtkWidget *, GdkDragContext *ctx, gint x, gint y
 }
 
 void tureen_gtk_drag_leave(GtkWidget *, GdkDragContext *, guint, gpointer p) {
-  auto *w = static_cast<tureen_window *>(p);
+  auto *w = tureen_gtk_window_from_context(p);
   if (!tureen_gtk_known(w) || !w->drag_inside) return;
   w->drag_inside = false;
   if (g_mcb.on_drag_leave) g_mcb.on_drag_leave(g_mcb.ctx, w, nullptr, 0, 0, 0, 0);
@@ -1011,7 +1011,7 @@ tureen_status tureen_pal_window_popup_menu(tureen_window *w, const tureen_menu_i
   auto *p = new Popup{gtk_menu_new(), done, ctx, {}, {}, false};
   g_object_ref_sink(p->menu);
   fill_menu(GTK_MENU_SHELL(p->menu), items, count, w, nullptr, &p->choice);
-  gtk_menu_attach_to_widget(GTK_MENU(p->menu), GTK_WIDGET(w->view), nullptr);
+  gtk_menu_attach_to_widget(GTK_MENU(p->menu), GTK_WIDGET(w->view.get()), nullptr);
   p->pending.attach(w, [p] { p->dispose(TUREEN_ERROR); });
   // An item's "activate" runs after the menu's "deactivate": finish from idle.
   g_signal_connect(p->menu, "deactivate", G_CALLBACK(+[](GtkMenuShell *, gpointer data) {
@@ -1027,7 +1027,7 @@ tureen_status tureen_pal_window_popup_menu(tureen_window *w, const tureen_menu_i
                          data);
                    }),
                    p);
-  GdkWindow *gw = gtk_widget_get_window(GTK_WIDGET(w->view));
+  GdkWindow *gw = gtk_widget_get_window(GTK_WIDGET(w->view.get()));
   GdkSeat *seat = gdk_display_get_default_seat(gdk_display_get_default());
   gint x = 0, y = 0;
   if (gw && seat) gdk_window_get_device_position(gw, gdk_seat_get_pointer(seat), &x, &y, nullptr);

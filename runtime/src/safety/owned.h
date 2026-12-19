@@ -15,7 +15,7 @@
 #include <memory>
 #include <utility>
 
-#include "safety/checked.h"
+#include "checked.h"
 
 #ifndef TUREEN_BORROW_CHECKS
 #if !defined(NDEBUG) || defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
