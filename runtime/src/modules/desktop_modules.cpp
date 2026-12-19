@@ -9,7 +9,7 @@
 #include <string_view>
 
 #include "../safety/checked.h"
-#include "callback_context.h"
+#include "../safety/callback_context.h"
 #include "std_modules.h"
 #include "tureen/pal_modules.h"
 
@@ -67,10 +67,10 @@ std::optional<safety::Span<T>> abi_span(T *p, size_t n) {
 // same size and representation.
 const uint8_t *abi_data(std::string_view s) { return reinterpret_cast<const uint8_t *>(s.data()); }
 
-using callback::forget;
-using callback::park;
-using callback::peek;
-using callback::unpark;
+using safety::callback::forget;
+using safety::callback::park;
+using safety::callback::peek;
+using safety::callback::unpark;
 
 Result unsupported(const char *what) {
   return Result::error(code::kUnsupported, std::string(what) + " is not available on this platform");

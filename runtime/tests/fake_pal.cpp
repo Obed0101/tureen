@@ -71,6 +71,7 @@ std::mutex &g_m = *new std::mutex;
 std::condition_variable &g_cv = *new std::condition_variable;
 std::deque<std::pair<tureen_main_fn, void *>> &g_posted = *new std::deque<std::pair<tureen_main_fn, void *>>;
 int g_quit = -1;
+std::function<void()> g_snapshot_completion;
 bool g_scheme = false;
 tureen_status g_start_drag_status = TUREEN_OK;
 tureen_status g_set_theme_status = TUREEN_OK;
@@ -115,7 +116,10 @@ void geometry_changed(tureen_window *w) {
 
 namespace fake {
 
+std::function<void()> last_snapshot_completion() { return g_snapshot_completion; }
+
 void reset() {
+  g_snapshot_completion = {};
   for (auto *r : g_live_replies) delete r;
   for (auto *r : g_live_requests) delete r;
   g_live_replies.clear();
@@ -486,7 +490,9 @@ const char *tureen_pal_webview_version(void) { return "fake"; }
 tureen_status tureen_pal_window_snapshot(tureen_window *w, tureen_snapshot_done done, void *ctx) {
   if (!w || !w->open || !done) return TUREEN_INVALID_ARGUMENT;
   static const uint8_t kPng[] = {0x89, 'P', 'N', 'G'};
-  done(ctx, TUREEN_OK, kPng, sizeof kPng);  // synchronous in the fake
+  auto complete = [done, ctx] { done(ctx, TUREEN_OK, kPng, sizeof kPng); };
+  g_snapshot_completion = complete;
+  complete();  // synchronous in the fake
   return TUREEN_OK;
 }
 tureen_status tureen_pal_webview_eval(tureen_window *w, const char *js, size_t len) {

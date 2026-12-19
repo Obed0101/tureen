@@ -21,6 +21,8 @@ struct Response {
 };
 
 void reset();
+// Replay a completed snapshot after its original callback returned.
+std::function<void()> last_snapshot_completion();
 tureen_window *window(size_t index = 0);  // windows in creation order
 size_t windows_open();
 

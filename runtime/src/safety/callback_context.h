@@ -4,10 +4,10 @@
 #include <optional>
 #include <utility>
 
-#include "../safety/handle.h"
-#include "../safety/sync.h"
+#include "handle.h"
+#include "sync.h"
 
-namespace tureen::mod::callback {
+namespace tureen::safety::callback {
 // C callback contexts. The PAL hands back a void * context. Here that
 // context is never the address of an object: it is the number of a
 // generation-checked handle (safety/handle.h) into a process-wide table for
@@ -61,4 +61,4 @@ void forget(safety::Handle<T> h) {
   static_cast<void>(unpark<T>(h.valid() ? h.to_context() : nullptr));
 }
 
-}  // namespace tureen::mod::callback
+}  // namespace tureen::safety::callback
