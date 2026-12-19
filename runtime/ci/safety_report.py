@@ -67,6 +67,11 @@ def report(root, logs):
     print("\nPer warning or check")
     for name, n in by_name.most_common():
         print(f"{n:6d}  {name}")
+    # Keep artifacts actionable without publishing source excerpts, absolute
+    # paths or diagnostic text that may contain local environment details.
+    print("\nFirst-party locations")
+    for source, line, column, name in sorted(unique):
+        print(f"{source}:{line}:{column} [{name}]")
     print("\nReport mode: these findings do not fail the build.")
     return 0
 
