@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "WebView2.h"
+#include "../../safety/opaque_ops.h"
 #include "pal_win_internal.h"
 #include "pal_win_safety.h"
 #include "tureen/pal.h"
@@ -91,8 +92,11 @@ class Callback final : public I {
   std::atomic<ULONG> ref_{1};
 };
 template <class I, class... A, class F>
-I *make_cb(F fn) {
-  return new Callback<I, A...>(std::function<HRESULT(A...)>(std::move(fn)));
+auto make_cb(F fn) {
+  // The temporary owns the initial reference through the registration call.
+  // WebView2 retains its own reference only when it needs the handler later.
+  auto cb = std::make_unique<Callback<I, A...>>(std::function<HRESULT(A...)>(std::move(fn)));
+  return tureen::pal_win::initial_ref<I>(std::move(cb));
 }
 
 template <class T>
@@ -104,22 +108,30 @@ void release(T *&p) {
 }  // namespace
 
 struct tureen_reply {
-  tureen_window *w;
+  tureen::safety::Handle<tureen_window> window;
   std::string n;
 };
 
 struct tureen_scheme_request {
-  tureen_window *w;
+  tureen::safety::Handle<tureen_window> window;
   ICoreWebView2WebResourceRequestedEventArgs *args = nullptr;
   ICoreWebView2Deferral *deferral = nullptr;
   ICoreWebView2HttpRequestHeaders *headers = nullptr;
   std::map<std::string, std::string> header_cache;  // names lower-cased
   std::string url, method, body;
   bool body_read = false, body_ok = true;
+  ~tureen_scheme_request() {
+    if (deferral) deferral->Complete();
+    release(deferral);
+    release(headers);
+    release(args);
+  }
 };
 
 namespace {
 
+tureen::safety::OpaqueOps<tureen_reply> g_replies;
+tureen::safety::OpaqueOps<tureen_scheme_request> g_requests;
 tureen_pal_callbacks g_cb{};
 bool g_inited = false;
 std::atomic<bool> g_stopped{false};
@@ -167,14 +179,6 @@ bool post_call(std::function<void()> call) {
   return false;
 }
 
-void drop_request(tureen_scheme_request *r) {
-  if (r->deferral) r->deferral->Complete();
-  release(r->deferral);
-  release(r->headers);
-  release(r->args);
-  delete r;
-}
-
 void add_policy_handlers(tureen_window *w) {
   EventRegistrationToken tok;
   auto nav = [self = w->self](ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *a) -> HRESULT {
@@ -189,18 +193,18 @@ void add_policy_handlers(tureen_window *w) {
   };
   w->wv->add_NavigationStarting(
       make_cb<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *>(
-          nav),
+          nav).get(),
       &tok);
   w->wv->add_FrameNavigationStarting(
       make_cb<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *>(
-          nav),
+          nav).get(),
       &tok);
   w->wv->add_NewWindowRequested(
       make_cb<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *>(
           [](ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *a) -> HRESULT {
             a->put_Handled(TRUE);  // no popups in Phase 2
             return S_OK;
-          }),
+          }).get(),
       &tok);
   w->wv->add_PermissionRequested(
       make_cb<ICoreWebView2PermissionRequestedEventHandler, ICoreWebView2 *,
@@ -208,7 +212,7 @@ void add_policy_handlers(tureen_window *w) {
           [](ICoreWebView2 *, ICoreWebView2PermissionRequestedEventArgs *a) -> HRESULT {
             a->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
             return S_OK;
-          }),
+          }).get(),
       &tok);
   // Load failures and renderer crashes leave a blank window with no page
   // to report them, so say so on stderr.
@@ -243,7 +247,7 @@ void add_policy_handlers(tureen_window *w) {
               if (!w->closing) callback(ok && status >= 200 && status < 300 && url.rfind(kAppPrefix, 0) == 0);
             }
             return S_OK;
-          }),
+          }).get(),
       &tok);
   w->wv->add_ProcessFailed(
       make_cb<ICoreWebView2ProcessFailedEventHandler, ICoreWebView2 *, ICoreWebView2ProcessFailedEventArgs *>(
@@ -252,7 +256,7 @@ void add_policy_handlers(tureen_window *w) {
             a->get_ProcessFailedKind(&kind);
             std::fprintf(stderr, "tureen: WebView2 process failed (kind %d)\n", static_cast<int>(kind));
             return S_OK;
-          }),
+          }).get(),
       &tok);
   w->wv->add_ContentLoading(
       make_cb<ICoreWebView2ContentLoadingEventHandler, ICoreWebView2 *, ICoreWebView2ContentLoadingEventArgs *>(
@@ -261,7 +265,7 @@ void add_policy_handlers(tureen_window *w) {
             if (!w) return S_OK;
             if (!w->closing) g_cb.on_document(g_cb.ctx, w);
             return S_OK;
-          }),
+          }).get(),
       &tok);
 }
 
@@ -300,12 +304,13 @@ void add_channel_handlers(tureen_window *w) {
             }
             size_t colon = text.find(':');
             if (colon == std::string::npos || colon == 0 || colon > 16) return S_OK;
-            auto *r = new tureen_reply{w, text.substr(0, colon)};
+            auto *r = g_replies.start(std::make_unique<tureen_reply>(tureen_reply{self, text.substr(0, colon)}));
+            if (!r) return E_OUTOFMEMORY;
             w->replies.insert(r);
             g_cb.on_message(g_cb.ctx, w, origin.c_str(), reinterpret_cast<const uint8_t *>(text.data() + colon + 1),
                             text.size() - colon - 1, r);
             return S_OK;
-          }),
+          }).get(),
       &tok);
   w->wv->AddWebResourceRequestedFilter(L"https://tureen.localhost/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
   w->wv->add_WebResourceRequested(
@@ -317,8 +322,8 @@ void add_channel_handlers(tureen_window *w) {
             if (w->closing) return S_OK;
             ICoreWebView2WebResourceRequest *req = nullptr;
             if (FAILED(a->get_Request(&req)) || !req) return S_OK;
-            auto *r = new tureen_scheme_request{};
-            r->w = w;
+            auto r = std::make_unique<tureen_scheme_request>();
+            r->window = self;
             LPWSTR uri = nullptr, method = nullptr;
             req->get_Uri(&uri);
             req->get_Method(&method);
@@ -345,10 +350,14 @@ void add_channel_handlers(tureen_window *w) {
             a->AddRef();
             a->GetDeferral(&r->deferral);
             r->body_read = true;
-            w->requests.insert(r);
-            g_cb.on_scheme(g_cb.ctx, w, r);
+            w = live(self);
+            if (!w) return S_OK;
+            auto *token = g_requests.start(std::move(r));
+            if (!token) return E_OUTOFMEMORY;
+            w->requests.insert(token);
+            g_cb.on_scheme(g_cb.ctx, w, token);
             return S_OK;
-          }),
+          }).get(),
       &tok);
 }
 
@@ -443,14 +452,14 @@ void create_controller(tureen_window *target) {
                       if ((kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || sys) && w && tureen_win_key(w, vk, sys, true))
                         a->put_Handled(TRUE);
                       return S_OK;
-                    }),
+                    }).get(),
                 &tok);
             if (!w->init_js.empty()) w->wv->AddScriptToExecuteOnDocumentCreated(widen(w->init_js).c_str(), nullptr);
             add_policy_handlers(w);
             add_channel_handlers(w);
             w->wv->Navigate(widen(to_host_url(w->url)).c_str());
             return S_OK;
-          }));
+          }).get());
 }
 
 // WebView2 (hosted Windows runner, December 2026) differs from WebKit for
@@ -587,8 +596,8 @@ LRESULT CALLBACK win_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         w->closing = true;
         g_cb.on_close(g_cb.ctx, w);
         tureen_win_window_destroyed(w);
-        for (auto *r : w->replies) delete r;
-        for (auto *r : w->requests) drop_request(r);
+        for (auto *r : w->replies) g_replies.take(r);
+        for (auto *r : w->requests) g_requests.take(r);
         if (w->ctrl) w->ctrl->Close();
         release(w->wv);
         release(w->ctrl);
@@ -725,7 +734,7 @@ tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {
             for (auto h : waiting)
               if (tureen_window *w = live(h)) create_controller(w);
             return S_OK;
-          }));
+          }).get());
   return FAILED(hr) ? TUREEN_UNSUPPORTED : TUREEN_OK;
 }
 
@@ -1050,18 +1059,26 @@ tureen_status tureen_pal_webview_post(tureen_window *w, const uint8_t *json, siz
   return tureen_pal_webview_eval(w, js.data(), js.size());
 }
 
-tureen_status tureen_pal_reply(tureen_reply *r, const uint8_t *json, size_t len) {
-  if (!r || !known(r->w) || !r->w->replies.erase(r)) return TUREEN_INVALID_ARGUMENT;
+tureen_status tureen_pal_reply(tureen_reply *token, const uint8_t *json, size_t len) {
+  auto r = g_replies.take(token);
+  auto *w = r ? live(r->window) : nullptr;
+  if (!w || !w->replies.erase(token)) return TUREEN_INVALID_ARGUMENT;
   std::string s = r->n + ":";
   s.append(reinterpret_cast<const char *>(json), len);
-  if (r->w->wv) r->w->wv->PostWebMessageAsString(widen(s).c_str());
-  delete r;
+  if (w->wv) w->wv->PostWebMessageAsString(widen(s).c_str());
   return TUREEN_OK;
 }
 
-const char *tureen_pal_scheme_url(tureen_scheme_request *r) { return r ? r->url.c_str() : nullptr; }
-const char *tureen_pal_scheme_method(tureen_scheme_request *r) { return r ? r->method.c_str() : nullptr; }
-const char *tureen_pal_scheme_header(tureen_scheme_request *r, const char *name) {
+const char *tureen_pal_scheme_url(tureen_scheme_request *token) {
+  auto *r = g_requests.get(token);
+  return r ? r->url.c_str() : nullptr;
+}
+const char *tureen_pal_scheme_method(tureen_scheme_request *token) {
+  auto *r = g_requests.get(token);
+  return r ? r->method.c_str() : nullptr;
+}
+const char *tureen_pal_scheme_header(tureen_scheme_request *token, const char *name) {
+  auto *r = g_requests.get(token);
   if (!r || !name) return nullptr;
   std::string key(name);
   for (char &c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -1078,7 +1095,8 @@ const char *tureen_pal_scheme_header(tureen_scheme_request *r, const char *name)
   return it->second.c_str();
 }
 
-tureen_status tureen_pal_scheme_body(tureen_scheme_request *r, const uint8_t **data, size_t *len) {
+tureen_status tureen_pal_scheme_body(tureen_scheme_request *token, const uint8_t **data, size_t *len) {
+  auto *r = g_requests.get(token);
   if (!r || !data || !len) return TUREEN_INVALID_ARGUMENT;
   if (!r->body_ok) return TUREEN_ERROR;
   *data = reinterpret_cast<const uint8_t *>(r->body.data());
@@ -1122,19 +1140,22 @@ void finish_web_response(tureen_scheme_request *r, int status, const char *mime,
 }
 }  // namespace
 
-tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, const char *mime, const char *headers,
+tureen_status tureen_pal_scheme_finish(tureen_scheme_request *token, int status, const char *mime, const char *headers,
                                        const uint8_t *data, size_t len) {
-  if (!r || !known(r->w) || !r->w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
-  finish_web_response(r, status, mime, headers, data, len);
-  drop_request(r);
+  auto r = g_requests.take(token);
+  auto *w = r ? live(r->window) : nullptr;
+  if (!w || !w->requests.erase(token)) return TUREEN_INVALID_ARGUMENT;
+  finish_web_response(r.get(), status, mime, headers, data, len);
   return TUREEN_OK;
 }
 
-tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int status, const char *mime,
+tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *token, int status, const char *mime,
                                               const char *headers, uint64_t length, tureen_scheme_read read,
                                               void *ctx, tureen_scheme_release release) {
   if (!release) return TUREEN_INVALID_ARGUMENT;
-  if (!r || !read || !known(r->w) || !r->w->requests.erase(r)) {
+  auto r = read ? g_requests.take(token) : nullptr;
+  auto *w = r ? live(r->window) : nullptr;
+  if (!w || !w->requests.erase(token)) {
     release(ctx);
     return TUREEN_INVALID_ARGUMENT;
   }
@@ -1143,7 +1164,6 @@ tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int stat
   std::string body;
   if (length > static_cast<uint64_t>(std::numeric_limits<UINT>::max())) {
     release(ctx);
-    drop_request(r);
     return TUREEN_ERROR;
   }
   body.resize(static_cast<size_t>(length));
@@ -1160,11 +1180,10 @@ tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int stat
   }
   release(ctx);
   if (ok)
-    finish_web_response(r, status, mime, headers, reinterpret_cast<const uint8_t *>(body.data()), body.size());
+    finish_web_response(r.get(), status, mime, headers, reinterpret_cast<const uint8_t *>(body.data()), body.size());
   else
-    finish_web_response(r, 500, "text/plain", nullptr,
+    finish_web_response(r.get(), 500, "text/plain", nullptr,
                         reinterpret_cast<const uint8_t *>("read failed"), 11);
-  drop_request(r);
   return ok ? TUREEN_OK : TUREEN_ERROR;
 }
 

@@ -17,6 +17,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "../../safety/opaque_ops.h"
 #include "pal_gtk_internal.h"
 #include "tureen/pal.h"
 #include "window_registry.h"
@@ -29,6 +30,10 @@ struct tureen_reply {
   WebKitScriptMessageReply *reply;
   JSCValue *msg;  // keeps the JS context alive for the reply value
   WindowId window;
+  ~tureen_reply() {
+    webkit_script_message_reply_unref(reply);
+    g_object_unref(msg);
+  }
 };
 
 struct tureen_scheme_request {
@@ -38,10 +43,16 @@ struct tureen_scheme_request {
   GBytes *body = nullptr;
   bool body_read = false;
   bool body_ok = true;
+  ~tureen_scheme_request() {
+    if (body) g_bytes_unref(body);
+    if (req) g_object_unref(req);
+  }
 };
 
 namespace {
 
+tureen::safety::OpaqueOps<tureen_reply> g_replies;
+tureen::safety::OpaqueOps<tureen_scheme_request> g_requests;
 tureen_pal_callbacks g_cb{};
 bool g_inited = false;
 std::atomic<bool> g_running{false};
@@ -63,26 +74,18 @@ std::string origin_of(const char *uri) {
   return end == std::string::npos ? u : u.substr(0, end);
 }
 
-void drop_reply(tureen_reply *r) {
-  // Unanswered: WebKit rejects the page's promise when the reply is freed.
-  webkit_script_message_reply_unref(r->reply);
-  g_object_unref(r->msg);
-  delete r;
-}
-
-void drop_request(tureen_scheme_request *r) {
-  if (r->body) g_bytes_unref(r->body);
-  g_object_unref(r->req);
-  delete r;
-}
-
 // The live window behind a callback's user_data, or nullptr.
 tureen_window *window_from(gpointer ctx) { return g_windows.from_context(ctx); }
 
 gboolean on_message(WebKitUserContentManager *, JSCValue *v, WebKitScriptMessageReply *reply, gpointer ctx) {
   tureen_window *w = window_from(ctx);
   if (!w || w->closing) return FALSE;
-  auto *r = new tureen_reply{webkit_script_message_reply_ref(reply), JSC_VALUE(g_object_ref(v)), w->self};
+  auto op = std::make_unique<tureen_reply>();
+  op->reply = webkit_script_message_reply_ref(reply);
+  op->msg = JSC_VALUE(g_object_ref(v));
+  op->window = w->self;
+  auto *r = g_replies.start(std::move(op));
+  if (!r) return FALSE;
   w->replies.insert(r);
   GBytes *bytes = jsc_value_is_string(v) ? jsc_value_to_string_as_bytes(v) : nullptr;
   gsize len = 0;
@@ -162,8 +165,8 @@ void on_destroy(GtkWidget *, gpointer ctx) {
   g_signal_handlers_disconnect_by_data(webkit_web_view_get_user_content_manager(view), ctx);
   tureen_gtk_window_destroyed(w);  // fails pending dialogs and menus
   g_cb.on_close(g_cb.ctx, w);
-  for (auto *r : w->replies) drop_reply(r);
-  for (auto *r : w->requests) drop_request(r);
+  for (auto *r : w->replies) g_replies.take(r);
+  for (auto *r : w->requests) g_requests.take(r);
   w->replies.clear();
   w->requests.clear();
   // Drops the view reference; the box still holds the widget until GTK
@@ -181,15 +184,22 @@ void on_scheme(WebKitURISchemeRequest *req, gpointer) {
     g_error_free(e);
     return;
   }
-  auto *r = new tureen_scheme_request{};
+  auto r = std::make_unique<tureen_scheme_request>();
   r->req = WEBKIT_URI_SCHEME_REQUEST(g_object_ref(req));
   r->window = w->self;
   const char *uri = webkit_uri_scheme_request_get_uri(req);
   const char *method = webkit_uri_scheme_request_get_http_method(req);
   r->url = uri ? uri : "";
   r->method = method ? method : "GET";
-  w->requests.insert(r);
-  g_cb.on_scheme(g_cb.ctx, w, r);
+  auto *token = g_requests.start(std::move(r));
+  if (!token) {
+    GError *error = g_error_new_literal(G_IO_ERROR, G_IO_ERROR_FAILED, "too many requests");
+    webkit_uri_scheme_request_finish_error(req, error);
+    g_error_free(error);
+    return;
+  }
+  w->requests.insert(token);
+  g_cb.on_scheme(g_cb.ctx, w, token);
 }
 
 struct TimerData {
@@ -732,16 +742,15 @@ tureen_status tureen_pal_webview_post(tureen_window *w, const uint8_t *json, siz
   return tureen_pal_webview_eval(w, js.data(), js.size());
 }
 
-tureen_status tureen_pal_reply(tureen_reply *r, const uint8_t *json, size_t len) {
-  if (!r) return TUREEN_INVALID_ARGUMENT;
-  tureen_window *w = g_windows.get(r->window);
-  if (!w || !w->replies.erase(r)) return TUREEN_INVALID_ARGUMENT;
+tureen_status tureen_pal_reply(tureen_reply *token, const uint8_t *json, size_t len) {
+  auto r = g_replies.take(token);
+  auto *w = r ? g_windows.get(r->window) : nullptr;
+  if (!w || !w->replies.erase(token)) return TUREEN_INVALID_ARGUMENT;
   GBytes *b = g_bytes_new(json, len);
   JSCValue *v = jsc_value_new_string_from_bytes(jsc_value_get_context(r->msg), b);
   g_bytes_unref(b);
   webkit_script_message_reply_return_value(r->reply, v);
   g_object_unref(v);
-  drop_reply(r);
   return TUREEN_OK;
 }
 
@@ -830,15 +839,23 @@ void apply_scheme_response_headers(WebKitURISchemeResponse *resp, const char *mi
 }
 }  // namespace
 
-const char *tureen_pal_scheme_url(tureen_scheme_request *r) { return r ? r->url.c_str() : nullptr; }
-const char *tureen_pal_scheme_method(tureen_scheme_request *r) { return r ? r->method.c_str() : nullptr; }
-const char *tureen_pal_scheme_header(tureen_scheme_request *r, const char *name) {
+const char *tureen_pal_scheme_url(tureen_scheme_request *token) {
+  auto *r = g_requests.get(token);
+  return r ? r->url.c_str() : nullptr;
+}
+const char *tureen_pal_scheme_method(tureen_scheme_request *token) {
+  auto *r = g_requests.get(token);
+  return r ? r->method.c_str() : nullptr;
+}
+const char *tureen_pal_scheme_header(tureen_scheme_request *token, const char *name) {
+  auto *r = g_requests.get(token);
   if (!r || !name || !r->req) return nullptr;
   SoupMessageHeaders *h = webkit_uri_scheme_request_get_http_headers(r->req);
   return h ? soup_message_headers_get_one(h, name) : nullptr;
 }
 
-tureen_status tureen_pal_scheme_body(tureen_scheme_request *r, const uint8_t **data, size_t *len) {
+tureen_status tureen_pal_scheme_body(tureen_scheme_request *token, const uint8_t **data, size_t *len) {
+  auto *r = g_requests.get(token);
   if (!r || !data || !len) return TUREEN_INVALID_ARGUMENT;
   if (!r->body_read) {
     r->body_read = true;
@@ -863,11 +880,11 @@ tureen_status tureen_pal_scheme_body(tureen_scheme_request *r, const uint8_t **d
   return TUREEN_OK;
 }
 
-tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, const char *mime, const char *headers,
+tureen_status tureen_pal_scheme_finish(tureen_scheme_request *token, int status, const char *mime, const char *headers,
                                        const uint8_t *data, size_t len) {
-  if (!r) return TUREEN_INVALID_ARGUMENT;
-  tureen_window *w = g_windows.get(r->window);
-  if (!w || !w->requests.erase(r)) return TUREEN_INVALID_ARGUMENT;
+  auto r = g_requests.take(token);
+  auto *w = r ? g_windows.get(r->window) : nullptr;
+  if (!w || !w->requests.erase(token)) return TUREEN_INVALID_ARGUMENT;
   GBytes *b = g_bytes_new(data, len);
   GInputStream *in = g_memory_input_stream_new_from_bytes(b);
   g_bytes_unref(b);
@@ -877,16 +894,16 @@ tureen_status tureen_pal_scheme_finish(tureen_scheme_request *r, int status, con
   apply_scheme_response_headers(resp, mime, headers);
   webkit_uri_scheme_request_finish_with_response(r->req, resp);
   g_object_unref(resp);
-  drop_request(r);
   return TUREEN_OK;
 }
 
-tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int status, const char *mime,
+tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *token, int status, const char *mime,
                                               const char *headers, uint64_t length, tureen_scheme_read read,
                                               void *ctx, tureen_scheme_release release) {
   if (!release) return TUREEN_INVALID_ARGUMENT;
+  auto r = read ? g_requests.take(token) : nullptr;
   auto *w = r ? g_windows.get(r->window) : nullptr;
-  if (!w || !read || !w->requests.erase(r)) {
+  if (!w || !w->requests.erase(token)) {
     release(ctx);
     return TUREEN_INVALID_ARGUMENT;
   }
@@ -902,7 +919,6 @@ tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *r, int stat
   apply_scheme_response_headers(resp, mime, headers);
   webkit_uri_scheme_request_finish_with_response(r->req, resp);
   g_object_unref(resp);
-  drop_request(r);
   return TUREEN_OK;
 }
 
