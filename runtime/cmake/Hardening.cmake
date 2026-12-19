@@ -33,6 +33,24 @@ foreach(_line IN LISTS _tureen_lines)
       check_cxx_source_compiles("int main() { return 0; }\n" ${_var}
         FAIL_REGEX "error:" "warning:" "unrecognized" "unknown argument" "unsupported" "not supported"
                    "unused during compilation" "cannot be specified")
+      # On Darwin an accepted return-address signing flag can still be
+      # incompatible with the system unwinder. Exercise a real catch across
+      # frames on native builds; never try to run a cross-built executable.
+      if(${_var} AND APPLE AND NOT CMAKE_CROSSCOMPILING AND _flags MATCHES "^-mbranch-protection=")
+        include(CheckCXXSourceRuns)
+        check_cxx_source_runs([=[
+          #include <stdexcept>
+          [[gnu::noinline]] void fail() { throw std::runtime_error("probe"); }
+          int main() {
+            try { fail(); } catch (const std::exception &) { return 0; }
+            return 1;
+          }
+        ]=] TUREEN_BRANCH_PROTECTION_UNWINDS)
+        if(NOT TUREEN_BRANCH_PROTECTION_UNWINDS)
+          message(STATUS "${_flags} failed the exception unwinding probe")
+          set(${_var} OFF)
+        endif()
+      endif()
       unset(CMAKE_REQUIRED_FLAGS)
       if(${_var})
         separate_arguments(_list UNIX_COMMAND "${_flags}")
