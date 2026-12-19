@@ -20,6 +20,7 @@
 #endif
 
 #include "check.h"
+#include "../src/modules/callback_context.h"
 #include "core_modules.h"
 #include "fake_pal.h"
 #include "manifest.h"
@@ -918,6 +919,21 @@ TEST(subtree_denials) {
   CHECK(!f.ok(f.call("fs.mkdir", R"({"recursive":true,"path":)" + quote(f.outside + "/missing/leaf") + "}")));
   CHECK(!fsys::exists(f.outside + "/missing"));
   CHECK(f.ok(f.call("fs.unwatch", R"({"watch":1})")));
+}
+
+TEST(desktop_context_rejects_cancelled_and_duplicate_callbacks) {
+  using namespace tureen::mod::callback;
+  auto old = park(1);
+  CHECK(old.valid());
+  forget(old);
+  auto current = park(2);
+  CHECK(current.valid());
+  CHECK_EQ(current.index, old.index);
+  CHECK(!peek<int>(old.to_context()));
+  CHECK(!unpark<int>(old.to_context()));
+  CHECK(peek<int>(current.to_context()) == 2);
+  CHECK(unpark<int>(current.to_context()) == 2);
+  CHECK(!unpark<int>(current.to_context()));
 }
 
 TEST(desktop_services) {
