@@ -17,6 +17,7 @@
 #include "safety/checked.h"
 #include "safety/handle.h"
 #include "safety/owned.h"
+#include "safety/opaque_ops.h"
 #include "safety/owner_link.h"
 #include "pal/linux/async_ops.h"
 #include "pal/linux/window_registry.h"
@@ -634,6 +635,44 @@ struct FakeHttpJob {
   int value = 0;
 };
 }  // namespace
+
+TEST(opaque_reply_rejects_closed_and_duplicate_tokens) {
+  OpaqueOps<int> replies;
+  auto *old = replies.start(std::make_unique<int>(3));
+  CHECK(old != nullptr);
+  auto closing = replies.take(old);
+  CHECK(closing && *closing == 3);
+  auto *next = replies.start(std::make_unique<int>(4));
+  CHECK(next != old);
+  CHECK(!replies.get(old));
+  CHECK(!replies.take(old));
+  CHECK(replies.get(next) && *replies.get(next) == 4);
+  CHECK(replies.take(next) != nullptr);
+  CHECK(!replies.take(next));
+}
+
+TEST(com_registration_releases_creator_reference) {
+  struct Handler {
+    int *live;
+    int refs = 1;
+    explicit Handler(int &n) : live(&n) { ++*live; }
+    ~Handler() { --*live; }
+    void Release() { if (--refs == 0) delete this; }
+  };
+  int live = 0;
+  auto register_handler = [](Handler *h, bool retain) {
+    if (retain) ++h->refs;
+    return retain ? h : nullptr;
+  };
+  using tureen::pal_win::initial_ref;
+  register_handler(initial_ref<Handler>(std::make_unique<Handler>(live)).get(), false);
+  CHECK_EQ(live, 0);
+  auto *saved = register_handler(initial_ref<Handler>(std::make_unique<Handler>(live)).get(), true);
+  CHECK_EQ(live, 1);
+  CHECK_EQ(saved->refs, 1);
+  saved->Release();
+  CHECK_EQ(live, 0);
+}
 
 TEST(win_window_userdata_rejects_stale_handle) {
   using tureen::pal_win::from_userdata;

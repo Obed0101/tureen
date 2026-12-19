@@ -23,6 +23,13 @@
 
 namespace tureen::pal_win {
 
+// Release the creator's COM reference when the registration call returns.
+template <class I, class T>
+auto initial_ref(std::unique_ptr<T> object) {
+  auto release = [](I *p) { p->Release(); };
+  return std::unique_ptr<I, decltype(release)>(object.release(), release);
+}
+
 // ---- window handles in GWLP_USERDATA ----
 
 // The window slot holds the 64-bit value of a Handle, never a pointer. A
