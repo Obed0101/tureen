@@ -553,7 +553,16 @@ checks listed. They do not certify a release.
   return the selected file. With this driver change, TSan passed 53/53 tests
   and five of six apps. `desktop` still failed at the popup menu. A separate
   GTK menu reproduced the inversion without keyboard or mouse input. This
-  does not establish a false positive. The TSan gate remains unsatisfied.
+  does not establish a false positive. The [hosted run at `7679b43`](https://github.com/Obed0101/tureen/actions/runs/51608382422)
+  failed TSan but passed Linux, macOS, Windows, Windows cross and analysis.
+- **VERIFIED** on 2026-12-24 on a disposable Linux builder after `7679b43`:
+  replacing the GDK interceptor exclusion with `mutex:libgdk-3.so` restored
+  visibility of GDK lock events. The remaining rule can hide mutex misuse
+  reports matching GDK, not just the observed GLib recursive mutex unlock.
+  It does not suppress lock-order inversions. With per-key input restored,
+  the separate positive control reported its intentional lock-order cycle
+  and exited 66. All 53 TSan tests and six GTK apps passed with zero reports.
+  This is not evidence that all system-library locking is correct.
 - **VERIFIED** physical line counts from `c1eeaf3` to `37c47d8`: 9,783 to
   9,837 for `runtime/src/core`, `runtime/include` and `runtime/src/js/bridge.js`
   together. Counting `runtime/src` and `runtime/include` without generated

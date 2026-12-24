@@ -106,7 +106,7 @@ if [ "${SKIP_DEPS:-0}" != 1 ]; then
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
       build-essential cmake ninja-build pkg-config clang lld llvm libwebkit2gtk-4.1-dev \
       xvfb xauth iproute2 python3 python3-jsonschema python3-yaml libssl-dev zlib1g-dev openssl curl ca-certificates \
-      libsecret-1-dev libqrcodegen-dev avahi-utils gnome-keyring xdotool xclip dbus python3-gi gir1.2-glib-2.0 desktop-file-utils >/dev/null
+      libsecret-1-dev libqrcodegen-dev avahi-utils gnome-keyring xdotool dbus python3-gi gir1.2-glib-2.0 desktop-file-utils >/dev/null
     v=$(clang --version | sed -nE 's/.*clang version ([0-9]+).*/\1/p' | head -1)
     # Ubuntu 22.04 has no minisign package: use the upstream static build,
     # pinned by the hash of the signed 0.12 release archive.
@@ -337,6 +337,15 @@ if has tsan; then
   cmake --build "$T" >"$T.build.log" 2>&1 || { tail -80 "$T.build.log"; exit 1; }
   # Suppressions cover uninstrumented system libraries only (see the file).
   tsan_opts="halt_on_error=1 exitcode=66 second_deadlock_stack=1 suppressions=$HERE/tsan.supp"
+  # A separate positive control must trigger the detector under the same options.
+  clang++ -std=c++17 -g -pthread -fsanitize=thread "$HERE/tsan_control.cpp" -o "$T/tsan-control"
+  control_rc=0
+  TSAN_OPTIONS="$tsan_opts" timeout 20 "$T/tsan-control" >"$RES/expected-lock-cycle.log" 2>&1 || control_rc=$?
+  if [ "$control_rc" != 66 ] || ! grep -q 'WARNING: ThreadSanitizer: lock-order-inversion' "$RES/expected-lock-cycle.log"; then
+    echo 'TSan did not detect the intentional lock-order inversion' >&2
+    exit 1
+  fi
+  echo 'TSan positive control: intentional lock-order inversion detected'
   fail=0
   (cd "$T" && TSAN_OPTIONS="$tsan_opts" ctest --no-tests=error -V) >"$WORK/tests-tsan.log" 2>&1 || fail=1
   sed "s|$WORK/|<work>/|g" "$WORK/tests-tsan.log" > "$RES/tests-tsan.txt"
@@ -352,7 +361,7 @@ if has tsan; then
     # dconf backend races in its own qsort/free paths under the fake D-Bus
     # session. Release and ASan runs still exercise the system backend.
     settings=()
-    if [ "$gui" = 1 ]; then settings=(GSETTINGS_BACKEND=memory TUREEN_TEST_PASTE_PATHS=1); fi
+    if [ "$gui" = 1 ]; then settings=(GSETTINGS_BACKEND=memory); fi
     GUI="$gui" GUI_ARGS="$args" selftest "$T/tureen-$app" "$app-tsan" TSAN_OPTIONS="$tsan_opts" "${settings[@]}" || fail=1
     logs+=("$WORK/selftest-$app-tsan.log")
   done

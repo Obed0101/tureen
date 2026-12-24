@@ -262,15 +262,7 @@ def drive(desk, action):
             if isinstance(step, str):
                 xdotool("key", "--clearmodifiers", step)
             elif "type" in step:
-                if os.environ.get("TUREEN_TEST_PASTE_PATHS") == "1" and action.get("title") in (
-                        "Tureen open", "Tureen save", "Export to-do list"):
-                    # Per-key input triggers an X11/Cairo lock inversion even in
-                    # a standalone GTK chooser. Keep the real chooser and Enter.
-                    subprocess.run(["xclip", "-selection", "clipboard"], input=step["type"],
-                                   text=True, check=True, timeout=5)
-                    xdotool("key", "--clearmodifiers", "ctrl+v", check=True)
-                else:
-                    xdotool("type", "--delay", "5", step["type"])
+                xdotool("type", "--delay", "5", step["type"])
             elif "sleep" in step:
                 time.sleep(step["sleep"] / 1000)
             time.sleep(0.25)
