@@ -53,7 +53,7 @@ def comment_block_above(lines, index):
     return i + 1, "\n".join(reversed(text))
 
 
-def check_file(path, rel, errors):
+def check_file(path, rel, errors, marked_lines=None):
     """Returns the number of marked regions in the file."""
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     regions = []  # (comment_start, begin, end), zero-based line numbers
@@ -79,6 +79,9 @@ def check_file(path, rel, errors):
             open_begin = None
     if open_begin is not None:
         errors.append(f"{rel}:{open_begin + 1}: TUREEN_UNSAFE_BEGIN without END")
+    if marked_lines is not None and not errors:
+        for _, begin, end in regions:
+            marked_lines.update(range(begin + 2, end + 1))  # one-based, strictly inside
     if rel in DEFINITION_FILES:
         return len(regions)
     for i, line in enumerate(lines):

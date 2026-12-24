@@ -306,6 +306,7 @@ fi
 
 if has safety; then
   log "C++ safety profile: Clang Layer 1 warnings and clang-tidy"
+  python3 "$SRC/../scripts/check-unsafe-markers.py"
   python3 "$HERE/test_safety_report.py"
   [ "${SKIP_DEPS:-0}" = 1 ] || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends clang-tidy >/dev/null
   clang-tidy --version

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize safety diagnostics. Fail on compiler findings in migrated code.
+"""Require clean compiler diagnostics and tidy checks outside approved boundaries.
 
   safety_report.py tidy-files BUILD_DIR ROOT
       Prints the first-party sources in BUILD_DIR/compile_commands.json,
@@ -12,6 +12,7 @@
 import collections
 import json
 import re
+import runpy
 import sys
 from pathlib import Path
 
@@ -72,8 +73,21 @@ def report(root, logs):
     print("\nFirst-party locations")
     for source, line, column, name in sorted(unique):
         print(f"{source}:{line}:{column} [{name}]")
-    blocking = sum(name.startswith(("-W", "clang-diagnostic-")) for _, _, _, name in unique)
-    print(f"\nBlocking first-party compiler findings: {blocking}")
+    markers = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check-unsafe-markers.py"))
+    marked = {}
+    blocking = 0
+    for source, line, column, name in sorted(unique):
+        if source not in marked:
+            marked[source] = set()
+            if (root / source).is_file():
+                markers["check_file"](root / source, source, [], marked[source])
+        # Only ABI-specific tidy rules may be justified by a marker. Compiler,
+        # analyzer and bugprone findings always block, including inside markers.
+        if name in {"cppcoreguidelines-pro-type-reinterpret-cast", "cppcoreguidelines-owning-memory"} and line in marked[source]:
+            continue
+        blocking += 1
+        print(f"Blocking: {source}:{line}:{column} [{name}]")
+    print(f"\nBlocking first-party findings: {blocking}")
     return int(blocking > 0)
 
 
