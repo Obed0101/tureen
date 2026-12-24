@@ -199,7 +199,10 @@ struct ArchiveEntry {
 template <size_t Width>
 std::array<char, Width> octal(uint64_t v) {
   std::array<char, Width> field{};
-  std::snprintf(field.data(), field.size(), "%0*llo", static_cast<int>(Width - 1), static_cast<unsigned long long>(v));
+  for (size_t i = Width - 1; i > 0; --i) {
+    field[i - 1] = static_cast<char>('0' + (v & 7));
+    v >>= 3;
+  }
   return field;
 }
 
@@ -219,6 +222,12 @@ std::optional<std::string> tar_gz(std::vector<ArchiveEntry> entries, uint64_t mt
       name = name.substr(cut + 1);
     }
     bool dir = !e.name.empty() && e.name.back() == '/';
+    // The size and timestamp fields each hold eleven octal digits and NUL.
+    constexpr uint64_t max_field = (uint64_t{1} << 33) - 1;
+    if (mtime > max_field || (!dir && e.data.size() > max_field)) {
+      error = "size or timestamp too large for tar: " + e.name;
+      return std::nullopt;
+    }
     auto put = [&](size_t at, const auto &field) {
       for (char c : field) h.at(at++) = c;
     };
