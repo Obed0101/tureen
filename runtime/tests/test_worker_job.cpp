@@ -1,9 +1,19 @@
 // Check admission before a job can write anything to the store.
 #include <cstdio>
 #include "worker_job.h"
+#include "../src/safety/certificate_time.h"
+#include <memory>
 
 int main() {
   using namespace tureen::cli::worker;
+  using tureen::safety::certificate_current;
+  std::unique_ptr<X509, decltype(&X509_free)> cert(X509_new(), X509_free);
+  constexpr std::time_t start = 1700000000;
+  if (!cert || certificate_current(nullptr, start) || certificate_current(cert.get(), start)) return 1;
+  if (!ASN1_TIME_set(X509_getm_notAfter(cert.get()), start + 60) || certificate_current(cert.get(), start)) return 1;
+  if (!ASN1_TIME_set(X509_getm_notBefore(cert.get()), start)) return 1;
+  if (certificate_current(cert.get(), start - 1) || !certificate_current(cert.get(), start) ||
+      !certificate_current(cert.get(), start + 59) || certificate_current(cert.get(), start + 60)) return 1;
   const std::string prefix = R"({"protocol":"tureen-worker/1","target":"linux-x64","profile":"","sign":false,"files":[)";
   auto file = [](std::string name, std::string size) {
     return "{\"path\":\"" + name + "\",\"hash\":\"" + std::string(64, '0') + "\",\"size\":" + size + "}";

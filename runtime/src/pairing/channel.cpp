@@ -19,6 +19,7 @@
 #include <iterator>
 #include <string_view>
 #include "../safety/checked.h"
+#include "../safety/certificate_time.h"
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -187,8 +188,7 @@ int verify(X509_STORE_CTX *store, void *) {
   auto *key = leaf ? X509_get0_pubkey(leaf) : nullptr;
   X509_STORE_CTX_set_error(store, X509_V_ERR_CERT_REJECTED);
   if (!v || !p256(key) || X509_NAME_cmp(X509_get_issuer_name(leaf), X509_get_subject_name(leaf)) != 0 ||
-      X509_cmp_time(X509_get0_notBefore(leaf), nullptr) != -1 ||
-      X509_cmp_time(X509_get0_notAfter(leaf), nullptr) != 1 ||
+      !safety::certificate_current(leaf) ||
       X509_verify(leaf, key) != 1) return 0;
   v->pin = spki(leaf);
   if (v->pin.empty() || !v->allow(v->pin)) return 0;
