@@ -1213,14 +1213,14 @@ std::map<std::string, std::string> stubs(const std::string &module, const std::v
     S fn = c.op.substr(module.size()+1), tsfn = js_reserved(fn) ? fn + "Op" : fn, perm = module + ":" + kebab(c.name);
     if (perms.get(perm)) continue;
     perms.set(perm, str("Call " + c.name + ", ported from " + c.file + "."));
-    V params = V::object(), props = V::object(), required = V::array();
+    V params = V::object(), param_props = V::object(), required = V::array();
     params.set("type", str("object"));
     for (const auto &p : c.params) {
-      if (!p.injected.empty() || props.get(p.js)) continue;
-      props.set(p.js, p.schema);
+      if (!p.injected.empty() || param_props.get(p.js)) continue;
+      param_props.set(p.js, p.schema);
       if (!p.optional) required.push(str(p.js));
     }
-    params.set("properties", props);
+    params.set("properties", param_props);
     if (!required.items().empty()) params.set("required", required);
     V op = V::object();
     op.set("op", str(c.op));

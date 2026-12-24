@@ -6,9 +6,12 @@ runtime/src/safety/checked.h 4
 runtime/src/safety/handle.h 2
 runtime/src/core/asset_file.cpp 1
 runtime/src/core/ops.cpp 1
+runtime/src/core/ops.h 1
 runtime/src/safety/byte_view.h 2
 runtime/src/modules/desktop_modules.cpp 1
 runtime/src/modules/update_slots.h 2
+runtime/src/modules/updater_module.cpp 1
+runtime/src/pairing/protocol.cpp 1
 runtime/src/pal/android/host.cpp 1
 runtime/src/pal/linux/pal_gtk_modules.cpp 1
 runtime/src/pal/linux/pal_gtk.cpp 1

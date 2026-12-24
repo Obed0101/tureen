@@ -782,7 +782,7 @@ G_DEFINE_TYPE(TureenSchemeStream, tureen_scheme_stream, G_TYPE_INPUT_STREAM)
 TUREEN_UNSAFE_END();
 
 static void tureen_scheme_stream_finalize(GObject *object) {
-  auto *s = reinterpret_cast<TureenSchemeStream *>(object);
+  auto *s = G_TYPE_CHECK_INSTANCE_CAST(object, tureen_scheme_stream_get_type(), TureenSchemeStream);
   if (s->release) {
     s->release(s->ctx);
     s->release = nullptr;
@@ -793,7 +793,7 @@ static void tureen_scheme_stream_finalize(GObject *object) {
 
 static gssize tureen_scheme_stream_read_fn(GInputStream *stream, void *buffer, gsize count, GCancellable *cancellable,
                                            GError **error) {
-  auto *s = reinterpret_cast<TureenSchemeStream *>(stream);
+  auto *s = G_TYPE_CHECK_INSTANCE_CAST(stream, tureen_scheme_stream_get_type(), TureenSchemeStream);
   if (g_cancellable_set_error_if_cancelled(cancellable, error)) return -1;
   if (!buffer && count) {
     g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "null buffer");

@@ -165,13 +165,14 @@ Cert certificate(EVP_PKEY *key, const std::string &role) {
   Owner<BIGNUM, BN_free> number(BN_bin2bn(serial.data(), static_cast<int>(serial.size()), nullptr));
   // OpenSSL 4 returns a const subject; build the name and let the setters copy it.
   Owner<X509_NAME, X509_NAME_free> name(X509_NAME_new());
+  const std::vector<unsigned char> common_name(role.begin(), role.end());
   if (!name || !number || !BN_to_ASN1_INTEGER(number.get(), X509_get_serialNumber(cert.get())) ||
       X509_set_version(cert.get(), 2) != 1 ||
       !X509_gmtime_adj(X509_getm_notBefore(cert.get()), -300) ||
       !X509_gmtime_adj(X509_getm_notAfter(cert.get()), 86400L * 30) ||
       X509_set_pubkey(cert.get(), key) != 1 ||
-      X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC,
-                                 reinterpret_cast<const unsigned char *>(role.c_str()), -1, -1, 0) != 1 ||
+      X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC, common_name.data(),
+                                 static_cast<int>(common_name.size()), -1, 0) != 1 ||
       X509_set_subject_name(cert.get(), name.get()) != 1 || X509_set_issuer_name(cert.get(), name.get()) != 1 || X509_sign(cert.get(), key, EVP_sha256()) <= 0) return {};
   return cert;
 }

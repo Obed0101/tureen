@@ -36,6 +36,35 @@ class SafetyReportTest(unittest.TestCase):
                     log.write_text(f"{root / source}:3:1: warning: example [{check}]\n")
                     self.assertEqual(safety_report.report(root, [log]), 1)
 
+    def test_marker_does_not_exempt_adjacent_lines_or_bugs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "runtime/src/example.cpp"
+            source.parent.mkdir(parents=True)
+            source.write_text('void f() {\n// SAFETY: borrowed ABI\nTUREEN_UNSAFE_BEGIN("ABI");\n'
+                              'borrow();\nTUREEN_UNSAFE_END();\nother();\n}\n')
+            log = root / "diagnostics.log"
+            abi = "cppcoreguidelines-pro-type-reinterpret-cast"
+            for line, check, result in ((4, abi, 0), (6, abi, 1), (4, "bugprone-unused-return-value", 1),
+                                        (4, "cppcoreguidelines-pro-bounds-pointer-arithmetic", 1),
+                                        (4, "-Wthread-safety", 1)):
+                with self.subTest(line=line, check=check), contextlib.redirect_stdout(io.StringIO()):
+                    log.write_text(f"{source}:{line}:1: warning: example [{check}]\n")
+                    self.assertEqual(safety_report.report(root, [log]), result)
+
+    def test_checked_span_arithmetic_requires_a_marked_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "runtime/src/safety/checked.h"
+            source.parent.mkdir(parents=True)
+            source.write_text('// SAFETY: checked offset\nTUREEN_UNSAFE_BEGIN("offset");\n'
+                              'return p + i;\nTUREEN_UNSAFE_END();\nreturn p + j;\n')
+            log = root / "diagnostics.log"
+            for line, expected in ((3, 0), (5, 1)):
+                with self.subTest(line=line), contextlib.redirect_stdout(io.StringIO()):
+                    log.write_text(f"{source}:{line}:1: warning: example [cppcoreguidelines-pro-bounds-pointer-arithmetic]\n")
+                    self.assertEqual(safety_report.report(root, [log]), expected)
+
     def test_empty_diagnostics(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(safety_report.report(Path.cwd(), []), 0)

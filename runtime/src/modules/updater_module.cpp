@@ -363,7 +363,13 @@ bool make_stage(const fs::path &base, fs::path &out) {
 bool write_new_file(const fs::path &path, const std::string &body) {
   // A buffered write may fail only at close. Preserve that error as well.
   bool closed = false;
-  auto close = [&closed](FILE *file) { closed = std::fclose(file) == 0; };
+  auto close = [&closed](FILE *file) {
+    // SAFETY: the unique_ptr transfers its sole FILE ownership to fclose.
+    // The captured status outlives the deleter, including on early returns.
+    TUREEN_UNSAFE_BEGIN("close an exclusively owned C file stream");
+    closed = std::fclose(file) == 0;
+    TUREEN_UNSAFE_END();
+  };
   using File = std::unique_ptr<FILE, decltype(close)>;
 #if defined(_WIN32)
   File out(_wfopen(path.c_str(), L"wbx"), close);

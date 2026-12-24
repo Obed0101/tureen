@@ -84,11 +84,14 @@ struct PermissionSpec {
   const char *description;
 };
 
-// Generated tables.
+// SAFETY: opgen defines these immutable arrays and their matching counts
+// in one translation unit. Consumers use operations() and permissions().
+TUREEN_UNSAFE_BEGIN("generated operation table declarations");
 extern const OpSpec kOps[];
 extern const size_t kOpCount;
 extern const PermissionSpec kPermissions[];
 extern const size_t kPermissionCount;
+TUREEN_UNSAFE_END();
 
 safety::Span<const OpSpec> operations();
 safety::Span<const PermissionSpec> permissions();

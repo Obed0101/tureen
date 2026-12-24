@@ -659,9 +659,9 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
     if (const store::FileRef *n = art->file("THIRD_PARTY_NOTICES.txt")) {
       const std::string notices_tmp = join_path(stage, ".notices.tmp");
       if (!st->materialize(*n, notices_tmp, e)) return report(e, json_out);
-      auto text = read_file(notices_tmp, 1u << 20);
-      if (!text) return report({"E_IO", "cannot read THIRD_PARTY_NOTICES.txt", "", kFailure}, json_out);
-      notices = std::move(*text);
+      auto notice_text = read_file(notices_tmp, 1u << 20);
+      if (!notice_text) return report({"E_IO", "cannot read THIRD_PARTY_NOTICES.txt", "", kFailure}, json_out);
+      notices = std::move(*notice_text);
       fs::remove(notices_tmp, ec);
     }
     Error staging;

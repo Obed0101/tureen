@@ -1951,7 +1951,7 @@ void Responder::on_cancel(std::function<void()> fn) const {
 Runtime::Runtime(Limits limits) : limits_(limits), impl_(std::make_unique<RuntimeImpl>()) {
   impl_->rt = this;
   impl_->lim = limits_;
-  impl_->bridge.assign(pal_bytes(tureen_bridge_js, tureen_bridge_js_len));
+  impl_->bridge.assign(pal_bytes(&tureen_bridge_js[0], tureen_bridge_js_len));
   impl_->authorize = [](uint64_t, std::string_view) { return true; };
   impl_->last_window_closed = [this] { quit(impl_->pending_quit_code.value_or(0)); };
   impl_->pool = std::make_unique<TaskPool>(limits_.pool_threads, limits_.pool_queue);

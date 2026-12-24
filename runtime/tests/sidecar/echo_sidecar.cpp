@@ -106,7 +106,7 @@ struct OutputStream {
 
 struct Sidecar {
   std::map<uint32_t, OutputStream> outputs;
-  std::map<uint32_t, std::string> inputs;
+  std::map<uint64_t, std::string> inputs;
   std::map<uint32_t, uint32_t> input_last_seq;
   std::map<uint32_t, uint32_t> input_expected;
   std::map<uint64_t, std::string> hanging;

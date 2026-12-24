@@ -236,8 +236,8 @@ int explain(const Options &o) {
       std::fprintf(stderr, "tureen permissions: %s\n", pe.message.c_str());
       return 3;
     }
-    if (const auto *pe = cat.find(name)) {
-      spec = &pe->spec;
+    if (const auto *entry = cat.find(name)) {
+      spec = &entry->spec;
       origin = "plugin:" + std::string(spec->module);
     }
   }
