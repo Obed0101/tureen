@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "tureen/pal.h"
+#include "../post_main.h"
 
 extern UIWindowScene *tureen_ios_scene();
 extern int tureen_ios_application_main();
@@ -173,6 +174,12 @@ static tureen_window *window_for_view(WKWebView *view) {
 @end
 
 static TureenSchemeHandler *g_scheme_handler;
+bool tureen::pal::post_owned(std::function<void()> call) {
+  if (g_stopped || !call) return false;
+  dispatch_async(dispatch_get_main_queue(), ^{ call(); });
+  return true;
+}
+
 extern "C" {
 tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {
   if (!cb || !cb->on_message || !cb->on_scheme || !cb->on_navigate || !cb->on_close || !cb->on_document)

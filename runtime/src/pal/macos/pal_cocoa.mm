@@ -499,6 +499,14 @@ static TureenAppDelegate *g_app_delegate = nil;
 
 static TureenSchemeHandler *g_scheme_handler;
 
+#include "../post_main.h"
+
+bool tureen::pal::post_owned(std::function<void()> call) {
+  if (g_stopped || !call) return false;
+  dispatch_async(dispatch_get_main_queue(), ^{ call(); });
+  return true;
+}
+
 extern "C" {
 
 tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {

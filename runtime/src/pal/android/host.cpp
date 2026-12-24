@@ -10,7 +10,8 @@
 #include <limits>
 #include <map>
 #include <memory>
-#include <mutex>
+#include "../post_main.h"
+#include "../../safety/sync.h"
 #include <optional>
 #include <string>
 #include <string_view>
@@ -195,24 +196,31 @@ std::unique_ptr<tureen::Runtime> runtime;
 // Replies the runtime has not sent yet. The runtime holds the raw pointer
 // only as a key; tureen_pal_reply checks it here before any use.
 tureen::android::PendingReplies<tureen_reply> pending;
-std::mutex queue_lock;
-// The argument is the caller's (include/tureen/pal.h); it is never
-// dereferenced here, only passed back to fn.
-std::map<uint64_t, std::pair<tureen_main_fn, void *>> queue;
-uint64_t serial;
+tureen::safety::Mutex queue_lock;
+using Task = std::function<void()>;
+std::map<uint64_t, Task> queue TUREEN_GUARDED_BY(queue_lock);
+uint64_t serial TUREEN_GUARDED_BY(queue_lock) = 0;
 
 const uint8_t *abi_data(std::string_view s) { return reinterpret_cast<const uint8_t *>(s.data()); }
 
-uint64_t schedule(uint32_t delay, tureen_main_fn fn, void *arg) {
+uint64_t schedule(uint32_t delay, Task task) {
   tureen::android::jni::AttachedEnv attached;
   JNIEnv *env = attached.get();
   if (!env) return 0;
-  std::lock_guard<std::mutex> guard(queue_lock);
-  uint64_t id = ++serial;
-  queue.emplace(id, std::make_pair(fn, arg));
+  uint64_t id;
+  {
+    tureen::safety::MutexLock guard(queue_lock);
+    if (serial == static_cast<uint64_t>(std::numeric_limits<jlong>::max())) return 0;
+    id = ++serial;
+    queue.emplace(id, std::move(task));
+  }
   auto method = env->GetStaticMethodID(cls, "schedule", "(JJ)Z");
   bool ok = method && env->CallStaticBooleanMethod(cls, method, static_cast<jlong>(id), static_cast<jlong>(delay));
-  if (!ok) queue.erase(id);
+  if (!ok) {
+    tureen::safety::MutexLock guard(queue_lock);
+    auto entry = queue.extract(id);
+    if (entry) task = std::move(entry.mapped());
+  }
   return ok ? id : 0;
 }
 bool owner(JNIEnv *env, jobject self) {
@@ -298,15 +306,15 @@ JNI_HOST(void, stop)(JNIEnv *env, jobject self) {
   activity.reset();
 }
 JNI_HOST(void, dispatch)(JNIEnv *, jclass, jlong id) {
-  std::pair<tureen_main_fn, void *> task;
+  Task task;
   {
-    std::lock_guard<std::mutex> guard(queue_lock);
+    tureen::safety::MutexLock guard(queue_lock);
     auto it = queue.find(static_cast<uint64_t>(id));
     if (it == queue.end()) return;
-    task = it->second;
+    task = std::move(it->second);
     queue.erase(it);
   }
-  if (task.first) task.first(task.second);
+  if (task) task();
 }
 JNI_HOST(void, document)(JNIEnv *env, jobject self) {
   if (owner(env, self)) callbacks.on_document(callbacks.ctx, &window);
@@ -341,14 +349,25 @@ int tureen_pal_run() { return -1; } // Activity-driven, no nested loop
 void tureen_pal_quit(int) {
   if (activity) ui->CallVoidMethod(activity.get(), ui->GetMethodID(cls, "finish", "()V"));
 }
-tureen_status tureen_pal_post_main(tureen_main_fn fn, void *arg) {
-  return schedule(0, fn, arg) ? TUREEN_OK : TUREEN_ERROR;
+bool tureen::pal::post_owned(std::function<void()> call) {
+  return call && schedule(0, std::move(call)) != 0;
 }
-uint64_t tureen_pal_timer_start(uint32_t ms, tureen_main_fn fn, void *arg) { return schedule(ms, fn, arg); }
+tureen_status tureen_pal_post_main(tureen_main_fn fn, void *arg) {
+  if (!fn) return TUREEN_INVALID_ARGUMENT;
+  return tureen::pal::post_owned([fn, arg] { fn(arg); }) ? TUREEN_OK : TUREEN_ERROR;
+}
+uint64_t tureen_pal_timer_start(uint32_t ms, tureen_main_fn fn, void *arg) {
+  return fn ? schedule(ms, [fn, arg] { fn(arg); }) : 0;
+}
 void tureen_pal_timer_cancel(uint64_t timer) {
-  std::lock_guard<std::mutex> guard(queue_lock);
-  if (queue.erase(timer))
-    ui->CallStaticVoidMethod(cls, ui->GetStaticMethodID(cls, "cancel", "(J)V"), static_cast<jlong>(timer));
+  Task discarded;
+  {
+    tureen::safety::MutexLock guard(queue_lock);
+    auto entry = queue.extract(timer);
+    if (!entry) return;
+    discarded = std::move(entry.mapped());
+  }
+  ui->CallStaticVoidMethod(cls, ui->GetStaticMethodID(cls, "cancel", "(J)V"), static_cast<jlong>(timer));
 }
 int64_t tureen_pal_now_ns() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();

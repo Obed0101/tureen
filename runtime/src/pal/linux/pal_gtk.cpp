@@ -23,6 +23,7 @@
 #include "async_ops.h"
 #include "pal_gtk_internal.h"
 #include "tureen/pal.h"
+#include "../post_main.h"
 #include "window_registry.h"
 
 using WindowId = tureen::safety::Handle<tureen_window>;
@@ -340,6 +341,15 @@ int tureen_gtk_request_quit(void) {
 
 tureen_window *tureen_gtk_window_from_context(gpointer ctx) { return window_from(ctx); }
 
+bool tureen::pal::post_owned(std::function<void()> call) {
+  if (g_stopped || !call) return false;
+  auto *token = g_sources.add(std::move(call));
+  if (!token) return false;
+  if (g_idle_add_full(G_PRIORITY_DEFAULT, post_fire, token, source_destroy)) return true;
+  source_destroy(token);
+  return false;
+}
+
 extern "C" {
 
 tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {
@@ -369,14 +379,7 @@ void tureen_pal_quit(int code) {
 
 tureen_status tureen_pal_post_main(tureen_main_fn fn, void *arg) {
   if (!fn) return TUREEN_INVALID_ARGUMENT;
-  if (g_stopped) return TUREEN_ERROR;
-  auto *token = g_sources.add([fn, arg] { fn(arg); });
-  if (!token) return TUREEN_ERROR;
-  if (!g_idle_add_full(G_PRIORITY_DEFAULT, post_fire, token, source_destroy)) {
-    source_destroy(token);
-    return TUREEN_ERROR;
-  }
-  return TUREEN_OK;
+  return tureen::pal::post_owned([fn, arg] { fn(arg); }) ? TUREEN_OK : TUREEN_ERROR;
 }
 
 uint64_t tureen_pal_timer_start(uint32_t ms, tureen_main_fn fn, void *arg) {

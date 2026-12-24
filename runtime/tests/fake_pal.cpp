@@ -1,4 +1,5 @@
 #include "fake_pal.h"
+#include "../src/pal/post_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -69,7 +70,8 @@ uint64_t g_next_timer = 1;
 // while the test process runs its static destructors at exit.
 std::mutex &g_m = *new std::mutex;
 std::condition_variable &g_cv = *new std::condition_variable;
-std::deque<std::pair<tureen_main_fn, void *>> &g_posted = *new std::deque<std::pair<tureen_main_fn, void *>>;
+using Posted = std::deque<std::function<void()>>;
+Posted &g_posted = *new Posted;
 int g_quit = -1;
 std::function<void()> g_snapshot_completion;
 bool g_scheme = false;
@@ -128,9 +130,10 @@ void reset() {
   g_replies.clear();
   g_responses.clear();
   g_timers.clear();
+  Posted discarded;
   {
     std::lock_guard<std::mutex> l(g_m);
-    g_posted.clear();
+    discarded.swap(g_posted);
   }
   g_quit = -1;
   g_scheme = false;
@@ -189,13 +192,13 @@ std::optional<Response> response(int t) {
 }
 
 void drain_once(int wait_ms) {
-  std::deque<std::pair<tureen_main_fn, void *>> batch;
+  Posted batch;
   {
     std::unique_lock<std::mutex> l(g_m);
     g_cv.wait_for(l, std::chrono::milliseconds(wait_ms), [] { return !g_posted.empty(); });
     batch.swap(g_posted);
   }
-  for (auto &p : batch) p.first(p.second);
+  for (auto &call : batch) call();
 }
 
 void advance(uint32_t ms) {
@@ -321,6 +324,16 @@ void add_screen(int x, int y, int width, int height) { g_screens.push_back(Rect{
 
 }  // namespace fake
 
+bool tureen::pal::post_owned(std::function<void()> call) {
+  if (!call) return false;
+  {
+    std::lock_guard<std::mutex> l(g_m);
+    g_posted.push_back(std::move(call));
+  }
+  g_cv.notify_all();
+  return true;
+}
+
 extern "C" {
 
 tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {
@@ -331,12 +344,8 @@ tureen_status tureen_pal_init(const tureen_pal_callbacks *cb) {
 int tureen_pal_run(void) { return g_quit < 0 ? 0 : g_quit; }
 void tureen_pal_quit(int code) { g_quit = code; }
 tureen_status tureen_pal_post_main(tureen_main_fn fn, void *arg) {
-  {
-    std::lock_guard<std::mutex> l(g_m);
-    g_posted.emplace_back(fn, arg);
-  }
-  g_cv.notify_all();
-  return TUREEN_OK;
+  if (!fn) return TUREEN_INVALID_ARGUMENT;
+  return tureen::pal::post_owned([fn, arg] { fn(arg); }) ? TUREEN_OK : TUREEN_ERROR;
 }
 uint64_t tureen_pal_timer_start(uint32_t ms, tureen_main_fn fn, void *arg) {
   uint64_t id = g_next_timer++;

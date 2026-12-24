@@ -739,6 +739,21 @@ TEST(dev_origin) {
   CHECK(!fake::navigate_allowed(f.w, "http://127.0.0.1:5173.evil/"));
 }
 
+TEST(discarded_main_task_releases_captures_without_running) {
+  fake::reset();
+  auto value = std::make_shared<int>(0);
+  std::weak_ptr<int> weak = value;
+  bool ran = false;
+  CHECK(!Runtime::post_main({}));
+  CHECK(Runtime::post_main([value, &ran] { ++*value; ran = true; }));
+  value.reset();
+  CHECK(!weak.expired());
+  fake::reset();
+  CHECK(weak.expired());
+  fake::drain_once(0);
+  CHECK(!ran);
+}
+
 TEST(snapshot_rejects_replayed_completions) {
   Fixture f;
   int delivered = 0;
