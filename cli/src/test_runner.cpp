@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string_view>
+#include <array>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <thread>
@@ -61,15 +62,15 @@ struct Session {
     std::vector<std::string> argv={"/usr/bin/env","HOME="+dir,"XDG_CONFIG_HOME="+dir+"/config",
         "XDG_DATA_HOME="+dir+"/data","XDG_CACHE_HOME="+dir+"/cache","TUREEN_TEST_MODE="+mode,
         "XDG_RUNTIME_DIR="+dir,"TMPDIR="+dir,"TUREEN_DEV_URL=","TUREEN_DEV_RUNTIME="+*runtime};
-    if (!std::getenv("XAUTHORITY") && std::getenv("HOME"))
-      argv.push_back("XAUTHORITY="+std::string(std::getenv("HOME"))+"/.Xauthority");
+    if (const char *home = std::getenv("HOME"); home && !std::getenv("XAUTHORITY"))
+      argv.push_back("XAUTHORITY="+std::string(home)+"/.Xauthority");
     auto exe=self_exe();
     if(exe.empty()) exe=which("tureen").value_or("");
     if(exe.empty()) {err={"E_ENVIRONMENT","cannot locate the CLI executable","",kEnvironment};return false;}
     // EOF also supervises SIGKILL: a detached session cannot outlive
     // its test runner just because C++ destructors did not run.
-    int fd[2];
-    if (pipe(fd) < 0) {
+    std::array<int, 2> fd{};
+    if (pipe(fd.data()) < 0) {
       err={"E_IO","cannot supervise test session","",kEnvironment};
       return false;
     }

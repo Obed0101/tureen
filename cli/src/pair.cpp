@@ -95,7 +95,7 @@ bool gather(int dir,std::string prefix,Snapshot &snap,bool contents,int depth=0)
     snap.stamps[path]={st.st_mtim.tv_sec*1000000000LL+st.st_mtim.tv_nsec,st.st_size};
     if(!contents)continue;
     std::string data(st.st_size,'\0');size_t off=0;
-    while(off<data.size()){auto got=read(f.n,data.data()+off,data.size()-off);if(got<=0)return false;off+=got;}
+    while(off<data.size()){auto got=read(f.n,&data[off],data.size()-off);if(got<=0)return false;off+=got;}
     blake3_hasher h;blake3_hasher_init(&h);blake3_hasher_update(&h,data.data(),data.size());
     std::string hash(32,'\0');blake3_hasher_finalize(&h,(uint8_t*)hash.data(),32);
     snap.files.push_back({path,pack::Encoding::Stored,std::move(data),off,std::move(hash)});

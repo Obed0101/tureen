@@ -54,7 +54,7 @@ std::string bounded_file(const std::string &path, size_t max) {
           static_cast<uint64_t>(st.st_size) <= max, "unreadable or oversize worker input");
   std::string s(static_cast<size_t>(st.st_size), '\0');
   for (size_t off = 0; off < s.size();) {
-    ssize_t n = read(f.fd, s.data() + off, s.size() - off);
+    ssize_t n = read(f.fd, &s[off], s.size() - off);
     require(n > 0, "file changed during build");
     off += n;
   }

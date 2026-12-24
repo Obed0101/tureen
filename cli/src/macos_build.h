@@ -9,6 +9,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -116,10 +117,10 @@ inline bool stage_app(const Manifest &m, const std::string &project, const std::
 inline bool macho_file(const std::string &path) {
   std::FILE *f = std::fopen(path.c_str(), "rb");
   if (!f) return false;
-  unsigned char b[4] = {};
-  size_t n = std::fread(b, 1, sizeof b, f);
+  std::array<unsigned char, 4> b{};
+  size_t n = std::fread(b.data(), 1, b.size(), f);
   std::fclose(f);
-  if (n != sizeof b) return false;
+  if (n != b.size()) return false;
   const auto u = [&](unsigned char x, unsigned char y, unsigned char z, unsigned char w) {
     return b[0] == x && b[1] == y && b[2] == z && b[3] == w;
   };
@@ -182,8 +183,8 @@ inline bool run_tool(const std::vector<std::string> &argv, int &status, std::str
     error = "empty command";
     return false;
   }
-  int fds[2];
-  if (::pipe(fds) != 0) {
+  std::array<int, 2> fds{};
+  if (::pipe(fds.data()) != 0) {
     error = "cannot create a pipe";
     return false;
   }

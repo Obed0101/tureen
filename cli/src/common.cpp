@@ -3,6 +3,7 @@
 #include "ui.h"
 
 #include <cctype>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -191,7 +192,7 @@ bool write_file(const std::string &path, const std::string &data, bool exclusive
   if (fd < 0) return false;
   size_t off = 0;
   while (off < data.size()) {
-    ssize_t n = ::write(fd, data.data() + off, data.size() - off);
+    ssize_t n = ::write(fd, &data[off], data.size() - off);
     if (n <= 0) {
       ::close(fd);
       return false;
@@ -455,8 +456,8 @@ int run_capture(const std::vector<std::string> &argv, std::string &out, int time
   return timed_out ? -1 : static_cast<int>(code);
 #else
   if (argv.empty()) return -1;
-  int pipefd[2];
-  if (::pipe(pipefd) != 0) return -1;
+  std::array<int, 2> pipefd{};
+  if (::pipe(pipefd.data()) != 0) return -1;
   ::fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
   ::fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
   posix_spawn_file_actions_t fa;

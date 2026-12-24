@@ -3,6 +3,7 @@
 #include "minisign.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cctype>
 #include <fcntl.h>
@@ -35,7 +36,7 @@ std::string lines(const Value &v) {
   for (const auto &x : v.items()) out += json::write(x) + "\n";
   return out;
 }
-const char *const files[] = {"summary.json","environment.json","steps.ndjson","snapshots/before.json",
+constexpr std::array<const char *, 9> files = {"summary.json","environment.json","steps.ndjson","snapshots/before.json",
   "snapshots/after.json","screenshots/failure.png","console.ndjson","ipc.ndjson","permissions.ndjson"};
 // Do not recursively unlink user data. Retire only completed, owned
 // bundles with a generated name; if Trash is unavailable, leave them.

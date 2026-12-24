@@ -78,7 +78,7 @@ class DevModules {
     if (dst.fd < 0) return fail("E_IO", "cannot stage module");
     size_t off = 0;
     while (off < data.size()) {
-      auto n = ::write(dst.fd, data.data()+off, data.size()-off);
+      auto n = ::write(dst.fd, &data[off], data.size()-off);
       if (n <= 0) break;
       off += static_cast<size_t>(n);
     }
