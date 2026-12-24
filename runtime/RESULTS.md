@@ -538,10 +538,26 @@ checks listed. They do not certify a release.
 - **VERIFIED** at `9e98910` on a disposable Linux builder: `STAGES=ios-host`
   passed seven worker tests, 4,096 seeded asset-path cases and both native
   host tests. This did not build the iOS app or run an Apple SDK.
-- **VERIFIED** physical line counts from `c1eeaf3` to `9e98910`: 9,783 to
+- **VERIFIED** at `fccb0de` on a disposable Linux builder: Android passed
+  the bridge test and four portable tests. The NDK built the arm64-v8a and
+  x86_64 libraries. The verifier checked 24 compile commands per ABI,
+  including the final `_FORTIFY_SOURCE=3` definition. Both debug APKs passed
+  signature and manifest checks. The worker lacked KVM, so installation and
+  launch were **UNVERIFIED**. Compiler flags do not establish runtime coverage.
+- **VERIFIED** at `37c47d8` ([Windows CI](https://github.com/Obed0101/tureen/actions/runs/51599663167/job/159485138284)):
+  35/35 native tests, app self-tests, the CLI build with the store, plugin
+  staging, desktop smoke tests and the update and rollback scenario passed.
+- **VERIFIED** on 2026-12-24 in isolated Linux GTK tests: a native file
+  chooser and a popup menu reproduced X11/Cairo lock-order inversions without
+  linking Tureen. Pasting the path instead of typing it let the chooser
+  return the selected file. With this driver change, TSan passed 53/53 tests
+  and five of six apps. `desktop` still failed at the popup menu. A separate
+  GTK menu reproduced the inversion without keyboard or mouse input. This
+  does not establish a false positive. The TSan gate remains unsatisfied.
+- **VERIFIED** physical line counts from `c1eeaf3` to `37c47d8`: 9,783 to
   9,837 for `runtime/src/core`, `runtime/include` and `runtime/src/js/bridge.js`
   together. Counting `runtime/src` and `runtime/include` without generated
-  sources, JS or the marker budget gives 25,540 to 27,825. Both counts use
+  sources, JS or the marker budget gives 25,540 to 27,835. Both counts use
   `git grep -h '^'` and include comments and blank lines.
 - **UNVERIFIED**: the final combined sanitizer and platform matrix, device
   behavior, independent security review and a controlled before/after
