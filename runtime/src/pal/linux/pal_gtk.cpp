@@ -776,7 +776,11 @@ struct _TureenSchemeStreamClass {
 static void tureen_scheme_stream_finalize(GObject *object);
 static void tureen_scheme_stream_class_init(TureenSchemeStreamClass *klass);
 static void tureen_scheme_stream_init(TureenSchemeStream *self);
+// SAFETY: GLib generates the type registration and instance offsets for the
+// two structures above. Their first members are the required parent types.
+TUREEN_UNSAFE_BEGIN("GLib input stream type registration");
 G_DEFINE_TYPE(TureenSchemeStream, tureen_scheme_stream, G_TYPE_INPUT_STREAM)
+TUREEN_UNSAFE_END();
 
 static void tureen_scheme_stream_finalize(GObject *object) {
   auto *s = reinterpret_cast<TureenSchemeStream *>(object);
