@@ -28,7 +28,7 @@
 using namespace tureen::safety;
 
 TEST(checked_add) {
-  CHECK(checked_add<std::uint8_t>(200, 55) == std::optional<std::uint8_t>(255));
+  CHECK(checked_add<std::uint8_t>(200, 55) == std::optional<std::uint8_t>(std::uint8_t{255}));
   CHECK(!checked_add<std::uint8_t>(200, 56));
   CHECK(checked_add<std::uint64_t>(UINT64_MAX - 1, 1) == std::optional<std::uint64_t>(UINT64_MAX));
   CHECK(!checked_add<std::uint64_t>(UINT64_MAX, 1));
