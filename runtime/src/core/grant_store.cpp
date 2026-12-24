@@ -193,7 +193,8 @@ namespace {
 int write_all(int fd, std::string_view data) {
   size_t off = 0;
   while (off < data.size()) {
-    ssize_t n = ::write(fd, data.data() + off, data.size() - off);
+    const auto tail = data.substr(off);
+    ssize_t n = ::write(fd, tail.data(), tail.size());
     if (n < 0 && errno == EINTR) continue;
     if (n <= 0) return n == 0 ? EIO : errno;
     off += static_cast<size_t>(n);

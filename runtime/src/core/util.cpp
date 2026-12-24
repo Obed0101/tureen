@@ -63,7 +63,7 @@ std::optional<std::string> normalize_asset_path(std::string_view path) {
   while (i <= p.size()) {
     size_t j = p.find('/', i);
     if (j == std::string::npos) j = p.size();
-    std::string_view seg(p.data() + i, j - i);
+    const auto seg = std::string_view(p).substr(i, j - i);
     if (seg == "..") return std::nullopt;
     if (!seg.empty() && seg != ".") {
       for (char c : seg)

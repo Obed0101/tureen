@@ -2143,8 +2143,8 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
     if (perm.size() > 2 && perm.compare(perm.size() - 2, 2, ":*") == 0) {
       std::string mod = perm.substr(0, perm.size() - 2);
       if (plugin_names.count(mod)) return true;
-      for (size_t i = 0; i < ops::kPermissionCount; i++)
-        if (mod == ops::kPermissions[i].module) return true;
+      for (const auto &entry : ops::permissions())
+        if (mod == entry.module) return true;
     }
     return false;
   };
@@ -2768,7 +2768,7 @@ tureen_status Runtime::init() {
 
 namespace {
 std::string make_window_route_token() {
-  static const char *hex = "0123456789abcdef";
+  static constexpr std::string_view hex = "0123456789abcdef";
   std::random_device rd;
   std::string out;
   out.reserve(32);
@@ -3290,13 +3290,14 @@ void Runtime::handle_dev_http(uint64_t window_id, const std::string &method, con
     std::string out_headers;
     if (mime && *mime) out_headers += std::string("Content-Type: ") + mime + "\r\n";
     if (h) {
-      for (const char *p = h; *p;) {
-        const char *nl = std::strchr(p, '\n');
-        size_t n = nl ? static_cast<size_t>(nl - p) : std::strlen(p);
-        while (n && p[n - 1] == '\r') n--;
-        if (n) out_headers.append(p, n).append("\r\n");
-        p += n + (nl ? 1 : 0);
-        if (!nl) break;
+      std::string_view remaining(h);
+      while (!remaining.empty()) {
+        const auto nl = remaining.find('\n');
+        auto line = remaining.substr(0, nl);
+        while (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (!line.empty()) out_headers.append(line).append("\r\n");
+        if (nl == std::string_view::npos) break;
+        remaining.remove_prefix(nl + 1);
       }
     }
     std::string out_body;
