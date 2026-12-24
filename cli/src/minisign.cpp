@@ -3,6 +3,7 @@
 #include <openssl/evp.h>
 
 #include <memory>
+#include <array>
 
 namespace tureen::cli::minisign {
 namespace {
@@ -58,9 +59,9 @@ std::optional<std::string> base64_decode(std::string_view s) {
   if (s.size() % 4) return std::nullopt;
   std::string out;
   for (size_t i = 0; i < s.size(); i += 4) {
-    int v[4];
+    std::array<int, 4> v{};
     int pad = 0;
-    for (int j = 0; j < 4; j++) {
+    for (size_t j = 0; j < v.size(); j++) {
       char c = s[i + j];
       if (c == '=' && i + 4 == s.size() && j >= 2) {
         v[j] = 0;
@@ -80,7 +81,7 @@ std::optional<std::string> base64_decode(std::string_view s) {
 }
 
 std::string hex(std::string_view raw) {
-  static const char *d = "0123456789abcdef";
+  constexpr std::string_view d = "0123456789abcdef";
   std::string out;
   for (unsigned char c : raw) {
     out.push_back(d[c >> 4]);

@@ -1,6 +1,10 @@
 #include "worker_tls.h"
+#include "../../runtime/src/safety/checked.h"
 
 #include <arpa/inet.h>
+#include <array>
+#include <cstring>
+#include <string_view>
 #include <openssl/core_names.h>
 #include <openssl/store.h>
 #include <stdexcept>
@@ -16,7 +20,7 @@ bool p256(EVP_PKEY *key) {
 
 int verify(X509_STORE_CTX *store, void *arg) {
   X509 *leaf = X509_STORE_CTX_get0_cert(store);
-  unsigned char digest[EVP_MAX_MD_SIZE];
+  std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
   unsigned len = 0;
   if (!leaf || !p256(X509_get0_pubkey(leaf)) ||
       X509_cmp_time(X509_get0_notBefore(leaf), nullptr) >= 0 ||
@@ -24,10 +28,10 @@ int verify(X509_STORE_CTX *store, void *arg) {
   // SHA-256 of the DER SubjectPublicKeyInfo; OpenSSL 4 returns it as const.
   unsigned char *der = nullptr;
   int der_len = i2d_X509_PUBKEY(X509_get_X509_PUBKEY(leaf), &der);
-  bool hashed = der_len > 0 && EVP_Digest(der, static_cast<size_t>(der_len), digest, &len, EVP_sha256(), nullptr) == 1;
+  bool hashed = der_len > 0 && EVP_Digest(der, static_cast<size_t>(der_len), digest.data(), &len, EVP_sha256(), nullptr) == 1;
   OPENSSL_free(der);
   if (!hashed || len != 32) return 0;
-  const char hex[] = "0123456789abcdef";
+  constexpr std::string_view hex = "0123456789abcdef";
   std::string pin;
   for (unsigned i = 0; i < len; ++i) {
     pin += hex[digest[i] >> 4];
@@ -36,13 +40,12 @@ int verify(X509_STORE_CTX *store, void *arg) {
   return pin == *static_cast<const std::string *>(arg);
 }
 
-void read_exact(SSL *s, void *out, size_t n) {
-  auto p = static_cast<char *>(out);
-  while (n) {
-    size_t got;
-    if (!SSL_read_ex(s, p, n, &got) || !got) throw std::runtime_error("worker read failed");
-    p += got;
-    n -= got;
+void read_exact(SSL *s, safety::Span<char> remaining) {
+  while (!remaining.empty()) {
+    size_t got = 0;
+    if (!SSL_read_ex(s, remaining.data(), remaining.size(), &got) || !got || got > remaining.size())
+      throw std::runtime_error("worker read failed");
+    remaining = safety::subspan(remaining, got, remaining.size() - got);
   }
 }
 }
@@ -90,12 +93,14 @@ void send_frame(SSL *s, const std::string &data) {
     throw std::runtime_error("worker write failed");
 }
 std::string receive_frame(SSL *s, size_t limit) {
+  std::array<char, sizeof(uint32_t)> header{};
+  read_exact(s, header);
   uint32_t n;
-  read_exact(s, &n, sizeof(n));
+  std::memcpy(&n, header.data(), sizeof n);
   n = ntohl(n);
   if (n > limit) throw std::runtime_error("oversize worker frame");
   std::string data(n, '\0');
-  read_exact(s, data.data(), n);
+  read_exact(s, data);
   return data;
 }
 }

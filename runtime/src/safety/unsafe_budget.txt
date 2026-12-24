@@ -16,3 +16,6 @@ runtime/apps/common/arguments.h 1
 runtime/apps/common/app.h 1
 runtime/apps/devruntime/main.cpp 1
 runtime/apps/devruntime/dev_asset_server.cpp 2
+cli/src/build.cpp 1
+cli/src/common.cpp 1
+cli/src/migrate_shims.cpp 1

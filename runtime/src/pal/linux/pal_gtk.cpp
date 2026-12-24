@@ -246,7 +246,7 @@ bool present(tureen_window *w) { return g_windows.find(w) && w->win; }
 // GTK CSS wants rgba(r,g,b,a); the PAL boundary uses "#RRGGBB" or
 // "#RRGGBBAA". Returns an empty string for an invalid value.
 std::string css_color(const char *text) {
-  if (!text || text[0] != '#') return {};
+  if (!text || *text != '#') return {};
   const std::string_view color(text);
   size_t n = color.size();
   if (n != 7 && n != 9) return {};
@@ -262,7 +262,7 @@ std::string css_color(const char *text) {
       if (d < 0) return {};
       x = x * 16 + d;
     }
-    v[(i - 1) / 2] = x;
+    v.at((i - 1) / 2) = x;
   }
   return "rgba(" + std::to_string(v[0]) + "," + std::to_string(v[1]) + "," + std::to_string(v[2]) + "," +
          std::to_string(v[3] / 255.0) + ")";
@@ -314,9 +314,8 @@ void clamp_position(int *x, int *y, int width, int height) {
   if (*y > ay + ah - height) *y = std::max(ay, ay + ah - height);
 }
 
-gboolean on_configure(GtkWidget *widget, GdkEvent *event, gpointer data) {
+gboolean on_configure(GtkWidget *widget, GdkEventConfigure *c, gpointer data) {
   auto *w = window_from(data);
-  auto *c = reinterpret_cast<GdkEventConfigure *>(event);
   if (w && c) {
     w->last_x = c->x;
     w->last_y = c->y;
@@ -465,7 +464,8 @@ tureen_status tureen_pal_window_create(const tureen_window_desc *d, tureen_windo
   g_object_set_data(G_OBJECT(view), "tureen-window", ctx);
   g_signal_connect(view, "decide-policy", G_CALLBACK(on_decide_policy), ctx);
   g_signal_connect(view, "load-changed", G_CALLBACK(on_load_changed), ctx);
-  if ((w->initial_load = d->initial_load))
+  w->initial_load = d->initial_load;
+  if (w->initial_load)
     g_signal_connect(view, "load-failed", G_CALLBACK(on_load_failed), ctx);
   g_signal_connect(view, "permission-request", G_CALLBACK(on_permission), ctx);
 
@@ -715,10 +715,10 @@ void on_snapshot(GObject *view, GAsyncResult *res, gpointer data) {
 }  // namespace
 
 const char *tureen_pal_webview_version(void) {
-  static char buf[64];
-  std::snprintf(buf, sizeof buf, "WebKitGTK %u.%u.%u", webkit_get_major_version(), webkit_get_minor_version(),
-                webkit_get_micro_version());
-  return buf;
+  static const std::string version = "WebKitGTK " + std::to_string(webkit_get_major_version()) + "." +
+                                     std::to_string(webkit_get_minor_version()) + "." +
+                                     std::to_string(webkit_get_micro_version());
+  return version.c_str();
 }
 
 tureen_status tureen_pal_window_snapshot(tureen_window *w, tureen_snapshot_done done, void *ctx) {
@@ -759,9 +759,7 @@ tureen_status tureen_pal_reply(tureen_reply *token, const uint8_t *json, size_t 
   return TUREEN_OK;
 }
 
-typedef struct _TureenSchemeStream TureenSchemeStream;
-typedef struct _TureenSchemeStreamClass TureenSchemeStreamClass;
-struct _TureenSchemeStream {
+struct TureenSchemeStream {
   GInputStream parent_instance;
   tureen_scheme_read read = nullptr;
   tureen_scheme_release release = nullptr;
@@ -769,7 +767,7 @@ struct _TureenSchemeStream {
   uint64_t offset = 0;
   uint64_t length = 0;
 };
-struct _TureenSchemeStreamClass {
+struct TureenSchemeStreamClass {
   GInputStreamClass parent_class;
 };
 
@@ -871,10 +869,10 @@ tureen_status tureen_pal_scheme_body(tureen_scheme_request *token, const uint8_t
     GInputStream *in = webkit_uri_scheme_request_get_http_body(r->req);
     GByteArray *buf = g_byte_array_new();
     if (in) {
-      guint8 chunk[65536];
+      std::array<guint8, 65536> chunk;
       gssize n;
-      while ((n = g_input_stream_read(in, chunk, sizeof chunk, nullptr, nullptr)) > 0) {
-        g_byte_array_append(buf, chunk, static_cast<guint>(n));
+      while ((n = g_input_stream_read(in, chunk.data(), chunk.size(), nullptr, nullptr)) > 0) {
+        g_byte_array_append(buf, chunk.data(), static_cast<guint>(n));
         if (buf->len > kMaxBody) break;
       }
       if (n < 0) r->body_ok = false;
@@ -916,7 +914,7 @@ tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *token, int 
     release(ctx);
     return TUREEN_INVALID_ARGUMENT;
   }
-  auto *stream = reinterpret_cast<TureenSchemeStream *>(g_object_new(tureen_scheme_stream_get_type(), nullptr));
+  auto *stream = static_cast<TureenSchemeStream *>(g_object_new(tureen_scheme_stream_get_type(), nullptr));
   stream->read = read;
   stream->release = release;
   stream->ctx = ctx;

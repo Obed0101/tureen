@@ -451,7 +451,9 @@ class Host {
 
   // The only entry point reachable from HTTP. Never dispatch a browser-supplied
   // operation to the generic session or page command handler.
-  void inspect(const Value &args, InspectReply done) {
+  // Keep the concrete reply until a request actually needs to store it.
+  template <class Reply>
+  void inspect(const Value &args, Reply done) {
     auto answer = [done = std::move(done)](bool ok, const Value &v) { done(ok, inspect_fields(v)); };
     std::string panel = str_arg(args, "panel"), window = str_arg(args, "window");
     auto since = args.get("since") ? args.get("since")->as_int().value_or(-1) : 0;
@@ -459,11 +461,11 @@ class Host {
     if (since < 0 || limit < 1 || limit > 200)
       return answer(false, error_value("E_INVALID_ARGUMENT", "since must be non-negative; limit must be 1-200"));
     if (panel == "ipc" || panel == "permissions" || panel == "events" || panel == "plugins")
-      return runtime_request(panel, args, 5000, answer);
+      return runtime_request(panel, args, 5000, std::move(answer));
     if (panel == "elements" || panel == "storage" || panel == "performance")
-      return page_request(window, panel, Value::object(), 5000, answer);
+      return page_request(window, panel, Value::object(), 5000, std::move(answer));
     if (panel == "sessions")
-      return runtime_request("windows", Value::object(), 5000, [this, answer](bool ok, const Value &v) {
+      return runtime_request("windows", Value::object(), 5000, [this, answer = std::move(answer)](bool ok, const Value &v) {
         if (!ok) return answer(false, v);
         Value out = v;
         out.set("session", Value::string(info.id));
@@ -500,7 +502,7 @@ class Host {
     auto answer = [this, conn_id, cid](bool ok, const Value &v) { reply_client(conn_id, cid, ok, v); };
     std::string window = str_arg(args, "window");
 
-    if (op == "inspector.query") return inspect(args, answer);
+    if (op == "inspector.query") return inspect(args, std::move(answer));
 #ifdef TUREEN_INSPECTOR
     if (op == "inspector.open") {
       auto url = inspector.open([this](const Value &a, InspectReply done) { inspect(a, std::move(done)); });

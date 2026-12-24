@@ -3,6 +3,7 @@
 // `// @map` header lines of each shim are the single source of the mapping
 // status that `tureen migrate` reports for frontend imports.
 #include "migrate.h"
+#include "../../runtime/src/safety/checked.h"
 
 #include <cstddef>
 #include <string_view>
@@ -20,6 +21,16 @@ namespace tureen::cli::migration {
 namespace {
 using S = std::string;
 
+safety::Span<const tureen_embedded_asset> assets(const tureen_embedded_asset *table) {
+  // SAFETY: both static tables from cmake/embed.cmake end in a null path.
+  // Stop at that entry and exclude it from the returned range.
+  TUREEN_UNSAFE_BEGIN("generated asset table sentinel");
+  size_t count = 0;
+  while (table[count].path) ++count;
+  return safety::Span<const tureen_embedded_asset>::from_raw(table, count);
+  TUREEN_UNSAFE_END();
+}
+
 std::string_view text(const tureen_embedded_asset &a) {
   return {reinterpret_cast<const char *>(a.data), a.len};
 }
@@ -32,9 +43,9 @@ struct Table {
 const Table &table() {
   static const Table t = [] {
     Table out;
-    for (const tureen_embedded_asset *a = tureen_tauri_shims; a->path; a++) {
-      std::string_view s = text(*a);
-      S file = S(a->path).substr(1), module;
+    for (const auto &a : assets(tureen_tauri_shims)) {
+      std::string_view s = text(a);
+      S file = S(a.path).substr(1), module;
       size_t pos = 0;
       while (pos < s.size()) {
         size_t eol = s.find('\n', pos);
@@ -80,16 +91,16 @@ const ShimRow *shim_row(const std::string &module, const std::string &name) {
 
 std::map<std::string, std::string> shim_files() {
   std::map<S, S> out;
-  for (const tureen_embedded_asset *a = tureen_tauri_shims; a->path; a++) {
-    S body(text(*a));
+  for (const auto &a : assets(tureen_tauri_shims)) {
+    S body(text(a));
     // In the repository the shims import the SDK as a package (type-checked
     // against sdk/api/src); in a project they import the copy in sdk/.
     for (size_t p = body.find("\"@tureen/api\""); p != S::npos; p = body.find("\"@tureen/api\"", p))
       body.replace(p, 13, "\"./sdk/index.js\"");
-    out[S(a->path).substr(1)] = std::move(body);
+    out[S(a.path).substr(1)] = std::move(body);
   }
-  for (const tureen_embedded_asset *a = tureen_sdk_sources; a->path; a++)
-    out["sdk" + S(a->path)] = S(text(*a));
+  for (const auto &a : assets(tureen_sdk_sources))
+    out["sdk" + S(a.path)] = S(text(a));
   return out;
 }
 

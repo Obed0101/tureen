@@ -101,7 +101,7 @@ int main(int argc, char **argv) {
 #if defined(SIGPIPE)
   std::signal(SIGPIPE, SIG_IGN);
 #endif
-  std::vector<std::string> args(argv + 1, argv + argc);
+  auto args = command_args(argc, argv);
   bool json_out = false;
   int code = 0;
   if (!global_flags(args, json_out, code)) return code;
