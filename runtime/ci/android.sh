@@ -59,6 +59,7 @@ for abi in arm64-v8a x86_64; do
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$abi" \
     -DANDROID_PLATFORM=android-26 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DANDROID_STL=c++_static
   cmake --build "$work/$abi" --parallel 2 --target tureen_android tureen_preview
+  python3 "$src/ci/check_hardening.py" compile "$work/$abi" | tee "$out/hardening-compile-$abi.txt"
   mkdir -p "$app/src/main/jniLibs/$abi" "$app/src/dev/jniLibs/$abi"
   cp "$work/$abi/libtureen_android.so" "$app/src/main/jniLibs/$abi/"
   cp "$work/$abi/libtureen_preview.so" "$app/src/dev/jniLibs/$abi/"

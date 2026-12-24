@@ -6,10 +6,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import check_hardening
 import safety_report
 
 
 class SafetyReportTest(unittest.TestCase):
+    def test_last_macro_option_controls_hardening(self):
+        macro = "_FORTIFY_SOURCE=3"
+        for prefix in ("-", "/"):
+            define, undef = prefix + "D", prefix + "U"
+            level_two = define + "_FORTIFY_SOURCE=2"
+            self.assertFalse(check_hardening.has_define([define + macro, level_two], macro))
+            self.assertFalse(check_hardening.has_define([define, macro, undef, "_FORTIFY_SOURCE"], macro))
+            self.assertTrue(check_hardening.has_define([level_two, undef + "_FORTIFY_SOURCE", define, macro], macro))
+
     def test_blocking_diagnostics_are_unique_and_relative(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
