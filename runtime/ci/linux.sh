@@ -4,7 +4,7 @@
 # For a disposable Debian/Ubuntu builder with sudo, or a CI runner.
 #   STAGES="markers generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist" (default: all)
 #   safety (opt-in): C++ safety profile, report mode: Clang Layer 1 warnings and clang-tidy; never fails on findings
-#   tsan (opt-in): ThreadSanitizer build, unit tests and hello self-test; report mode, never fails on reports
+#   tsan (opt-in): ThreadSanitizer build, unit tests and GTK app self-tests
 #   DEVLOOP_MODES="static vite" for the devloop stage (Phase 4 live reload and agent task)
 #   dist: Phase 5 runtime store, signed downloads, `tureen build` and storage benchmark
 #   packages (opt-in): installer metadata, extraction, WebView self-tests and the Linux Preview tarball
@@ -325,7 +325,7 @@ if has safety; then
 fi
 
 if has tsan; then
-  log "ThreadSanitizer build (clang): unit tests and hello self-test, report mode"
+  log "ThreadSanitizer build (clang): unit tests and GTK app self-tests"
   T="$WORK/tsan"
   # Newer kernels randomize mappings more than ThreadSanitizer supports.
   sudo sysctl -w vm.mmap_rnd_bits=28 >/dev/null 2>&1 || true
@@ -333,14 +333,25 @@ if has tsan; then
     -DTUREEN_TSAN=ON -DTUREEN_TRUSTED_KEYS= >"$T.configure.log" 2>&1 || { cat "$T.configure.log"; exit 1; }
   cmake --build "$T" >"$T.build.log" 2>&1 || { tail -80 "$T.build.log"; exit 1; }
   # Suppressions cover uninstrumented system libraries only (see the file).
-  tsan_opts="halt_on_error=0 exitcode=0 second_deadlock_stack=1 suppressions=$HERE/tsan.supp"
-  (cd "$T" && TSAN_OPTIONS="$tsan_opts" ctest -V) >"$WORK/tests-tsan.log" 2>&1 || echo "ctest under ThreadSanitizer exited non-zero (report mode continues)"
+  tsan_opts="halt_on_error=1 exitcode=66 second_deadlock_stack=1 suppressions=$HERE/tsan.supp"
+  fail=0
+  (cd "$T" && TSAN_OPTIONS="$tsan_opts" ctest --no-tests=error -V) >"$WORK/tests-tsan.log" 2>&1 || fail=1
   sed "s|$WORK/|<work>/|g" "$WORK/tests-tsan.log" > "$RES/tests-tsan.txt"
-  selftest "$T/tureen-hello" hello-tsan TSAN_OPTIONS="$tsan_opts" || echo "hello self-test under ThreadSanitizer failed (report mode continues)"
-  tsan_reports=$(cat "$WORK/tests-tsan.log" "$WORK/selftest-hello-tsan.log" 2>/dev/null | grep -c 'WARNING: ThreadSanitizer' || true)
-  echo "ThreadSanitizer reports (unit tests and hello self-test, report mode): $tsan_reports" | tee "$RES/tsan-summary.txt"
-  cp "$WORK/tests-tsan.log" "$RES/tests-tsan-raw.log" 2>/dev/null || true
-  cp "$WORK/selftest-hello-tsan.log" "$RES/selftest-hello-tsan-raw.log" 2>/dev/null || true
+  tail -12 "$RES/tests-tsan.txt"
+  logs=("$WORK/tests-tsan.log")
+  for app in hello stream modules desktop todo files; do
+    gui=0 args=''
+    case "$app" in
+      desktop) gui=1 args=tureen-desktop://open/42 ;;
+      todo|files) gui=1 ;;
+    esac
+    GUI="$gui" GUI_ARGS="$args" selftest "$T/tureen-$app" "$app-tsan" TSAN_OPTIONS="$tsan_opts" || fail=1
+    logs+=("$WORK/selftest-$app-tsan.log")
+  done
+  tsan_reports=$(grep -hE 'WARNING: ThreadSanitizer|FATAL: ThreadSanitizer|ThreadSanitizer:DEADLYSIGNAL' "${logs[@]}" | wc -l || true)
+  echo "ThreadSanitizer reports (unit tests and GTK apps): $tsan_reports" | tee "$RES/tsan-summary.txt"
+  for file in "${logs[@]}"; do cp "$file" "$RES/$(basename "$file" .log)-raw.log"; done
+  [ "$fail" = 0 ] && [ "$tsan_reports" -eq 0 ] || exit 1
 fi
 
 if has sockets; then
