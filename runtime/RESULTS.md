@@ -504,6 +504,35 @@ rows stay **UNVERIFIED** until CI runs them.
 | Before and after measurements of Layer 0 (startup, memory, size) | Not done | **not implemented** |
 | Warnings as errors, required checks, migration of the hotspots (stages 2 and 3) | Not started | **not implemented** |
 
+## Integrated C++ safety checks
+
+These results supersede the stage 1 snapshot only for the revisions and
+checks listed. They do not certify a release.
+
+- **VERIFIED** at `d12c947`: [Linux CI](https://github.com/Obed0101/tureen/actions/runs/50546409198)
+  passed 53/53 release tests and 53/53 ASan + UBSan tests. The report-only
+  TSan job did **not** pass its workload: three plugin tests failed and the
+  hello JSON was empty, despite a zero report count.
+- **VERIFIED** in the [next TSan run](https://github.com/Obed0101/tureen/actions/runs/51514111110):
+  the job failed on the test and app errors. The six GTK app logs report a
+  mutex unlock from the Pango FreeType backend. The change to distinguish
+  the backend from other Pango libraries needs a fresh run.
+- **VERIFIED** diagnostic inventories: [initial](https://github.com/Obed0101/tureen/actions/runs/50544000773)
+  883 unique locations, 329 compiler buffer warnings; [integrated core](https://github.com/Obed0101/tureen/actions/runs/51514326578)
+  732 and 273; [CLI migration](https://github.com/Obed0101/tureen/actions/runs/51514707830)
+  416 and 113. These counts include overlapping checks, not distinct bugs.
+- **VERIFIED** at `91c8aa6` on a disposable Linux builder with GCC 14.2:
+  53/53 release tests passed with zero build warnings. This result does not
+  cover the later warnings-as-errors change.
+- **VERIFIED** physical line counts from `c1eeaf3` to `3a8884c`: 9,783 to
+  9,808 for `runtime/src/core`, `runtime/include` and `runtime/src/js/bridge.js`
+  together. Counting `runtime/src` and `runtime/include` without generated
+  sources, JS or the marker budget gives 25,540 to 27,725. Both counts use
+  `git grep -h '^'` and include comments and blank lines.
+- **UNVERIFIED**: the final combined sanitizer and platform matrix, device
+  behavior, independent security review and a controlled before/after
+  benchmark. Android MTE is **not implemented**.
+
 ## Findings during implementation
 
 - WebKitGTK's `webkit_uri_scheme_response_set_http_headers` replaces every
