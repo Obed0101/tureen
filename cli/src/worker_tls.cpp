@@ -1,5 +1,6 @@
 #include "worker_tls.h"
 #include "../../runtime/src/safety/checked.h"
+#include "../../runtime/src/safety/certificate_time.h"
 
 #include <arpa/inet.h>
 #include <array>
@@ -22,9 +23,7 @@ int verify(X509_STORE_CTX *store, void *arg) {
   X509 *leaf = X509_STORE_CTX_get0_cert(store);
   std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
   unsigned len = 0;
-  if (!leaf || !p256(X509_get0_pubkey(leaf)) ||
-      X509_cmp_time(X509_get0_notBefore(leaf), nullptr) >= 0 ||
-      X509_cmp_time(X509_get0_notAfter(leaf), nullptr) <= 0) return 0;
+  if (!safety::certificate_current(leaf) || !p256(X509_get0_pubkey(leaf))) return 0;
   // SHA-256 of the DER SubjectPublicKeyInfo; OpenSSL 4 returns it as const.
   unsigned char *der = nullptr;
   int der_len = i2d_X509_PUBKEY(X509_get_X509_PUBKEY(leaf), &der);
