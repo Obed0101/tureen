@@ -35,23 +35,25 @@ def first_party(r):
 
 def tidy_files(build, root):
     root = Path(root).resolve()
-    seen = []
+    seen = set()
     for entry in json.loads((Path(build) / "compile_commands.json").read_text()):
         f = entry["file"]
-        r = rel(f if Path(f).is_absolute() else str(Path(entry["directory"]) / f), root)
-        if first_party(r) and r.endswith((".cpp", ".cc")) and f not in seen:
-            seen.append(f)
-    print("\n".join(seen))
+        source = (Path(entry["directory"]) / f).resolve()
+        r = rel(str(source), root)
+        if first_party(r) and source.suffix in (".cpp", ".cc", ".cxx", ".mm"):
+            seen.add(str(source))
+    print("\n".join(sorted(seen)))
     return 0
 
 
 def report(root, logs):
     root = Path(root).resolve()
+    if not logs or any(not Path(log).is_file() for log in logs):
+        print("Incomplete safety analysis: missing diagnostic log", file=sys.stderr)
+        return 2
     unique = set()
     for log in logs:
         path = Path(log)
-        if not path.is_file():
-            continue
         for line in path.read_text(errors="replace").splitlines():
             m = WARNING.match(line)
             if not m:

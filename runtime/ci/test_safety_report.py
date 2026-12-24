@@ -1,6 +1,7 @@
 """Regression checks for diagnostic filtering and CI exit status."""
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,9 +66,30 @@ class SafetyReportTest(unittest.TestCase):
                     log.write_text(f"{source}:{line}:1: warning: example [cppcoreguidelines-pro-bounds-pointer-arithmetic]\n")
                     self.assertEqual(safety_report.report(root, [log]), expected)
 
-    def test_empty_diagnostics(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(safety_report.report(Path.cwd(), []), 0)
+    def test_tidy_files_resolve_each_build_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            files = [{"directory": str(root / d), "file": f} for d, f in (
+                ("runtime/src/pal/macos", "host file.mm"),
+                ("runtime/src/pal/ios", "host file.mm"),
+                ("runtime/src", "pal/ios/host file.mm"),
+                ("runtime/src/generated", "ops.cpp"), ("third_party", "other.cc"))]
+            (root / "compile_commands.json").write_text(json.dumps(files))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(safety_report.tidy_files(root, root), 0)
+            self.assertEqual(output.getvalue().splitlines(), [
+                str(root / "runtime/src/pal" / host / "host file.mm") for host in ("ios", "macos")])
+
+    def test_empty_log_is_valid_but_missing_log_fails(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            log = root / "build.log"
+            log.touch()
+            self.assertEqual(safety_report.report(root, [log]), 0)
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(safety_report.report(root, []), 2)
+                self.assertEqual(safety_report.report(root, [log, root / "tidy.log"]), 2)
 
 
 if __name__ == "__main__":
