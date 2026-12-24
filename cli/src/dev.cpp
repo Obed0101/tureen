@@ -76,9 +76,7 @@ std::string project_path(std::string p) {
 }
 
 #if defined(TUREEN_DIST)
-bool prepare_dev_plugin_registry(const std::string &project, const Manifest &m, Error &err,
-                                 bool *changed = nullptr) {
-  if (changed) *changed = false;
+bool prepare_dev_plugin_registry(const std::string &project, const Manifest &m, Error &err) {
   if (m.plugins.empty()) return true;
   std::vector<PluginBuildInfo> infos;
   std::string registry;
@@ -86,12 +84,10 @@ bool prepare_dev_plugin_registry(const std::string &project, const Manifest &m, 
   std::error_code ec;
   std::filesystem::create_directories(std::filesystem::u8path(project) / ".tureen", ec);
   std::string path = join_path(join_path(project, ".tureen"), "plugins.resolved.json");
-  auto old = read_file(path, 8u << 20);
   if (ec || !write_file(path, registry)) {
     err = {"E_IO", "cannot write " + path, "check the project directory permissions", kFailure};
     return false;
   }
-  if (changed && (!old || *old != registry)) *changed = true;
   return true;
 }
 #endif
@@ -864,8 +860,7 @@ class Host {
       std::string merr;
       auto m = text ? parse_manifest(*text, merr) : std::nullopt;
       Error pe;
-      bool changed = false;
-      if (!m || !prepare_dev_plugin_registry(project, *m, pe, &changed)) {
+      if (!m || !prepare_dev_plugin_registry(project, *m, pe)) {
         log("error", "plugin", m ? pe.message : ("tureen.json: " + merr));
       } else {
         runtime_request("reload-plugins", Value::object(), 15000,

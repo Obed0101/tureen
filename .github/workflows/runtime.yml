@@ -183,7 +183,8 @@ jobs:
             -DTUREEN_WEBVIEW2_DIR="$env:GITHUB_WORKSPACE/wv2" -DTUREEN_WV2_STATIC=ON -DTUREEN_TESTS=ON `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DTUREEN_WIN_STORE=ON -DTUREEN_TRUSTED_KEYS="$pub"
-          cmake --build build-dist --target tureen tureen-release tureen-runtime tureen-dev-runtime test_modules test_plugin_dist tureen-example-hello-sidecar
+          # Collect independent MSVC diagnostics in one run. Ninja still fails the build.
+          cmake --build build-dist --target tureen tureen-release tureen-runtime tureen-dev-runtime test_modules test_plugin_dist tureen-example-hello-sidecar -- -k 0
       - name: Updater module tests (OpenSSL from vcpkg)
         shell: bash
         run: |
