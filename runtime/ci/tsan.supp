@@ -19,6 +19,9 @@ called_from_lib:libatk-1.0.so
 # TSan rejects an ambiguous called_from_lib match at startup when both load.
 called_from_lib:libpango-1.0.so
 called_from_lib:libpangocairo-1.0.so
+# GTK font setup: the uninstrumented FreeType backend unlocks a GLib
+# recursive mutex whose acquisition is invisible to TSan (Linux GTK CI).
+called_from_lib:libpangoft2-1.0.so
 called_from_lib:libfontconfig.so
 called_from_lib:libsoup-3.0.so
 called_from_lib:libEGL_mesa.so
