@@ -15,6 +15,7 @@
 
 #include "check.h"
 #include "safety/checked.h"
+#include "safety/byte_view.h"
 #include "safety/handle.h"
 #include "safety/owned.h"
 #include "safety/opaque_ops.h"
@@ -837,6 +838,14 @@ TEST(tray_pixels_validate_last_row_before_writing) {
   CHECK(!tureen::gtk::tray_pixels(rgba, SIZE_MAX, 1, 4, icon));
   CHECK(!tureen::gtk::tray_pixels(rgba, 1, SIZE_MAX, 4, icon));
   CHECK(icon == expected);
+}
+
+TEST(pal_byte_views_preserve_binary_data) {
+  const std::string payload("a\0\xff", 3);
+  const auto *data = tureen::safety::pal_data(payload);
+  CHECK(tureen::safety::pal_bytes(data, payload.size()) == payload);
+  CHECK(tureen::safety::pal_bytes(nullptr, 0).empty());
+  CHECK(tureen::safety::pal_bytes(data, 0).empty());
 }
 
 TEST_MAIN

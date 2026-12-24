@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "../safety/checked.h"
+#include "../safety/byte_view.h"
 #include "../safety/callback_context.h"
 #include "std_modules.h"
 #include "tureen/pal_modules.h"
@@ -35,12 +36,7 @@ bool bounded_tray_png(std::string_view bytes) {
 std::optional<std::string_view> abi_bytes(const uint8_t *p, size_t n) {
   if (n == 0) return std::string_view();
   if (p == nullptr) return std::nullopt;
-  // SAFETY: the PAL contract (include/tureen/pal_modules.h) is that p points
-  // to n valid bytes for the duration of the callback that passes them; the
-  // view does not outlive that callback. char may alias any object.
-  TUREEN_UNSAFE_BEGIN("pointer and length from the PAL C ABI");
-  return std::string_view(reinterpret_cast<const char *>(p), n);
-  TUREEN_UNSAFE_END();
+  return safety::pal_bytes(p, n);
 }
 
 // Strings that the PAL or main passes as a pointer and a count. nullopt for a null
@@ -61,9 +57,7 @@ namespace {
 // call timeout longer than the 30 s default.
 constexpr OpOptions kInteractive{false, 3600000};
 
-// The bytes of s in the form the PAL takes them. char and uint8_t have the
-// same size and representation.
-const uint8_t *abi_data(std::string_view s) { return reinterpret_cast<const uint8_t *>(s.data()); }
+using safety::pal_data;
 
 using safety::callback::forget;
 using safety::callback::park;
@@ -776,7 +770,7 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
   rt.register_op("clipboard.readHtml", {}, [clip_read](Request &r) { clip_read(r, TUREEN_CLIP_HTML); });
   rt.register_op("clipboard.readImage", {}, [clip_read](Request &r) { clip_read(r, TUREEN_CLIP_PNG); });
   auto clip_write = [](Request &r, tureen_clip_kind kind, const std::string &data, const char *alt) {
-    tureen_status s = tureen_pal_clipboard_write(kind, abi_data(data), data.size(), alt);
+    tureen_status s = tureen_pal_clipboard_write(kind, pal_data(data), data.size(), alt);
     r.responder.respond(s == TUREEN_OK ? Result::ok() : failed(s, "the clipboard"));
   };
   rt.register_op("clipboard.writeText", {}, [clip_write](Request &r) {
@@ -1017,7 +1011,7 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
       return r.responder.respond(Result::error(code::kInvalidArgument, error));
     std::string tooltip = str_arg(r, "tooltip");
     tureen_status s = tureen_pal_tray_set(tooltip.c_str(),
-                                          r.body.empty() ? nullptr : abi_data(r.body),
+                                          r.body.empty() ? nullptr : pal_data(r.body),
                                           r.body.size(), items->data(), items->size());
     if (s != TUREEN_OK) return r.responder.respond(failed(s, "the tray"));
     d->tray_owner = r.window_id;
@@ -1098,7 +1092,7 @@ void register_http(Runtime &rt, StdContext &) {
         req.method = c->method.c_str();
         req.url = c->url.c_str();
         req.headers = c->headers.empty() ? nullptr : c->headers.c_str();
-        req.body = abi_data(c->body);
+        req.body = pal_data(c->body);
         req.body_len = c->body.size();
         int64_t left = c->timeout_ms - (tureen_pal_now_ns() / 1000000 - c->started_ms);
         if (left <= 0) return c->resp.respond(Result::error(code::kTimeout, "timed out"));
