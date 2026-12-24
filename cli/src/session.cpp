@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include <filesystem>
+#include <string_view>
 #include <system_error>
 
 #include "devio.h"
@@ -55,7 +56,7 @@ std::string random_hex(size_t bytes) {
   if (fd >= 0) ::close(fd);
 #endif
   if (got < bytes) std::abort();  // no randomness: never fall back to a guessable value
-  static const char *hex = "0123456789abcdef";
+  constexpr std::string_view hex = "0123456789abcdef";
   std::string out;
   for (unsigned char c : raw) {
     out += hex[c >> 4];

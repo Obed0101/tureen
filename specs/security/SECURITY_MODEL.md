@@ -366,19 +366,32 @@ Residual risk, stated plainly: use-after-free and data races are prevented by
 discipline, tests, fuzzing and tooling, not by the compiler. Benchmarks and
 audits, not language choice alone, determine whether this is acceptable.
 
-**Status of these mitigations (VERIFIED at commit `099b271`, by reading the
-build files).** Several mitigations above are not yet applied on every
-platform. Automatic variable initialization and the trapping checks are
-applied only for `clang-cl` on Windows. The Linux release build, macOS,
-Android and iOS do not have them. Standard-library hardening is not applied
-to libc++ builds, the iOS build bypasses CMake and has the stack protector
-only, and ThreadSanitizer, static analysis and warnings as errors do not
-exist yet. The current and required state per platform is in the
-[flag table of the C++ safety profile](CPP_SAFETY_PROFILE.md#layer-0-build-flags-per-platform).
-A layered plan to close the gap and to add compiler-enforced rules is
-proposed in [ADR 0018](../decisions/0018-layered-cpp-memory-safety.md)
-(**not implemented**, pending security review). It reduces risk and does not
-change the residual-risk statement above.
+**Verification of the mitigation targets.** These are requirements, not a
+claim that all platforms meet them. See the [safety profile](CPP_SAFETY_PROFILE.md),
+[ADR 0018](../decisions/0018-layered-cpp-memory-safety.md) and
+[versioned results](../../runtime/RESULTS.md#integrated-c-safety-checks).
+
+1. Count core, headers and bridge lines at the tested revision. The NF-1
+   target does not include every native module or platform adapter.
+2. Compare [compile commands and ELF properties](../../runtime/ci/check_hardening.py)
+   to the [flag list](../../runtime/cmake/hardening.flags). A successful
+   compiler probe does not establish enforcement on a device.
+3. Run parser boundary tests and the [fuzz campaign](../../runtime/ci/fuzz_campaign.py).
+   These do not prove that every input path has a memory cap.
+4. Inspect the `sanitize` stage of the [Linux checks](../../runtime/ci/linux.sh)
+   for ASan and UBSan failures. App leak detection is disabled for GTK and
+   WebKit caches; leak freedom and universal arena use are **UNVERIFIED**.
+5. Check each target and seed set against the [coverage inventory](../../runtime/fuzz/COVERAGE.md).
+   A smoke run is not a continuous campaign.
+6. Require CTest, GTK self-test JSON and the TSan summary together. Review
+   [library exclusions](../../runtime/ci/tsan.supp) separately. A zero report
+   count alone is insufficient.
+7. Inspect the [diagnostic inventory](../../runtime/ci/safety_report.py),
+   [marker check](../../scripts/check-unsafe-markers.py) and first-party
+   [build flags](../../runtime/CMakeLists.txt). Full Layer 1 enforcement is
+   **UNVERIFIED** until all diagnostic groups and platforms pass.
+8. Require a published independent audit of the release configuration.
+   Internal tests and maintainer review cannot substitute for it.
 
 ## Verification plan
 

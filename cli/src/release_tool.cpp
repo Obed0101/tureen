@@ -57,7 +57,7 @@ static bool verify_pack(const std::string &path) {
 }
 
 int main(int argc, char **argv) {
-  std::vector<std::string> args(argv + 1, argv + argc);
+  auto args = command_args(argc, argv);
   if (args.size() == 2 && args[0] == "verify-pack") {
     if (verify_pack(args[1])) return kOk;
     std::fputs("invalid release pack, prohibited content or hash mismatch\n", stderr);

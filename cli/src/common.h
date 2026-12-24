@@ -27,6 +27,8 @@ enum Exit : int {
 };
 
 const char *version();
+// Copy main's arguments, excluding the executable name.
+std::vector<std::string> command_args(int argc, char **argv);
 
 struct Error {
   std::string code;     // E_...

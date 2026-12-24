@@ -4,6 +4,7 @@
 // No native code is compiled. The built-in archives use sorted entries,
 // fixed timestamps and permissions, and fixed compression levels.
 #include "build.h"
+#include "../../runtime/src/safety/unsafe.h"
 #include "ui.h"
 
 #include <sys/stat.h>
@@ -139,7 +140,11 @@ int run_shell(const std::string &cmd, const std::string &cwd, const std::vector<
   for (auto &s : argv) av.push_back(s.data());
   av.push_back(nullptr);
   std::vector<std::string> envs;
-  for (char **e = environ; *e; e++) envs.emplace_back(*e);
+  // SAFETY: POSIX environ ends with a null pointer. The build must not
+  // mutate the process environment while copying its entries for spawn.
+  TUREEN_UNSAFE_BEGIN("POSIX environment vector");
+  for (char *const *entry = environ; entry && *entry; ++entry) envs.emplace_back(*entry);
+  TUREEN_UNSAFE_END();
   envs.insert(envs.end(), env_add.begin(), env_add.end());
   std::vector<char *> ev;
   for (auto &s : envs) ev.push_back(s.data());

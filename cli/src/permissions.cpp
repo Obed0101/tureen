@@ -143,11 +143,11 @@ int list(const Options &o) {
     std::vector<std::string> ops;
   };
   std::vector<PermRow> rows;
-  for (size_t i = 0; i < ops::kPermissionCount; i++) {
-    const ops::PermissionSpec &p = ops::kPermissions[i];
+  const auto operations = ops::operations();
+  for (const auto &p : ops::permissions()) {
     PermRow row{p.name, p.module, p.description, "core", {}};
-    for (size_t k = 0; k < ops::kOpCount; k++)
-      if (std::strcmp(ops::kOps[k].permission, p.name) == 0) row.ops.push_back(ops::kOps[k].op);
+    for (const auto &op : operations)
+      if (std::strcmp(op.permission, p.name) == 0) row.ops.push_back(op.op);
     rows.push_back(std::move(row));
   }
 #if defined(TUREEN_DIST)

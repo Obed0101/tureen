@@ -10,6 +10,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -31,8 +32,10 @@ bool usable_render_node() {
   if (!dir) return false;
   bool found = false;
   while (dirent *e = readdir(dir)) {
-    if (std::strncmp(e->d_name, "renderD", 7) != 0) continue;
-    std::string path = std::string("/dev/dri/") + e->d_name;
+    const std::string_view name(std::data(e->d_name));
+    if (name.substr(0, 7) != "renderD") continue;
+    std::string path = "/dev/dri/";
+    path.append(name);
     if (access(path.c_str(), R_OK | W_OK) == 0) {
       found = true;
       break;

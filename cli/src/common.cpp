@@ -1,4 +1,5 @@
 #include "common.h"
+#include "../../runtime/src/safety/checked.h"
 
 #include "ui.h"
 
@@ -35,6 +36,17 @@ extern char **environ;
 namespace tureen::cli {
 
 const char *version() { return "0.6.0"; }
+
+std::vector<std::string> command_args(int argc, char **argv) {
+  if (argc <= 1) return {};
+  // SAFETY: both entry points pass main's original argc and argv. The
+  // first argc entries are live strings; the null terminator is excluded.
+  TUREEN_UNSAFE_BEGIN("process argument vector");
+  auto all = safety::Span<char *const>::from_raw(argv, static_cast<size_t>(argc));
+  TUREEN_UNSAFE_END();
+  auto args = safety::subspan(all, 1, all.size() - 1);
+  return std::vector<std::string>(args.begin(), args.end());
+}
 
 namespace {
 std::string g_command;

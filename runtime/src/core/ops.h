@@ -90,6 +90,7 @@ extern const size_t kOpCount;
 extern const PermissionSpec kPermissions[];
 extern const size_t kPermissionCount;
 
+safety::Span<const OpSpec> operations();
 safety::Span<const PermissionSpec> permissions();
 const OpSpec *find(std::string_view op);
 const PermissionSpec *find_permission(std::string_view name);

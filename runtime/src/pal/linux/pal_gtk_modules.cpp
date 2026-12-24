@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -407,7 +408,7 @@ struct Tray {
 };
 std::unique_ptr<Tray> g_tray;
 
-const char kItemXml[] =
+constexpr const char *kItemXml =
     "<node><interface name='org.kde.StatusNotifierItem'>"
     "<property name='Category' type='s' access='read'/><property name='Id' type='s' access='read'/>"
     "<property name='Title' type='s' access='read'/><property name='Status' type='s' access='read'/>"
@@ -422,7 +423,7 @@ const char kItemXml[] =
     "<signal name='NewIcon'/><signal name='NewToolTip'/><signal name='NewTitle'/>"
     "</interface></node>";
 
-const char kMenuXml[] =
+constexpr const char *kMenuXml =
     "<node><interface name='com.canonical.dbusmenu'>"
     "<property name='Version' type='u' access='read'/><property name='TextDirection' type='s' access='read'/>"
     "<property name='Status' type='s' access='read'/><property name='IconThemePath' type='as' access='read'/>"
@@ -731,11 +732,11 @@ gboolean on_http_timeout(gpointer ctx) {
 
 AbiCallback<tureen_open_urls_fn> g_single;
 
-const char kSingleXml[] =
+constexpr const char *kSingleXml =
     "<node><interface name='dev.tureen.SingleInstance1'>"
     "<method name='Open'><arg type='as' direction='in'/></method>"
     "</interface></node>";
-const char kSinglePath[] = "/dev/tureen/SingleInstance";
+constexpr const char *kSinglePath = "/dev/tureen/SingleInstance";
 
 void single_method(GDBusConnection *, const gchar *, const gchar *, const gchar *, const gchar *method,
                    GVariant *params, GDBusMethodInvocation *inv, gpointer) {
@@ -1062,14 +1063,14 @@ tureen_status tureen_pal_notification_show(const char *title, const char *body, 
                                                        G_DBUS_SIGNAL_FLAGS_NONE, on_note_action, nullptr, nullptr);
   uint64_t ours = g_next_note++;
   *id = ours;
-  const gchar *actions[] = {"default", "Open", nullptr};
+  std::array<const gchar *, 3> actions{"default", "Open", nullptr};
   GVariantBuilder hints;
   g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
   g_dbus_connection_call(
       bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
       "Notify",
       g_variant_new("(susss^as@a{sv}i)", g_get_application_name() ? g_get_application_name() : "Tureen", 0u, "",
-                    title, body ? body : "", actions, g_variant_builder_end(&hints), -1),
+                    title, body ? body : "", actions.data(), g_variant_builder_end(&hints), -1),
       G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 5000, nullptr,
       [](GObject *src, GAsyncResult *res, gpointer p) {
         GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, nullptr);
@@ -1199,10 +1200,11 @@ tureen_status tureen_pal_tray_set(const char *tooltip, const uint8_t *png, size_
     static GDBusNodeInfo *menu_info = g_dbus_node_info_new_for_xml(kMenuXml, nullptr);
     static const GDBusInterfaceVTable item_vt = {item_method, item_prop, nullptr, {}};
     static const GDBusInterfaceVTable menu_vt = {menu_method, menu_prop, nullptr, {}};
-    g_tray->item_reg = g_dbus_connection_register_object(bus, "/StatusNotifierItem", item_info->interfaces[0],
+    auto *item_iface = g_dbus_node_info_lookup_interface(item_info, "org.kde.StatusNotifierItem");
+    auto *menu_iface = g_dbus_node_info_lookup_interface(menu_info, "com.canonical.dbusmenu");
+    g_tray->item_reg = g_dbus_connection_register_object(bus, "/StatusNotifierItem", item_iface,
                                                          &item_vt, nullptr, nullptr, nullptr);
-    g_tray->menu_reg =
-        g_dbus_connection_register_object(bus, "/MenuBar", menu_info->interfaces[0], &menu_vt, nullptr, nullptr, nullptr);
+    g_tray->menu_reg = g_dbus_connection_register_object(bus, "/MenuBar", menu_iface, &menu_vt, nullptr, nullptr, nullptr);
     g_tray->bus_name = "org.kde.StatusNotifierItem-" + std::to_string(getpid()) + "-1";
     g_tray->owner = g_bus_own_name_on_connection(bus, g_tray->bus_name.c_str(), G_BUS_NAME_OWNER_FLAGS_NONE, nullptr,
                                                  nullptr, nullptr, nullptr);
@@ -1220,14 +1222,15 @@ tureen_status tureen_pal_tray_set(const char *tooltip, const uint8_t *png, size_
 
 int tureen_pal_single_instance(const char *app_id, const char *const *urls, size_t count, tureen_open_urls_fn fn,
                                void *ctx) {
-  if (!app_id || app_id[0] == ':' || !g_dbus_is_name(app_id) || (count && !urls)) return -1;
+  if (!app_id || *app_id == ':' || !g_dbus_is_name(app_id) || (count && !urls)) return -1;
   GDBusConnection *bus = session_bus();
   if (!bus) return -1;
   // The object exists before the name, so no Open call finds it missing.
   static GDBusNodeInfo *info = g_dbus_node_info_new_for_xml(kSingleXml, nullptr);
   static const GDBusInterfaceVTable vt = {single_method, nullptr, nullptr, {}};
   g_single = {fn, ctx};
-  guint reg = g_dbus_connection_register_object(bus, kSinglePath, info->interfaces[0], &vt, nullptr, nullptr, nullptr);
+  auto *iface = g_dbus_node_info_lookup_interface(info, "dev.tureen.SingleInstance1");
+  guint reg = g_dbus_connection_register_object(bus, kSinglePath, iface, &vt, nullptr, nullptr, nullptr);
   if (!reg) return -1;
   GVariant *r = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
                                             "org.freedesktop.DBus", "RequestName",

@@ -561,8 +561,8 @@ bool resolve_plugins(const std::string &project, const Manifest &m, std::vector<
     if (perm.size() > 2 && perm.compare(perm.size() - 2, 2, ":*") == 0) {
       std::string mod = perm.substr(0, perm.size() - 2);
       if (plugin_names.count(mod)) return true;
-      for (size_t i = 0; i < ops::kPermissionCount; i++)
-        if (mod == ops::kPermissions[i].module) return true;
+      for (const auto &permission : ops::permissions())
+        if (mod == permission.module) return true;
     }
     return false;
   };
@@ -623,8 +623,8 @@ bool validate_plugin_capabilities(const Manifest &m, const PluginCatalog &cat, s
     if (perm.size() > 2 && perm.compare(perm.size() - 2, 2, ":*") == 0) {
       std::string mod = perm.substr(0, perm.size() - 2);
       if (plugins.count(mod)) return true;
-      for (size_t i = 0; i < ops::kPermissionCount; i++)
-        if (mod == ops::kPermissions[i].module) return true;
+      for (const auto &permission : ops::permissions())
+        if (mod == permission.module) return true;
     }
     return false;
   };
