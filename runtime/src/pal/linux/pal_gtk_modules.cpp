@@ -22,6 +22,7 @@
 
 #include "async_ops.h"
 #include "pal_gtk_internal.h"
+#include "tray_pixels.h"
 #include "tureen/pal_modules.h"
 
 namespace {
@@ -32,6 +33,15 @@ using tureen::safety::Handle;
 using tureen::safety::Owned;
 
 tureen_pal_module_callbacks g_mcb{};
+
+template <class T>
+tureen::safety::Span<const T> borrowed(const T *data, size_t count) {
+  // SAFETY: the PAL descriptor or GTK owner supplies the element count
+  // and keeps the array live for the duration of this synchronous call.
+  TUREEN_UNSAFE_BEGIN("borrowed GTK and PAL arrays");
+  return tureen::safety::Span<const T>::from_raw(data, data ? count : 0);
+  TUREEN_UNSAFE_END();
+}
 
 // Each kind of in-flight operation lives in its own table (async_ops.h).
 // The tables are function-local statics: they are built after main starts,
@@ -296,8 +306,7 @@ void on_item_activate(GtkMenuItem *, gpointer p) {
 
 void fill_menu(GtkMenuShell *shell, const tureen_menu_item *items, size_t count, Handle<tureen_window> window,
                GtkAccelGroup *accel, Handle<Popup> popup) {
-  for (size_t i = 0; i < count; i++) {
-    const tureen_menu_item &m = items[i];
+  for (const auto &m : borrowed(items, count)) {
     GtkWidget *item;
     if (m.label && std::strcmp(m.label, "-") == 0) {
       item = gtk_separator_menu_item_new();
@@ -567,18 +576,18 @@ GVariant *menu_prop(GDBusConnection *, const gchar *, const gchar *, const gchar
 }
 
 void add_tray_items(const tureen_menu_item *items, size_t count, int32_t parent) {
-  for (size_t i = 0; i < count; i++) {
+  for (const auto &item : borrowed(items, count)) {
     TrayItem t;
     t.id = static_cast<int32_t>(g_tray->items.size());
     t.parent = parent;
-    t.separator = items[i].label && !std::strcmp(items[i].label, "-");
-    t.label = items[i].label ? items[i].label : "";
-    t.action_id = items[i].id ? items[i].id : "";
-    t.enabled = items[i].enabled != 0;
-    t.checked = items[i].checked;
+    t.separator = item.label && !std::strcmp(item.label, "-");
+    t.label = item.label ? item.label : "";
+    t.action_id = item.id ? item.id : "";
+    t.enabled = item.enabled != 0;
+    t.checked = item.checked;
     g_tray->items.push_back(t);
     g_tray->items[static_cast<size_t>(parent)].children.push_back(t.id);
-    if (items[i].count) add_tray_items(items[i].items, items[i].count, t.id);
+    if (item.count) add_tray_items(item.items, item.count, t.id);
   }
 }
 
@@ -770,8 +779,9 @@ void tureen_gtk_drag_data_received(GtkWidget *, GdkDragContext *, gint, gint, Gt
   gchar **uris = gtk_selection_data_get_uris(data);
   if (!uris) return;
   std::vector<std::string> paths;
-  for (gchar **u = uris; *u && paths.size() < 4096; u++) {
-    gchar *f = g_filename_from_uri(*u, nullptr, nullptr);
+  for (const auto *uri : borrowed(uris, g_strv_length(uris))) {
+    if (paths.size() >= 4096) break;
+    gchar *f = g_filename_from_uri(uri, nullptr, nullptr);
     if (f) paths.emplace_back(f);
     g_free(f);
   }
@@ -846,11 +856,11 @@ tureen_status tureen_pal_dialog_file(tureen_window *w, const tureen_file_dialog 
   if (d->mode == TUREEN_DIALOG_SAVE) gtk_file_chooser_set_do_overwrite_confirmation(fc, TRUE);
   if (d->default_path) gtk_file_chooser_set_current_folder(fc, d->default_path);
   if (d->default_name && d->mode == TUREEN_DIALOG_SAVE) gtk_file_chooser_set_current_name(fc, d->default_name);
-  for (size_t i = 0; i < d->filter_count; i++) {
+  for (const auto &filter : borrowed(d->filters, d->filter_count)) {
     GtkFileFilter *f = gtk_file_filter_new();
-    gtk_file_filter_set_name(f, d->filters[i].name);
-    for (size_t k = 0; k < d->filters[i].count; k++) {
-      std::string pat = std::string("*.") + d->filters[i].extensions[k];
+    gtk_file_filter_set_name(f, filter.name);
+    for (const auto *extension : borrowed(filter.extensions, filter.count)) {
+      std::string pat = std::string("*.") + extension;
       gtk_file_filter_add_pattern(f, pat.c_str());
     }
     gtk_file_chooser_add_filter(fc, f);  // takes ownership
@@ -1163,18 +1173,19 @@ tureen_status tureen_pal_tray_set(const char *tooltip, const uint8_t *png, size_
     }
     GdkPixbuf *rgba = gdk_pixbuf_add_alpha(pb, FALSE, 0, 0, 0);
     g_object_unref(pb);
+    if (!rgba) {
+      if (fresh) g_tray.reset();
+      return TUREEN_INVALID_ARGUMENT;
+    }
     int wd = gdk_pixbuf_get_width(rgba), ht = gdk_pixbuf_get_height(rgba), stride = gdk_pixbuf_get_rowstride(rgba);
     const guchar *px = gdk_pixbuf_read_pixels(rgba);
-    g_tray->argb.assign(static_cast<size_t>(wd) * static_cast<size_t>(ht) * 4, 0);
-    for (int yy = 0; yy < ht; yy++)
-      for (int xx = 0; xx < wd; xx++) {
-        const guchar *s = px + yy * stride + xx * 4;
-        uint8_t *d = &g_tray->argb[(static_cast<size_t>(yy) * static_cast<size_t>(wd) + static_cast<size_t>(xx)) * 4];
-        d[0] = s[3];
-        d[1] = s[0];
-        d[2] = s[1];
-        d[3] = s[2];
-      }
+    if (wd <= 0 || ht <= 0 || stride <= 0 ||
+        !tureen::gtk::tray_pixels(borrowed(px, gdk_pixbuf_get_byte_length(rgba)), static_cast<size_t>(wd),
+                                  static_cast<size_t>(ht), static_cast<size_t>(stride), g_tray->argb)) {
+      g_object_unref(rgba);
+      if (fresh) g_tray.reset();
+      return TUREEN_INVALID_ARGUMENT;
+    }
     g_tray->width = wd;
     g_tray->height = ht;
     g_object_unref(rgba);
@@ -1233,8 +1244,8 @@ int tureen_pal_single_instance(const char *app_id, const char *const *urls, size
   if (code != 3) return -1;  // EXISTS: another instance owns the name
   GVariantBuilder b;
   g_variant_builder_init(&b, G_VARIANT_TYPE("as"));
-  for (size_t i = 0; i < count && i < 16; i++)
-    if (urls[i] && g_utf8_validate(urls[i], -1, nullptr)) g_variant_builder_add(&b, "s", urls[i]);
+  for (const char *url : borrowed(urls, count < 16 ? count : 16))
+    if (url && g_utf8_validate(url, -1, nullptr)) g_variant_builder_add(&b, "s", url);
   GVariant *f = g_dbus_connection_call_sync(bus, app_id, kSinglePath, "dev.tureen.SingleInstance1", "Open",
                                             g_variant_new("(as)", &b), nullptr, G_DBUS_CALL_FLAGS_NONE, 5000,
                                             nullptr, nullptr);
