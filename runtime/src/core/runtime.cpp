@@ -24,6 +24,7 @@
 #include <unistd.h>
 #endif
 
+#include "../safety/byte_view.h"
 #include "../safety/callback_context.h"
 #include "asset_file.h"
 #include "plugin_model.h"
@@ -40,23 +41,8 @@ extern "C" const size_t tureen_bridge_js_len;
 
 namespace {
 
-// PAL byte views are borrowed. The PAL copies outgoing data during the call;
-// incoming bytes live through their callback (or until the scheme request ends).
-// char and unsigned char may inspect the object representation without a copy.
-const uint8_t *pal_data(std::string_view bytes TUREEN_LIFETIMEBOUND) {
-  // SAFETY: the PAL borrows the string representation only during the call.
-  TUREEN_UNSAFE_BEGIN("outgoing PAL byte view");
-  return reinterpret_cast<const uint8_t *>(bytes.data());
-  TUREEN_UNSAFE_END();
-}
-
-std::string_view pal_bytes(const uint8_t *data TUREEN_LIFETIMEBOUND, size_t len) {
-  if (!data || !len) return {};
-  // SAFETY: the PAL supplies len live bytes, copied before the callback ends.
-  TUREEN_UNSAFE_BEGIN("incoming PAL byte view");
-  return std::string_view(reinterpret_cast<const char *>(data), len);
-  TUREEN_UNSAFE_END();
-}
+using safety::pal_bytes;
+using safety::pal_data;
 
 // Shared with a PAL streamed response: the callback and release may run on a
 // PAL worker thread, and release runs when the WebView drops the response.
@@ -2100,7 +2086,8 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
       return where + ".abi: unsupported sidecar protocol ABI";
     if (!binv || !binv->is_string() || !plugin::valid_package_path(binv->text()))
       return where + ".binary: expected a package-relative path";
-    if (!sizev || !sizev->is_number() || sizev->as_int().value_or(0) <= 0)
+    const auto binary_size = sizev && sizev->is_number() ? sizev->as_int() : std::nullopt;
+    if (!binary_size || *binary_size <= 0)
       return where + ".size: expected a positive integer";
     if (!hashv || !hashv->is_string() || !valid_blake3_hex(hashv->text()))
       return where + ".blake3: expected 64 lowercase hex characters";
@@ -2115,7 +2102,7 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
     rt->version = verv->text();
     rt->abi = 1;
     rt->start = start;
-    rt->binary_size = static_cast<uint64_t>(*sizev->as_int());
+    rt->binary_size = static_cast<uint64_t>(*binary_size);
     rt->binary_blake3 = hashv->text();
     std::filesystem::path bp = std::filesystem::u8path(binv->text());
     if (bp.is_absolute()) return where + ".binary: must be relative to the plugin base directory";

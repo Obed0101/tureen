@@ -24,6 +24,7 @@
 #include "async_ops.h"
 #include "pal_gtk_internal.h"
 #include "tray_pixels.h"
+#include "../../safety/byte_view.h"
 #include "tureen/pal_modules.h"
 
 namespace {
@@ -183,7 +184,7 @@ void clip_get(GtkClipboard *, GtkSelectionData *sel, guint info, gpointer p) {
     return;
   }
   GdkAtom target = gtk_selection_data_get_target(sel);
-  gtk_selection_data_set(sel, target, 8, reinterpret_cast<const guchar *>(cd->data.data()),
+  gtk_selection_data_set(sel, target, 8, tureen::safety::pal_data(cd->data),
                          static_cast<gint>(cd->data.size()));
 }
 
@@ -658,7 +659,7 @@ void http_finish(std::unique_ptr<Http> h, tureen_status st, const char *error) {
         &headers);
   }
   g_http.erase(h->abi_handle);
-  h->done(st, status, headers.c_str(), reinterpret_cast<const uint8_t *>(h->body.data()), h->body.size(), error);
+  h->done(st, status, headers.c_str(), tureen::safety::pal_data(h->body), h->body.size(), error);
 }  // h drops the stream, message and cancellable
 
 void on_http_chunk(GObject *src, GAsyncResult *res, gpointer ctx);
@@ -926,7 +927,8 @@ tureen_status tureen_pal_clipboard_read(tureen_clip_kind kind, tureen_clip_done 
         [](GtkClipboard *, const gchar *text, gpointer p) {
           std::unique_ptr<ClipRead> cr = ops<ClipRead>().take(Handle<ClipRead>::from_context(p));
           if (!cr) return;
-          cr->done(TUREEN_OK, reinterpret_cast<const uint8_t *>(text ? text : ""), text ? std::strlen(text) : 0);
+          const std::string_view value(text ? text : "");
+          cr->done(TUREEN_OK, tureen::safety::pal_data(value), value.size());
         },
         id.to_context());
     return TUREEN_OK;
@@ -939,7 +941,7 @@ tureen_status tureen_pal_clipboard_read(tureen_clip_kind kind, tureen_clip_done 
         if (!cr) return;
         gint len = sel ? gtk_selection_data_get_length(sel) : -1;
         const guchar *d = sel ? gtk_selection_data_get_data(sel) : nullptr;
-        if (len <= 0 || !d) return cr->done(TUREEN_OK, reinterpret_cast<const uint8_t *>(""), size_t{0});
+        if (len <= 0 || !d) return cr->done(TUREEN_OK, tureen::safety::pal_data(""), size_t{0});
         cr->done(TUREEN_OK, d, static_cast<size_t>(len));
       },
       id.to_context());
@@ -951,13 +953,13 @@ tureen_status tureen_pal_clipboard_write(tureen_clip_kind kind, const uint8_t *d
   if (len > (64u << 20)) return TUREEN_INVALID_ARGUMENT;
   GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
   if (kind == TUREEN_CLIP_TEXT) {
-    std::string s(reinterpret_cast<const char *>(data), len);
+    std::string s(tureen::safety::pal_bytes(data, len));
     gtk_clipboard_set_text(cb, s.c_str(), static_cast<gint>(s.size()));
     gtk_clipboard_store(cb);
     return TUREEN_OK;
   }
   auto cd = std::make_unique<ClipData>(
-      ClipData{std::string(reinterpret_cast<const char *>(data), len), alt ? alt : "", kind});
+      ClipData{std::string(tureen::safety::pal_bytes(data, len)), alt ? alt : "", kind});
   GtkTargetList *tl = gtk_target_list_new(nullptr, 0);
   if (kind == TUREEN_CLIP_HTML) {
     gtk_target_list_add(tl, gdk_atom_intern_static_string("text/html"), 0, 0);

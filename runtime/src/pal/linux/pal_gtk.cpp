@@ -20,6 +20,7 @@
 #include <unordered_map>
 
 #include "../../safety/opaque_ops.h"
+#include "../../safety/byte_view.h"
 #include "async_ops.h"
 #include "pal_gtk_internal.h"
 #include "tureen/pal.h"
@@ -694,7 +695,7 @@ tureen::gtk::AsyncOps<Snapshot> g_snapshots;
 cairo_status_t append_png(void *closure, const unsigned char *data, unsigned int len) {
   auto *snapshot = g_snapshots.from_context(closure);
   if (!snapshot) return CAIRO_STATUS_WRITE_ERROR;
-  snapshot->png.append(reinterpret_cast<const char *>(data), len);
+  snapshot->png.append(tureen::safety::pal_bytes(data, len));
   return CAIRO_STATUS_SUCCESS;
 }
 
@@ -708,7 +709,7 @@ void on_snapshot(GObject *view, GAsyncResult *res, gpointer data) {
   if (!s) return;
   auto *window = g_windows.get(s->window);
   if (ok && window && !window->closing)
-    s->done(s->ctx, TUREEN_OK, reinterpret_cast<const uint8_t *>(s->png.data()), s->png.size());
+    s->done(s->ctx, TUREEN_OK, tureen::safety::pal_data(s->png), s->png.size());
   else
     s->done(s->ctx, TUREEN_ERROR, nullptr, 0);
 }
@@ -742,7 +743,7 @@ tureen_status tureen_pal_webview_eval(tureen_window *w, const char *js, size_t l
 tureen_status tureen_pal_webview_post(tureen_window *w, const uint8_t *json, size_t len) {
   if (!known(w) || !json) return TUREEN_INVALID_ARGUMENT;
   std::string js = "window.__tureen_recv&&window.__tureen_recv(";
-  js.append(reinterpret_cast<const char *>(json), len);
+  js.append(tureen::safety::pal_bytes(json, len));
   js += ");";
   return tureen_pal_webview_eval(w, js.data(), js.size());
 }
@@ -931,8 +932,8 @@ tureen_status tureen_pal_scheme_finish_stream(tureen_scheme_request *token, int 
 
 tureen_status tureen_pal_scheme_fail(tureen_scheme_request *r, int status, const char *reason) {
   const char *text = reason ? reason : "";
-  return tureen_pal_scheme_finish(r, status, "text/plain", nullptr, reinterpret_cast<const uint8_t *>(text),
-                                  std::strlen(text));
+  const std::string_view body(text);
+  return tureen_pal_scheme_finish(r, status, "text/plain", nullptr, tureen::safety::pal_data(body), body.size());
 }
 
 }  // extern "C"
