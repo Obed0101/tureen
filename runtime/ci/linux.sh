@@ -347,7 +347,12 @@ if has tsan; then
       desktop) gui=1 args=tureen-desktop://open/42 ;;
       todo|files) gui=1 ;;
     esac
-    GUI="$gui" GUI_ARGS="$args" selftest "$T/tureen-$app" "$app-tsan" TSAN_OPTIONS="$tsan_opts" || fail=1
+    # Keep GTK settings local to each disposable test session. The default
+    # dconf backend races in its own qsort/free paths under the fake D-Bus
+    # session. Release and ASan runs still exercise the system backend.
+    settings=()
+    if [ "$gui" = 1 ]; then settings=(GSETTINGS_BACKEND=memory); fi
+    GUI="$gui" GUI_ARGS="$args" selftest "$T/tureen-$app" "$app-tsan" TSAN_OPTIONS="$tsan_opts" "${settings[@]}" || fail=1
     logs+=("$WORK/selftest-$app-tsan.log")
   done
   tsan_reports=$(grep -hE 'WARNING: ThreadSanitizer|FATAL: ThreadSanitizer|ThreadSanitizer:DEADLYSIGNAL' "${logs[@]}" | wc -l || true)

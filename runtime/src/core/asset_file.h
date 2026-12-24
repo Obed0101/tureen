@@ -9,6 +9,11 @@
 #include <string>
 #include <string_view>
 
+namespace tureen::safety {
+template <class T>
+class Span;
+}
+
 namespace tureen::asset {
 
 // Responses up to this size are buffered; larger ones are streamed from the
@@ -31,6 +36,9 @@ class LocalFile {
   uint64_t size() const { return size_; }
 
  private:
+  template <class Byte>
+  bool read_buffer(uint64_t offset, safety::Span<Byte> buffer) const;
+
 #if defined(_WIN32)
   void *handle_ = nullptr;
 #else

@@ -1,6 +1,7 @@
 // Well-known directories of an app and the scope variables built from them.
 #include "app_dirs.h"
 
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -100,18 +101,17 @@ std::string executable_dir() {
   WideCharToMultiByte(CP_UTF8, 0, buf.c_str(), static_cast<int>(buf.size()), out.data(), len, nullptr, nullptr);
   return out;
 #elif defined(__APPLE__)
-  char buf[PATH_MAX];
-  uint32_t size = sizeof(buf);
-  if (_NSGetExecutablePath(buf, &size) != 0) return {};
-  char real[PATH_MAX];
-  std::string p = realpath(buf, real) ? real : buf;
+  std::array<char, PATH_MAX> buf, real;
+  uint32_t size = static_cast<uint32_t>(buf.size());
+  if (_NSGetExecutablePath(buf.data(), &size) != 0) return {};
+  std::string p = realpath(buf.data(), real.data()) ? real.data() : buf.data();
   p.resize(p.find_last_of('/'));
   return p;
 #else
-  char buf[PATH_MAX];
-  ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+  std::array<char, PATH_MAX> buf;
+  ssize_t n = readlink("/proc/self/exe", buf.data(), buf.size() - 1);
   if (n <= 0) return {};
-  std::string p(buf, static_cast<size_t>(n));
+  std::string p(buf.data(), static_cast<size_t>(n));
   return p.substr(0, p.find_last_of('/'));
 #endif
 }
@@ -139,10 +139,10 @@ AppDirs resolve_app_dirs(const std::string &id) {
   d.app_log = join(d.app_cache, "logs");
   d.document = known_folder(FOLDERID_Documents);
   d.download = known_folder(FOLDERID_Downloads);
-  wchar_t tmp[MAX_PATH + 2];
-  DWORD n = GetTempPathW(MAX_PATH + 2, tmp);
-  if (n > 0 && n <= MAX_PATH + 1) {
-    std::wstring w(tmp, n);
+  std::array<wchar_t, MAX_PATH + 2> tmp;
+  DWORD n = GetTempPathW(static_cast<DWORD>(tmp.size()), tmp.data());
+  if (n > 0 && n < tmp.size()) {
+    std::wstring w(tmp.data(), n);
     while (w.size() > 3 && (w.back() == L'\\' || w.back() == L'/')) w.pop_back();
     int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
     d.temp.resize(static_cast<size_t>(len));

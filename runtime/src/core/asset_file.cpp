@@ -121,12 +121,21 @@ int LocalFile::open(const std::string &path) {
 
 bool LocalFile::read_into(uint64_t offset, uint8_t *out, size_t len) const {
   if (len == 0) return true;
-  if (!out || offset > size_ || len > size_ - offset) return false;
+  if (!out) return false;
   // SAFETY: the caller supplies len writable bytes for this synchronous read.
   // Every system call uses a subrange of that buffer.
   TUREEN_UNSAFE_BEGIN("caller-provided file read buffer");
   const auto buffer = safety::Span<uint8_t>::from_raw(out, len);
   TUREEN_UNSAFE_END();
+  return read_buffer(offset, buffer);
+}
+
+// Read directly into either the PAL's byte buffer or the owning string.
+template <class Byte>
+bool LocalFile::read_buffer(uint64_t offset, safety::Span<Byte> buffer) const {
+  static_assert(sizeof(Byte) == 1);
+  const size_t len = buffer.size();
+  if (offset > size_ || len > size_ - offset) return false;
   size_t done = 0;
 #if defined(_WIN32)
   if (!handle_) return false;
@@ -159,7 +168,7 @@ bool LocalFile::read_into(uint64_t offset, uint8_t *out, size_t len) const {
 bool LocalFile::read(uint64_t offset, size_t len, std::string &out) const {
   out.assign(len, '\0');
   if (len == 0) return true;
-  return read_into(offset, reinterpret_cast<uint8_t *>(out.data()), len);
+  return read_buffer(offset, safety::Span<char>(out));
 }
 
 std::optional<std::string> canonical_path(const std::string &raw) {

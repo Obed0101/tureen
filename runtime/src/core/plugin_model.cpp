@@ -517,8 +517,10 @@ bool validate_package(const Manifest &m, const OpsFile &f, std::string &error) {
 struct CompiledOps::Impl {
   std::deque<std::string> strings;
   std::vector<std::unique_ptr<ops::Schema>> schemas;
-  std::vector<std::unique_ptr<ops::Field[]>> fields;
-  std::vector<std::unique_ptr<const char *[]>> enums;
+  // Published schemas borrow data() from completed rows. Never grow a row
+  // after publication, including during recursive conversion of siblings.
+  std::deque<std::vector<ops::Field>> fields;
+  std::deque<std::vector<const char *>> enums;
   std::map<std::string, std::pair<const ops::Schema *, bool>> events;  // name -> schema, lossless
 
   const char *keep(const std::string &s) {
@@ -528,8 +530,7 @@ struct CompiledOps::Impl {
 
   const ops::Schema *convert(const Schema &s, bool drop_streams) {
     auto out = std::make_unique<ops::Schema>();
-    if (s.type == "any") out->type = ops::Type::Any;
-    else if (s.type == "null") out->type = ops::Type::Null;
+    if (s.type == "null") out->type = ops::Type::Null;
     else if (s.type == "boolean") out->type = ops::Type::Boolean;
     else if (s.type == "integer") out->type = ops::Type::Integer;
     else if (s.type == "number") out->type = ops::Type::Number;
@@ -550,11 +551,11 @@ struct CompiledOps::Impl {
     out->max_items = s.max_items;
     out->max_properties = s.max_properties;
     if (!s.enums.empty()) {
-      auto arr = std::make_unique<const char *[]>(s.enums.size());
-      for (size_t i = 0; i < s.enums.size(); i++) arr[i] = keep(s.enums[i]);
-      out->enum_values = arr.get();
-      out->enum_count = s.enums.size();
-      enums.push_back(std::move(arr));
+      auto &values = enums.emplace_back();
+      values.reserve(s.enums.size());
+      for (const auto &value : s.enums) values.push_back(keep(value));
+      out->enum_values = values.data();
+      out->enum_count = values.size();
     }
     if (s.items) out->items = convert(*s.items, drop_streams);
     if (s.additional) out->additional = convert(*s.additional, drop_streams);
@@ -565,11 +566,9 @@ struct CompiledOps::Impl {
         temp.push_back({keep(p.name), convert(*p.schema, drop_streams), p.required});
       }
       if (!temp.empty()) {
-        auto arr = std::make_unique<ops::Field[]>(temp.size());
-        for (size_t i = 0; i < temp.size(); i++) arr[i] = temp[i];
-        out->fields = arr.get();
-        out->field_count = temp.size();
-        fields.push_back(std::move(arr));
+        const auto &row = fields.emplace_back(std::move(temp));
+        out->fields = row.data();
+        out->field_count = row.size();
       }
     }
     const ops::Schema *ptr = out.get();
