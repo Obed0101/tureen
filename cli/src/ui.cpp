@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 
@@ -283,10 +284,10 @@ void step(int n, int total, const std::string &text) {
 }
 
 std::string bytes(uint64_t n) {
-  const char *unit[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+  constexpr std::array<const char *, 5> unit = {"B", "KiB", "MiB", "GiB", "TiB"};
   double v = static_cast<double>(n);
-  int u = 0;
-  while (v >= 1024 && u < 4) {
+  size_t u = 0;
+  while (v >= 1024 && u + 1 < unit.size()) {
     v /= 1024;
     u++;
   }

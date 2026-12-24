@@ -5,6 +5,7 @@
 #include "commands.h"
 
 #include <cctype>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -163,7 +164,7 @@ int inspect_main(const std::vector<std::string> &argv) {
   for (const char *k : {"--since", "--limit"}) if (auto s = c->args.get(k)) {
     auto n = to_int(*s);
     if (!n) return report({"E_USAGE", "expected non-negative integer", "", kUsage}, c->json_out);
-    args.set(k + 2, Value::number(*n));
+    args.set(std::string(k).substr(2), Value::number(*n));
   }
   return call_and_print(*c, "inspector.query", args, [](const Value &v) { std::puts(json::write(v).c_str()); });
 }
@@ -181,7 +182,7 @@ int snapshot_main(const std::vector<std::string> &argv) {
     if (auto d = c->args.get(k)) {
       auto n = to_int(*d);
       if (!n) return report({"E_USAGE", std::string(k) + " expects a number", "", kUsage}, c->json_out);
-      args.set(k + 2, Value::number(*n));
+      args.set(std::string(k).substr(2), Value::number(*n));
     }
   return call_and_print(*c, "ui.snapshot", args, [](const Value &v) {
     std::printf("gen: %lld\nurl: %s\ntree:\n%s\n", int_of(v.get("gen")),
@@ -209,7 +210,7 @@ int act_main(const std::vector<std::string> &argv) {
       bool neg = !d->empty() && (*d)[0] == '-';
       auto n = to_int(neg ? d->substr(1) : *d);
       if (!n) return report({"E_USAGE", std::string(k) + " expects a number", "", kUsage}, c->json_out);
-      args.set(k + 2, Value::number(neg ? -*n : *n));
+      args.set(std::string(k).substr(2), Value::number(neg ? -*n : *n));
     }
   return call_and_print(*c, "ui.act", args, [](const Value &v) {
     const Value *re = v.get("reidentified");
@@ -800,7 +801,7 @@ int doctor_main(const std::vector<std::string> &argv) {
     add("devices", 0, msg, pins.empty() ? "optional: run `tureen pair` to preview on a phone" : "");
   }
 #endif
-  int counts[3] = {0, 0, 0};
+  std::array<int, 3> counts{};
   for (const auto &c : checks.items()) {
     std::string st = text_of(c.get("status"));
     counts[st == "ok" ? 0 : st == "warn" ? 1 : 2]++;

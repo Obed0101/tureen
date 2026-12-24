@@ -5,6 +5,7 @@
 
 #if !defined(_WIN32)
 #include <dirent.h>
+#include <array>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -64,14 +65,14 @@ bool copy_assets(int from, int to, unsigned depth, unsigned &entries, size_t &le
         return false;
       Fd dst(::openat(to,name,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600));
       if (dst.n < 0) return false;
-      char buf[16384];
+      std::array<char, 16384> buf;
       for (;;) {
-        auto n = ::read(src.n,buf,sizeof buf);
+        auto n = ::read(src.n,buf.data(),buf.size());
         if (n < 0 || static_cast<size_t>(n) > left) return false;
         if (!n) break;
         left -= static_cast<size_t>(n);
         for (ssize_t off = 0; off < n;) {
-          auto count = ::write(dst.n,buf+off,static_cast<size_t>(n-off));
+          auto count = ::write(dst.n,&buf[static_cast<size_t>(off)],static_cast<size_t>(n-off));
           if (count <= 0) return false;
           off += count;
         }

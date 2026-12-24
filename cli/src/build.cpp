@@ -23,6 +23,7 @@
 #include <zstd.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
@@ -195,15 +196,18 @@ struct ArchiveEntry {
   bool exec = false;
 };
 
-void octal(char *dst, size_t width, uint64_t v) {
-  std::snprintf(dst, width, "%0*llo", static_cast<int>(width - 1), static_cast<unsigned long long>(v));
+template <size_t Width>
+std::array<char, Width> octal(uint64_t v) {
+  std::array<char, Width> field{};
+  std::snprintf(field.data(), field.size(), "%0*llo", static_cast<int>(Width - 1), static_cast<unsigned long long>(v));
+  return field;
 }
 
 std::optional<std::string> tar_gz(std::vector<ArchiveEntry> entries, uint64_t mtime, std::string &error) {
   std::sort(entries.begin(), entries.end(), [](const ArchiveEntry &a, const ArchiveEntry &b) { return a.name < b.name; });
   std::string tar;
   for (const ArchiveEntry &e : entries) {
-    char h[512] = {};
+    std::array<char, 512> h{};
     std::string name = e.name, prefix;
     if (name.size() > 99) {
       size_t cut = name.rfind('/', name.size() - 2);
@@ -215,22 +219,24 @@ std::optional<std::string> tar_gz(std::vector<ArchiveEntry> entries, uint64_t mt
       name = name.substr(cut + 1);
     }
     bool dir = !e.name.empty() && e.name.back() == '/';
-    std::memcpy(h, name.data(), name.size());
-    octal(h + 100, 8, dir || e.exec ? 0755 : 0644);
-    octal(h + 108, 8, 0);
-    octal(h + 116, 8, 0);
-    octal(h + 124, 12, dir ? 0 : e.data.size());
-    octal(h + 136, 12, mtime);
-    std::memset(h + 148, ' ', 8);
+    auto put = [&](size_t at, const auto &field) {
+      for (char c : field) h.at(at++) = c;
+    };
+    put(0, name);
+    put(100, octal<8>(dir || e.exec ? 0755 : 0644));
+    put(108, octal<8>(0));
+    put(116, octal<8>(0));
+    put(124, octal<12>(dir ? 0 : e.data.size()));
+    put(136, octal<12>(mtime));
+    for (size_t i = 148; i < 156; ++i) h[i] = ' ';
     h[156] = dir ? '5' : '0';
-    std::memcpy(h + 257, "ustar", 6);
-    std::memcpy(h + 263, "00", 2);
-    std::memcpy(h + 345, prefix.data(), prefix.size());
+    put(257, "ustar");
+    h[263] = h[264] = '0';
+    put(345, prefix);
     unsigned sum = 0;
     for (unsigned char c : h) sum += c;
-    std::snprintf(h + 148, 8, "%06o", sum);
-    h[155] = ' ';
-    tar.append(h, 512);
+    put(148, octal<7>(sum));  // six digits, NUL, then the existing space
+    tar.append(h.data(), h.size());
     if (!dir) {
       tar += e.data;
       tar.append((512 - e.data.size() % 512) % 512, '\0');

@@ -29,6 +29,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <string_view>
 
 #include "manifest.h"
 #include "minisign.h"
@@ -81,7 +82,7 @@ std::optional<std::string> gunzip(const std::string &in, std::string &error) {
     if (out.size() >= kMaxArchive) break;
     size_t have = out.size();
     out.resize(have + (1u << 20));
-    z.next_out = reinterpret_cast<Bytef *>(out.data() + have);
+    z.next_out = reinterpret_cast<Bytef *>(&out[have]);
     z.avail_out = 1u << 20;
     rc = inflate(&z, Z_NO_FLUSH);
     out.resize(have + (1u << 20) - z.avail_out);
@@ -94,23 +95,27 @@ std::optional<std::string> gunzip(const std::string &in, std::string &error) {
   return out;
 }
 
-uint64_t octal_field(const char *p, size_t n) {
+uint64_t octal_field(std::string_view field) {
   uint64_t v = 0;
-  for (size_t i = 0; i < n && p[i]; ++i) {
-    if (p[i] == ' ') continue;
-    if (p[i] < '0' || p[i] > '7') return UINT64_MAX;
-    v = v * 8 + static_cast<uint64_t>(p[i] - '0');
+  for (char c : field) {
+    if (!c) break;
+    if (c == ' ') continue;
+    if (c < '0' || c > '7') return UINT64_MAX;
+    v = v * 8 + static_cast<uint64_t>(c - '0');
   }
   return v;
 }
 
 bool read_tar(const std::string &tar, Files &files, std::string &error) {
   for (size_t pos = 0; pos + 512 <= tar.size();) {
-    const char *h = tar.data() + pos;
-    if (std::all_of(h, h + 512, [](char c) { return c == 0; })) return true;
-    std::string name(h, strnlen(h, 100)), prefix(h + 345, strnlen(h + 345, 155));
+    auto h = std::string_view(tar).substr(pos, 512);
+    if (h.find_first_not_of('\0') == h.npos) return true;
+    auto text = [](std::string_view field) {
+      return std::string(field.substr(0, field.find('\0')));
+    };
+    std::string name = text(h.substr(0, 100)), prefix = text(h.substr(345, 155));
     if (!prefix.empty()) name = prefix + "/" + name;
-    uint64_t size = octal_field(h + 124, 12);
+    uint64_t size = octal_field(h.substr(124, 12));
     char type = h[156];
     if (size == UINT64_MAX || size > kMaxFile || pos + 512 + size > tar.size()) {
       error = "corrupt tar entry " + name;
@@ -143,11 +148,12 @@ bool read_zip(const std::string &zip, Files &files, std::string &error) {
   if (eocd == std::string::npos) return false;
   size_t count = u16(zip, eocd + 10), pos = u32(zip, eocd + 16);
   for (size_t n = 0; n < count; ++n) {
-    if (pos + 46 > zip.size() || u32(zip, pos) != 0x02014b50) return false;
+    if (pos > zip.size() || zip.size() - pos < 46 || u32(zip, pos) != 0x02014b50) return false;
     uint32_t method = u16(zip, pos + 10), crc = u32(zip, pos + 16), csize = u32(zip, pos + 20),
              usize = u32(zip, pos + 24), nlen = u16(zip, pos + 28), xlen = u16(zip, pos + 30),
-             clen = u16(zip, pos + 32), mode = u32(zip, pos + 38) >> 16, local = u32(zip, pos + 42);
-    if (pos + 46 + nlen > zip.size()) return false;
+             clen = u16(zip, pos + 32), mode = u32(zip, pos + 38) >> 16;
+    const size_t local = u32(zip, pos + 42);
+    if (nlen + xlen + clen > zip.size() - pos - 46) return false;
     std::string name = zip.substr(pos + 46, nlen);
     pos += 46 + nlen + xlen + clen;
     if (!name.empty() && name.back() == '/') continue;
@@ -155,9 +161,11 @@ bool read_zip(const std::string &zip, Files &files, std::string &error) {
       error = "the archive holds a symbolic link: " + name;
       return false;
     }
-    if (local + 30 > zip.size() || u32(zip, local) != 0x04034b50) return false;
-    size_t data = local + 30 + u16(zip, local + 26) + u16(zip, local + 28);
-    if (data + csize > zip.size() || usize > kMaxFile) return false;
+    if (local > zip.size() || zip.size() - local < 30 || u32(zip, local) != 0x04034b50) return false;
+    const size_t metadata = u16(zip, local + 26) + u16(zip, local + 28);
+    if (metadata > zip.size() - local - 30) return false;
+    const size_t data = local + 30 + metadata;
+    if (csize > zip.size() - data || usize > kMaxFile) return false;
     std::string out;
     if (method == 0 && csize == usize) {
       out = zip.substr(data, csize);
@@ -165,7 +173,8 @@ bool read_zip(const std::string &zip, Files &files, std::string &error) {
       out.resize(usize);
       z_stream z{};
       if (inflateInit2(&z, -MAX_WBITS) != Z_OK) return false;
-      z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(zip.data() + data));
+      const auto compressed = std::string_view(zip).substr(data, csize);
+      z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(compressed.data()));
       z.avail_in = csize;
       z.next_out = reinterpret_cast<Bytef *>(out.data());
       z.avail_out = usize;

@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <string_view>
+#include <array>
 
 struct tureen_embedded_asset {
   const char *path;
@@ -46,7 +47,7 @@ const Table &table() {
         } else if (line.rfind("// @map ", 0) == 0 && !module.empty()) {
           // // @map <name> <status> <permission|-> <note>
           std::string_view rest = line.substr(8);
-          S parts[3];
+          std::array<S, 3> parts;
           for (auto &p : parts) {
             size_t sp = rest.find(' ');
             p = S(rest.substr(0, sp));

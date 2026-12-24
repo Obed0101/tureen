@@ -176,8 +176,8 @@ Response parse_response(const std::string &raw, size_t max_body, std::string &lo
     return r;
   }
   std::string head = lower(std::string_view(raw).substr(0, hdr_end));
-  auto status = std::from_chars(raw.data() + 9, raw.data() + 12, r.status);
-  if (status.ec != std::errc{} || status.ptr != raw.data() + 12 || r.status < 100 ||
+  auto status = std::from_chars(&raw[9], &raw[12], r.status);
+  if (status.ec != std::errc{} || status.ptr != &raw[12] || r.status < 100 ||
       (raw[12] != ' ' && raw[12] != '\r')) {
     r.error = "malformed HTTP status";
     return r;
@@ -206,8 +206,8 @@ Response parse_response(const std::string &raw, size_t max_body, std::string &lo
         return r;
       }
       size_t n = 0;
-      const char *end = body.data() + eol;
-      auto count = std::from_chars(body.data() + pos, end, n, 16);
+      const char *end = &body[eol];
+      auto count = std::from_chars(&body[pos], end, n, 16);
       if (count.ec != std::errc{} || (count.ptr != end && *count.ptr != ';') ||
           n > max_body - out.size() || n > body.size() - eol - 2 ||
           (n && body.compare(eol + 2 + n, 2, "\r\n") != 0)) {
@@ -227,8 +227,9 @@ Response parse_response(const std::string &raw, size_t max_body, std::string &lo
     body = std::move(out);
   } else if (std::string cl = header(head, "content-length"); !cl.empty()) {
     size_t length = 0;
-    auto count = std::from_chars(cl.data(), cl.data() + cl.size(), length);
-    if (count.ec != std::errc{} || count.ptr != cl.data() + cl.size() || length != body.size()) {
+    const char *end = &cl[cl.size()];
+    auto count = std::from_chars(cl.data(), end, length);
+    if (count.ec != std::errc{} || count.ptr != end || length != body.size()) {
       r.error = "truncated body";
       return r;
     }

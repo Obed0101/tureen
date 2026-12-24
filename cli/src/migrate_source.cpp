@@ -48,7 +48,8 @@ std::vector<Token> lex(std::string_view s) {
     if (s.substr(start,2) == "/*") {
       i = s.find("*/",i+1);
       i = i == s.npos ? s.size() : i+2;
-      line += std::count(s.begin()+start,s.begin()+i,'\n');
+      auto comment = s.substr(start, i - start);
+      line += std::count(comment.begin(), comment.end(), '\n');
       continue;
     }
     if (c == '"' || c == '\'' || c == '`') {
@@ -57,7 +58,8 @@ std::vector<Token> lex(std::string_view s) {
         if (ch == c) break;
         if (ch == '\\' && i < s.size()) i++;
       }
-      line += std::count(s.begin()+start,s.begin()+i,'\n');
+      auto literal = s.substr(start, i - start);
+      line += std::count(literal.begin(), literal.end(), '\n');
     } else if (word(c)) {
       while (i < s.size() && word(s[i])) i++;
     }

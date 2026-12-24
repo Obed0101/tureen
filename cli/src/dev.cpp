@@ -1234,7 +1234,8 @@ int dev_main(const std::vector<std::string> &argv) {
 #if !defined(_WIN32)
   if (const char *fd = std::getenv("TUREEN_TEST_LIFETIME_FD")) {
     int n = -1;
-    const char *end = fd + std::strlen(fd);
+    const std::string_view value(fd);
+    const char *end = value.substr(value.size()).data();
     auto parsed = std::from_chars(fd, end, n);
     struct stat st{};
     if (parsed.ec == std::errc() && parsed.ptr == end && n >= 3 && !fstat(n, &st) && S_ISFIFO(st.st_mode)) {

@@ -1,6 +1,7 @@
 #include "devio.h"
 
 #include <cerrno>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 
@@ -63,9 +64,8 @@ long read(int h, char *buf, size_t n) {
 }
 
 bool write_all(int h, std::string_view s) {
-  size_t off = 0;
-  while (off < s.size()) {
-    ssize_t n = ::write(h, s.data() + off, s.size() - off);
+  while (!s.empty()) {
+    ssize_t n = ::write(h, s.data(), s.size());
     if (n < 0 && errno == EINTR) continue;
     if (n < 0 && errno == EAGAIN) {
       pollfd p{h, POLLOUT, 0};
@@ -73,7 +73,7 @@ bool write_all(int h, std::string_view s) {
       continue;
     }
     if (n <= 0) return false;
-    off += static_cast<size_t>(n);
+    s.remove_prefix(static_cast<size_t>(n));
   }
   return true;
 }
@@ -149,8 +149,8 @@ void remove_endpoint(const std::string &path) { ::unlink(path.c_str()); }
 // leads a new session so the whole tree can be signalled (npm, node).
 Pid spawn(const std::vector<std::string> &argv, const std::string &cwd,
           const std::vector<std::pair<std::string, std::string>> &env, bool group, int &out) {
-  int p[2];
-  if (argv.empty() || ::pipe(p) != 0) return -1;
+  std::array<int, 2> p{};
+  if (argv.empty() || ::pipe(p.data()) != 0) return -1;
   set_cloexec(p[0]);
   pid_t pid = ::fork();
   if (pid < 0) {
@@ -265,8 +265,8 @@ bool private_dir(const std::string &base, std::string &error) {
 
 Detached detach(const std::vector<std::string> &, const std::string &log_path, int timeout_ms) {
   Detached d;
-  int p[2];
-  if (::pipe(p) != 0) {
+  std::array<int, 2> p{};
+  if (::pipe(p.data()) != 0) {
     d.error = "pipe failed";
     return d;
   }

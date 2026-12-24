@@ -1,6 +1,7 @@
 #include "help.h"
 
 #include <cstring>
+#include <sstream>
 
 #include "common.h"
 #include "ui.h"
@@ -176,13 +177,8 @@ void print_examples(const std::string &name) {
   std::string out;
   if (*c->examples) {
     out += "\n" + ui::paint(stdout, ui::Style::Bold, "Examples:") + "\n";
-    const char *p = c->examples;
-    while (*p) {
-      const char *nl = std::strchr(p, '\n');
-      std::string line = nl ? std::string(p, nl) : std::string(p);
-      out += "  " + line + "\n";
-      p = nl ? nl + 1 : p + std::strlen(p);
-    }
+    std::istringstream examples(c->examples);
+    for (std::string line; std::getline(examples, line);) out += "  " + line + "\n";
   }
   out += std::string("\nAdd --json for machine output. Exit codes and error codes: ") + ui::guide_url() + "\n";
   std::fflush(stdout);
@@ -204,12 +200,8 @@ Value catalog() {
       if (std::strcmp(a.target, c.name) == 0) aliases.push(Value::string(a.name));
     v.set("aliases", std::move(aliases));
     Value ex = Value::array();
-    const char *p = c.examples;
-    while (*p) {
-      const char *nl = std::strchr(p, '\n');
-      ex.push(Value::string(nl ? std::string(p, nl) : std::string(p)));
-      p = nl ? nl + 1 : p + std::strlen(p);
-    }
+    std::istringstream examples(c.examples);
+    for (std::string line; std::getline(examples, line);) ex.push(Value::string(line));
     v.set("examples", std::move(ex));
     cmds.push(std::move(v));
   }

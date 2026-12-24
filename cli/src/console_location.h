@@ -16,8 +16,10 @@ inline std::string console_location(const std::string &root, const std::string &
   auto take_number = [&](int &n) {
     auto p = frame.rfind(':');
     if (p == frame.npos) return false;
-    auto r = std::from_chars(frame.data() + p + 1, frame.data() + frame.size(), n);
-    if (r.ec != std::errc() || r.ptr != frame.data() + frame.size() || n <= 0) return false;
+    auto digits = frame.substr(p + 1);
+    const char *end = digits.substr(digits.size()).data();
+    auto r = std::from_chars(digits.data(), end, n);
+    if (r.ec != std::errc() || r.ptr != end || n <= 0) return false;
     frame = frame.substr(0, p);
     return true;
   };
@@ -46,7 +48,7 @@ inline std::string console_location(const std::string &root, const std::string &
     bytes.resize(static_cast<size_t>(st.st_size));
     size_t pos = 0;
     while (pos < bytes.size()) {
-      auto n = ::read(fd, bytes.data()+pos, bytes.size()-pos);
+      auto n = ::read(fd, &bytes[pos], bytes.size()-pos);
       if (n <= 0) { bytes.clear(); break; }
       pos += static_cast<size_t>(n);
     }

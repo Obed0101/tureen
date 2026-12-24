@@ -69,6 +69,9 @@ check("help --json lists commands", code == 0 and cat.get("ok") and {"dev", "doc
       out[:300])
 check("help --json lists aliases",
       any(c["name"] == "cache" and c["aliases"] == ["store"] for c in cat["commands"]))
+check("help preserves both the first and final example",
+      any(c["name"] == "doctor" and c["examples"] == ["tureen doctor", "tureen doctor --json"]
+          for c in cat["commands"]))
 exits = {e["code"]: e["name"] for e in cat.get("exitCodes", [])}
 check("help --json exit codes match the spec",
       exits == {0: "ok", 1: "failure", 2: "usage", 3: "config", 4: "environment", 5: "network", 6: "verification",

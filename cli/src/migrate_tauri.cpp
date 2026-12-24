@@ -30,7 +30,8 @@ std::vector<RTok> lex_rust(std::string_view s) {
   std::vector<RTok> out;
   size_t line = 1;
   auto count = [&](size_t a, size_t b) {
-    line += static_cast<size_t>(std::count(s.begin()+static_cast<std::ptrdiff_t>(a), s.begin()+static_cast<std::ptrdiff_t>(b), '\n'));
+    auto token = s.substr(a, b - a);
+    line += static_cast<size_t>(std::count(token.begin(), token.end(), '\n'));
   };
   for (size_t i = 0; i < s.size();) {
     size_t start = i, ln = line;
