@@ -33,6 +33,7 @@
 #include "pal_win_internal.h"
 #include "pal_win_safety.h"
 #include "tureen/pal.h"
+#include "../post_main.h"
 
 namespace {
 
@@ -668,6 +669,7 @@ int tureen_win_request_quit(void) {
   return g_cb.on_quit_request(g_cb.ctx);
 }
 bool tureen_win_post(std::function<void()> fn) { return post_call(std::move(fn)); }
+bool tureen::pal::post_owned(std::function<void()> fn) { return post_call(std::move(fn)); }
 
 namespace {
 

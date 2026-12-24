@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "fake_pal.h"
+#include "../src/pal/post_main.h"
 
 namespace {
 tureen_pal_module_callbacks g_mcb{};
@@ -37,13 +38,7 @@ void *g_open_ctx = nullptr;
 
 // Runs `f` on the next drain, like an asynchronous platform answer.
 void later(std::function<void()> f) {
-  auto *p = new std::function<void()>(std::move(f));
-  tureen_pal_post_main(
-      [](void *a) {
-        std::unique_ptr<std::function<void()>> fn(static_cast<std::function<void()> *>(a));
-        (*fn)();
-      },
-      p);
+  tureen::pal::post_owned(std::move(f));
 }
 }  // namespace
 

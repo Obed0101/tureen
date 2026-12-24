@@ -2,6 +2,7 @@
 // Implements specs/core/IPC.md. All state is owned by the main thread; the
 // task pool only runs blocking handlers and stream producers.
 #include "runtime.h"
+#include "../pal/post_main.h"
 
 #include <algorithm>
 #include <cctype>
@@ -2700,21 +2701,7 @@ uint64_t Runtime::window_id_of(tureen_window *pal) const {
 bool Runtime::submit(std::function<void()> fn) { return impl_->submit(std::move(fn)); }
 
 bool Runtime::post_main(std::function<void()> fn) {
-  if (!fn) return false;
-  auto task = std::make_unique<std::function<void()>>(std::move(fn));
-  // The main thread may run the callback before the posting thread returns.
-  auto *p = task.release();
-  tureen_status s = tureen_pal_post_main(
-      [](void *arg) {
-        std::unique_ptr<std::function<void()>> f(static_cast<std::function<void()> *>(arg));
-        (*f)();
-      },
-      p);
-  if (s != TUREEN_OK) {
-    task.reset(p);
-    return false;
-  }
-  return true;
+  return fn && pal::post_owned(std::move(fn));
 }
 const std::string &Runtime::bridge_js() const { return impl_->bridge; }
 
