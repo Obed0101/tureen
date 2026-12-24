@@ -91,7 +91,7 @@ std::optional<std::string> normalize_scope_path(std::string_view path) {
     // or dot server name are refused, so that no normalization can produce
     // a device path ("///?/x" would otherwise become "//?/x").
     size_t end = p.find('/', 2);
-    std::string_view server(p.data() + 2, (end == std::string::npos ? p.size() : end) - 2);
+    const auto server = std::string_view(p).substr(2, (end == std::string::npos ? p.size() : end) - 2);
     if (server.empty() || server == "." || server == ".." || server == "?") return std::nullopt;
     prefix = "/";  // keep one extra leading slash
     i = 1;
@@ -102,7 +102,7 @@ std::optional<std::string> normalize_scope_path(std::string_view path) {
   while (i < p.size()) {
     size_t j = p.find('/', i + 1);
     if (j == std::string::npos) j = p.size();
-    std::string_view seg(p.data() + i + 1, j - i - 1);
+    const auto seg = std::string_view(p).substr(i + 1, j - i - 1);
     if (seg == "..") return std::nullopt;
     if (!seg.empty() && seg != ".") {
       out.push_back('/');

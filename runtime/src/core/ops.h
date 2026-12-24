@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "../safety/checked.h"
 #include "json.h"
 
 namespace tureen::ops {
@@ -89,6 +90,7 @@ extern const size_t kOpCount;
 extern const PermissionSpec kPermissions[];
 extern const size_t kPermissionCount;
 
+safety::Span<const PermissionSpec> permissions();
 const OpSpec *find(std::string_view op);
 const PermissionSpec *find_permission(std::string_view name);
 // True if a capability permission name is known from core definitions or a
