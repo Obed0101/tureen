@@ -58,17 +58,16 @@ jobs:
           name: runtime-linux
           path: results/
 
-  # Layer 1 findings remain informational during the migration. TSan gates
-  # test failures, missing self-test reports and sanitizer findings.
+  # Fail incomplete analyses and compiler findings in migrated code. TSan
+  # gates test failures, missing self-test reports and sanitizer findings.
   safety-report:
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    continue-on-error: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Clang Layer 1 warnings and clang-tidy (report only)
+      - name: Clang Layer 1 warnings and clang-tidy
         env:
           STAGES: safety
           RES: ${{ github.workspace }}/results

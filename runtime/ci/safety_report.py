@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report-mode summary for the C++ safety profile (stage 1). Never fails on findings.
+"""Summarize safety diagnostics. Fail on compiler findings in migrated code.
 
   safety_report.py tidy-files BUILD_DIR ROOT
       Prints the first-party sources in BUILD_DIR/compile_commands.json,
@@ -72,8 +72,10 @@ def report(root, logs):
     print("\nFirst-party locations")
     for source, line, column, name in sorted(unique):
         print(f"{source}:{line}:{column} [{name}]")
-    print("\nReport mode: these findings do not fail the build.")
-    return 0
+    blocking = sum(name.startswith("-W") and source.startswith(("runtime/src/core/", "runtime/src/plugins/"))
+                   for source, _, _, name in unique)
+    print(f"\nBlocking core and plugin compiler findings: {blocking}")
+    return int(blocking > 0)
 
 
 def main(argv):

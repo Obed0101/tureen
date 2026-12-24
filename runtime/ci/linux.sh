@@ -3,7 +3,7 @@
 # self-tests under Xvfb, listening-socket check and the IPC benchmark.
 # For a disposable Debian/Ubuntu builder with sudo, or a CI runner.
 #   STAGES="markers generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist" (default: all)
-#   safety (opt-in): C++ safety profile, report mode: Clang Layer 1 warnings and clang-tidy; never fails on findings
+#   safety (opt-in): Clang Layer 1 and clang-tidy; incomplete runs fail
 #   tsan (opt-in): ThreadSanitizer build, unit tests and GTK app self-tests
 #   DEVLOOP_MODES="static vite" for the devloop stage (Phase 4 live reload and agent task)
 #   dist: Phase 5 runtime store, signed downloads, `tureen build` and storage benchmark
@@ -305,23 +305,25 @@ if has apps; then
 fi
 
 if has safety; then
-  log "C++ safety profile, report mode: Clang Layer 1 warnings and clang-tidy (findings never fail the stage)"
-  [ "${SKIP_DEPS:-0}" = 1 ] || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends clang-tidy >/dev/null || true
+  log "C++ safety profile: Clang Layer 1 warnings and clang-tidy"
+  python3 "$HERE/test_safety_report.py"
+  [ "${SKIP_DEPS:-0}" = 1 ] || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends clang-tidy >/dev/null
+  clang-tidy --version
   S="$WORK/safety"
   cmake -S "$SRC" -B "$S" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
     -DTUREEN_SAFETY_REPORT=ON -DTUREEN_TRUSTED_KEYS= >"$S.configure.log" 2>&1 || { cat "$S.configure.log"; exit 1; }
   cp "$S/tureen-hardening.txt" "$RES/safety-flags.txt"
   clang --version | head -1 | tee "$RES/safety-clang-version.txt"
-  # Keep going after errors: the report counts warnings, it does not gate.
-  cmake --build "$S" -- -k 0 >"$S.build.log" 2>&1 || echo "build had errors; see the log (report mode continues)"
-  : > "$S.tidy.log"
-  if command -v clang-tidy >/dev/null; then
-    python3 "$HERE/safety_report.py" tidy-files "$S" "$SRC/.." > "$WORK/safety-tidy-files.txt"
-    xargs -a "$WORK/safety-tidy-files.txt" -r -P "$(nproc)" -n 1 clang-tidy -p "$S" --quiet >"$S.tidy.log" 2>&1 || true
-  else
-    echo "clang-tidy not installed: tidy findings are not reported"
+  fail=0
+  cmake --build "$S" -- -k 0 >"$S.build.log" 2>&1 || fail=1
+  python3 "$HERE/safety_report.py" tidy-files "$S" "$SRC/.." > "$WORK/safety-tidy-files.txt"
+  grep -q '[^[:space:]]' "$WORK/safety-tidy-files.txt" || exit 1
+  xargs -a "$WORK/safety-tidy-files.txt" -r -P "$(nproc)" -n 1 clang-tidy -p "$S" --quiet >"$S.tidy.log" 2>&1 || fail=1
+  if [ "$fail" != 0 ]; then
+    grep -hE 'error:|FAILED:' "$S.build.log" "$S.tidy.log" | head -40 || true
   fi
-  python3 "$HERE/safety_report.py" report "$SRC/.." "$S.build.log" "$S.tidy.log" | tee "$RES/safety-report.txt"
+  python3 "$HERE/safety_report.py" report "$SRC/.." "$S.build.log" "$S.tidy.log" | tee "$RES/safety-report.txt" || fail=1
+  [ "$fail" = 0 ] || exit 1
 fi
 
 if has tsan; then

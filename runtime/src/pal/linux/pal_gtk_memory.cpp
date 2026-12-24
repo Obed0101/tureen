@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 #if defined(__GLIBC__)
 #include <malloc.h>
@@ -45,7 +46,7 @@ bool usable_render_node() {
 // choice, or no sign of Wayland at all, counts as X11 here.
 bool x11_session() {
   const char *backend = std::getenv("GDK_BACKEND");
-  if (backend && *backend && std::strcmp(backend, "*") != 0) return g_str_has_prefix(backend, "x11");
+  if (backend && *backend && std::strcmp(backend, "*") != 0) return std::string_view(backend).substr(0, 3) == "x11";
   const char *wayland = std::getenv("WAYLAND_DISPLAY");
   const char *session = std::getenv("XDG_SESSION_TYPE");
   const char *display = std::getenv("DISPLAY");
