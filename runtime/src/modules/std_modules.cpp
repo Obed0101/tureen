@@ -1,6 +1,8 @@
 // Standard modules: configuration, profiles, registration and shared helpers.
 #include "std_modules.h"
 
+#include <algorithm>
+#include <array>
 #include <cctype>
 
 #include <cerrno>
@@ -10,7 +12,6 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <regex>
 #include <system_error>
 
@@ -145,7 +146,8 @@ bool parse_arg_list(const json::Value &v, const std::string &w, bool top, std::v
           arg.kind = ModuleConfig::Arg::Kind::Regex;
           if (!text(kv.second, wa + ".regex", arg.value, error, 512)) return false;
           try {
-            std::regex re(arg.value, std::regex::ECMAScript);
+            // Compile for validation only; invalid patterns throw.
+            static_cast<void>(std::regex(arg.value, std::regex::ECMAScript));
           } catch (const std::regex_error &) {
             error = wa + ".regex: not a valid ECMAScript regular expression";
             return false;
@@ -339,8 +341,8 @@ std::optional<ModuleConfig> parse_module_config(const json::Value &modules, std:
           bool ok = !scheme.empty() && scheme[0] >= 'a' && scheme[0] <= 'z';
           for (char ch : scheme)
             ok = ok && ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '+' || ch == '-' || ch == '.');
-          static const char *kReserved[] = {"http", "https", "file", "tureen", "javascript", "data", "about", "blob"};
-          for (const char *r : kReserved) ok = ok && scheme != r;
+          for (const char *r : {"http", "https", "file", "tureen", "javascript", "data", "about", "blob"})
+            ok = ok && scheme != r;
           if (!ok) {
             error = wf + ": \"" + scheme + "\" is not a lowercase URL scheme an app may claim";
             return std::nullopt;
@@ -412,8 +414,13 @@ bool is_deeplink(const ModuleConfig &c, const std::string &url) {
 
 std::vector<std::string> deeplinks_from_args(int argc, char **argv, const ModuleConfig &c) {
   std::vector<std::string> out;
-  for (int i = 1; i < argc && out.size() < 16; i++)
-    if (argv[i] && is_deeplink(c, argv[i])) out.push_back(argv[i]);
+  if (argc <= 1) return out;
+  auto args = mod::abi_strings(argv, static_cast<size_t>(argc));
+  if (!args) return out;
+  for (size_t i = 1; i < args->size() && out.size() < 16; ++i) {
+    const char *arg = safety::at(*args, i);
+    if (arg && is_deeplink(c, arg)) out.emplace_back(arg);
+  }
   return out;
 }
 
@@ -441,8 +448,10 @@ bool claim_single_instance(Runtime &rt, StdContext &ctx) {
       [](void *p, const char *const *list, size_t n) {
         auto *t = static_cast<Target *>(p);
         if (t->lifetime.expired()) return;
-        for (size_t i = 0; i < n && i < 16; i++)
-          if (list[i]) deliver_deeplink(*t->rt, *t->ctx, list[i]);
+        auto entries = mod::abi_strings(list, std::min<size_t>(n, 16));
+        if (!entries) return;
+        for (const char *url : *entries)
+          if (url) deliver_deeplink(*t->rt, *t->ctx, url);
       },
       &target);
   if (r == 0) target = {&rt, &ctx, rt.lifetime()};
@@ -510,8 +519,12 @@ Result io_error(const std::string &what, int err) {
   return Result::error(c, what + ": " + std::strerror(err), std::move(d));
 }
 
-void app_log(const StdContext &ctx, const char *level, const std::string &message, json::Value fields) {
-  std::string text = message.size() > 4096 ? message.substr(0, 4096) : message;
+safety::Mutex &log_mutex() {
+  static safety::Mutex mu;
+  return mu;
+}
+
+std::string log_timestamp() {
   auto now = std::chrono::system_clock::now();
   std::time_t t = std::chrono::system_clock::to_time_t(now);
   int ms = static_cast<int>(
@@ -522,11 +535,16 @@ void app_log(const StdContext &ctx, const char *level, const std::string &messag
 #else
   gmtime_r(&t, &tm);
 #endif
-  char ts[64];
-  std::snprintf(ts, sizeof ts, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+  std::array<char, 64> ts{};
+  std::snprintf(ts.data(), ts.size(), "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
                 tm.tm_hour, tm.tm_min, tm.tm_sec, ms);
+  return ts.data();
+}
+
+void app_log(const StdContext &ctx, const char *level, const std::string &message, json::Value fields) {
+  std::string text = message.size() > 4096 ? message.substr(0, 4096) : message;
   json::Value o = json::Value::object();
-  o.set("ts", json::Value::string(ts));
+  o.set("ts", json::Value::string(log_timestamp()));
   o.set("level", json::Value::string(level));
   o.set("message", json::Value::string(std::move(text)));
   if (fields.is_object() && !fields.fields().empty()) o.set("fields", std::move(fields));
@@ -534,8 +552,7 @@ void app_log(const StdContext &ctx, const char *level, const std::string &messag
   if (line.size() > (1u << 20)) return;  // a record never grows past 1 MiB
   std::fwrite(line.data(), 1, line.size(), stderr);
   if (ctx.dirs.app_log.empty()) return;
-  static std::mutex mu;
-  std::lock_guard<std::mutex> lock(mu);
+  safety::MutexLock lock(log_mutex());
   std::error_code ec;
   fs::path dir = fs::u8path(ctx.dirs.app_log);
   fs::create_directories(dir, ec);

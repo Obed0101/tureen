@@ -70,7 +70,7 @@
 namespace tureen::update {
 namespace fs = std::filesystem;
 constexpr int kHealthy = 78;
-inline constexpr char kTrialFlag[] = "--tureen-trial-start";
+inline constexpr const char *kTrialFlag = "--tureen-trial-start";
 // Time a trial has to load its first page. WebView2 and WKWebView can take
 // several seconds on a cold start.
 constexpr int kTrialSeconds = 30;
