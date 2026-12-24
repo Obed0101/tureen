@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -117,10 +118,14 @@ int main() {
   };
   rt.register_op("bench.fanout", {}, [&rt](Request &r) {
     const json::Value *n = r.args.get("count");
-    auto *f = new Fanout{&rt, n && n->as_int() ? *n->as_int() : 0, 0, mono_us()};
+    auto f = std::make_unique<Fanout>(Fanout{&rt, n && n->as_int() ? *n->as_int() : 0, 0, mono_us()});
     struct Tick {
+      static void schedule(std::unique_ptr<Fanout> next) {
+        // A one-shot main-thread timer takes ownership only on success.
+        if (tureen_pal_timer_start(1, &Tick::fire, next.get()) != 0) static_cast<void>(next.release());
+      }
       static void fire(void *p) {
-        auto *f = static_cast<Fanout *>(p);
+        std::unique_ptr<Fanout> f(static_cast<Fanout *>(p));
         int64_t due = std::min(f->count, (mono_us() - f->start_us) / 1000);
         while (f->seq < due) {
           json::Value v = json::Value::object();
@@ -128,16 +133,12 @@ int main() {
           v.set("us", json::Value::number(mono_us()));
           f->rt->emit(0, "fan", v, true);
         }
-        if (f->seq < f->count)
-          tureen_pal_timer_start(1, &Tick::fire, f);
-        else
-          delete f;
+        if (f->seq < f->count) schedule(std::move(f));
       }
     };
     if (f->count > 0) {
-      tureen_pal_timer_start(1, &Tick::fire, f);
+      Tick::schedule(std::move(f));
     } else {
-      delete f;
       rt.emit(0, "fanDone", json::Value(), true);  // count 0: receivers report
     }
     r.responder.respond(Result::ok());

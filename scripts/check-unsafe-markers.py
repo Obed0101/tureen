@@ -2,7 +2,7 @@
 """Checks the unsafe-marker rules of the C++ safety profile.
 
 Normative text: specs/security/CPP_SAFETY_PROFILE.md#the-unsafe-marker.
-Scans first-party native code (runtime/src, runtime/include, cli/src) and
+Scans first-party native code (runtime/src, runtime/include, runtime/apps, cli/src) and
 fails if:
 
   - a TUREEN_UNSAFE_BEGIN has no SAFETY: comment directly above it;
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCAN_DIRS = ["runtime/src", "runtime/include", "cli/src"]
+SCAN_DIRS = ["runtime/src", "runtime/include", "runtime/apps", "cli/src"]
 SKIP_PARTS = {"generated"}
 EXTENSIONS = {".h", ".hpp", ".c", ".cc", ".cpp", ".mm", ".m"}
 BUDGET = ROOT / "runtime/src/safety/unsafe_budget.txt"

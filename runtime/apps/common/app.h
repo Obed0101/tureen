@@ -12,6 +12,7 @@
 #endif
 #include "manifest.h"
 #include "runtime.h"
+#include "safety/unsafe.h"
 
 struct tureen_embedded_asset {
   const char *path;
@@ -26,8 +27,12 @@ namespace app {
 
 inline void use_embedded_assets(tureen::Runtime &rt) {
   rt.set_assets([](std::string_view path) -> std::optional<tureen::AssetFile> {
+    // SAFETY: embed.cmake emits a null-path sentinel and static byte arrays
+    // of the recorded lengths. The views never outlive that storage.
+    TUREEN_UNSAFE_BEGIN("generated embedded asset table");
     for (const tureen_embedded_asset *a = tureen_app_assets; a->path; a++)
       if (path == a->path) return tureen::AssetFile{{reinterpret_cast<const char *>(a->data), a->len}, {}};
+    TUREEN_UNSAFE_END();
     return std::nullopt;
   });
 }

@@ -18,6 +18,8 @@
 //   runtime -> host  {"id":n,"ok":true,"value":...} or {"id":n,"ok":false,"error":{code,message}}
 //                    {"type":"hello"|"page"|"window-closed", ...} events
 #include <algorithm>
+#include <array>
+#include <string_view>
 #include <cctype>
 #include <atomic>
 #include <cerrno>
@@ -35,6 +37,7 @@
 #include <memory>
 
 #include "read_beneath.h"
+#include "../common/arguments.h"
 #if defined(_WIN32)
 #include <tlhelp32.h>
 #else
@@ -64,8 +67,16 @@ namespace json = tureen::json;
 
 namespace {
 
+// embed.cmake emits each byte array together with its exact file length.
+template <const auto &Bytes, const size_t &Length>
+std::string embedded_script() {
+  std::string script(Length, '\0');
+  std::copy_n(&Bytes[0], script.size(), script.begin());
+  return script;
+}
+
 std::string base64(const std::string &in) {
-  static const char *k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  constexpr std::string_view k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   std::string out;
   out.reserve((in.size() + 2) / 3 * 4);
   size_t i = 0;
@@ -164,9 +175,9 @@ const Channel kNoChannel = -1;
 
 // Resolves symlinks; true if `path` is `root` or inside it.
 bool inside(const std::string &root, const std::string &path, std::string &real) {
-  char buf[PATH_MAX];
-  if (!realpath(path.c_str(), buf)) return false;
-  real = buf;
+  std::array<char, PATH_MAX> buf{};
+  if (!realpath(path.c_str(), buf.data())) return false;
+  real = buf.data();
   return real == root || (real.size() > root.size() && real.compare(0, root.size(), root) == 0 && real[root.size()] == '/');
 }
 
@@ -195,8 +206,13 @@ Channel connect_session(const std::string &path, std::string &error) {
     error = "bad session socket";
     return kNoChannel;
   }
-  std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
-  if (::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
+  tureen::safety::copy<char>(addr.sun_path, path);  // zero-initialized, with room for NUL
+  // SAFETY: connect borrows the AF_UNIX address for this call only. Its
+  // length is the size of the live sockaddr_un, not the generic header.
+  TUREEN_UNSAFE_BEGIN("Unix socket address ABI");
+  const int result = ::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof addr);
+  TUREEN_UNSAFE_END();
+  if (result != 0) {
     error = std::strerror(errno);
     ::close(fd);
     return kNoChannel;
@@ -271,13 +287,13 @@ class DevHost {
     while (pos < headers.size()) {
       size_t end = headers.find('\n', pos);
       if (end == std::string::npos) end = headers.size();
-      std::string_view line(headers.data() + pos, end - pos);
+      auto line = std::string_view(headers).substr(pos, end - pos);
       if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
       size_t colon = line.find(':');
       if (colon != std::string_view::npos) {
         std::string_view name = line.substr(0, colon);
-        const char *want = "x-tureen-window-token";
-        bool match = name.size() == std::strlen(want);
+        constexpr std::string_view want = "x-tureen-window-token";
+        bool match = name.size() == want.size();
         for (size_t i = 0; match && i < name.size(); i++)
           if (std::tolower(static_cast<unsigned char>(name[i])) != want[i]) match = false;
         if (match) {
@@ -342,11 +358,11 @@ class DevHost {
     std::string line = json::write(v);
     line += '\n';
     std::lock_guard<std::mutex> lock(write_mu);
-    size_t off = 0;
-    while (off < line.size()) {
-      long n = channel_write(fd, line.data() + off, line.size() - off);
+    std::string_view remaining(line);
+    while (!remaining.empty()) {
+      long n = channel_write(fd, remaining.data(), remaining.size());
       if (n <= 0) return;  // the host went away; the reader thread quits
-      off += static_cast<size_t>(n);
+      remaining.remove_prefix(static_cast<size_t>(n));
     }
   }
 
@@ -658,23 +674,17 @@ class DevHost {
 
   void reader() {
     std::string buf;
-    char chunk[65536];
+    std::array<char, 65536> chunk;
     for (;;) {
-      long n = channel_read(fd, chunk, sizeof chunk);
+      long n = channel_read(fd, chunk.data(), chunk.size());
       if (n <= 0) break;
-      buf.append(chunk, static_cast<size_t>(n));
+      buf.append(chunk.data(), static_cast<size_t>(n));
       if (buf.size() > (16u << 20)) break;
       size_t nl;
       while ((nl = buf.find('\n')) != std::string::npos) {
-        auto *line = new std::pair<DevHost *, std::string>(this, buf.substr(0, nl));
+        auto line = buf.substr(0, nl);
         buf.erase(0, nl + 1);
-        if (tureen_pal_post_main(
-                [](void *p) {
-                  std::unique_ptr<std::pair<DevHost *, std::string>> l(static_cast<std::pair<DevHost *, std::string> *>(p));
-                  l->first->handle(l->second);
-                },
-                line) != TUREEN_OK)
-          delete line;
+        tureen::Runtime::post_main([this, line = std::move(line)] { handle(line); });
       }
     }
     // The session ended: quit.
@@ -691,13 +701,16 @@ const char *env(const char *n) {
 }  // namespace
 
 #ifdef TUREEN_PAIRING
-namespace tureen::pairing { int device_main(int,char **); }
+namespace tureen::pairing { int device_main(app::Arguments); }
 #endif
 int main(int argc, char **argv) {
+  const auto args = tureen::app::arguments(argc, argv);
+  const std::string_view op = args.size() > 1 ? tureen::safety::at(args, 1) : "";
 #ifdef TUREEN_PAIRING
-  if(argc>1 && (std::string(argv[1])=="--pair" || std::string(argv[1])=="--serve" || std::string(argv[1])=="--accepted" || std::string(argv[1])=="--forget")) return tureen::pairing::device_main(argc,argv);
+  if (op == "--pair" || op == "--serve" || op == "--accepted" || op == "--forget")
+    return tureen::pairing::device_main(args);
 #endif
-  if (argc == 2 && std::strcmp(argv[1], "--probe") == 0) {
+  if (argc == 2 && op == "--probe") {
     // Used by `tureen doctor` and `tureen info`. Loading this binary at all
     // shows the WebView libraries resolve.
     std::printf("{\"runtime\":\"%s\",\"webview\":\"%s\"}\n", tureen::runtime_version(),
@@ -705,8 +718,8 @@ int main(int argc, char **argv) {
     return 0;
   }
 #ifdef TUREEN_PREVIEW_PROFILE
-  if (argc == 3 && std::strcmp(argv[1], "--check-project") == 0) {
-    auto text = tureen::read_beneath(argv[2], "tureen.json", 1u << 20);
+  if (argc == 3 && op == "--check-project") {
+    auto text = tureen::read_beneath(tureen::safety::at(args, 2), "tureen.json", 1u << 20);
     DevHost h;
     h.manifest.app.id.clear();
     std::string error = "cannot read tureen.json";
@@ -776,7 +789,7 @@ int main(int argc, char **argv) {
   std::signal(SIGPIPE, SIG_IGN);  // a closed session shows up as a write error
 #endif
   h.rt.set_dev_mode(true);
-  std::string adapter(reinterpret_cast<const char *>(tureen_test_driver_js), tureen_test_driver_js_len);
+  auto adapter = embedded_script<tureen_test_driver_js, tureen_test_driver_js_len>();
   h.rt.set_test_invoke_adapter("invoke => (" + adapter + ")(invoke," + (testing.empty() ? "true," : "false,") +
                                json::write(Value::string(tureen::runtime_version())) + ")");
   h.rt.set_dev_trace([&h](Value v) {
@@ -789,7 +802,7 @@ int main(int argc, char **argv) {
     v.set("message", Value::string(message));
     h.event("plugin-log", std::move(v));
   });
-  h.rt.add_init_script(std::string(reinterpret_cast<const char *>(tureen_dev_bridge_js), tureen_dev_bridge_js_len));
+  h.rt.add_init_script(embedded_script<tureen_dev_bridge_js, tureen_dev_bridge_js_len>());
   if (!h.replay) tureen::register_core_modules(h.rt, h.manifest.app, h.dirs);
   h.std_ctx.app = h.manifest.app;
   h.std_ctx.dirs = h.dirs;

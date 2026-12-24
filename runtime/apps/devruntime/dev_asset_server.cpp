@@ -2,6 +2,7 @@
 #include "dev_asset_server.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -24,12 +25,13 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
 
 #include "asset_file.h"
+#include "safety/unsafe.h"
 #include "runtime.h"
 
 namespace tureen::dev {
@@ -40,6 +42,14 @@ namespace {
 using NativeSocket = SOCKET;
 constexpr NativeSocket kNoSocket = INVALID_SOCKET;
 void close_socket(NativeSocket s) { closesocket(s); }
+template <class T>
+void socket_option(NativeSocket s, int option, const T &value) {
+  // SAFETY: Winsock reads sizeof(value) bytes during this call. Callers
+  // supply DWORD for the timeouts and int for SO_REUSEADDR.
+  TUREEN_UNSAFE_BEGIN("Winsock socket option ABI");
+  setsockopt(s, SOL_SOCKET, option, reinterpret_cast<const char *>(&value), sizeof value);
+  TUREEN_UNSAFE_END();
+}
 #else
 using NativeSocket = int;
 constexpr NativeSocket kNoSocket = -1;
@@ -90,27 +100,24 @@ const char *reason_phrase(int status) {
   }
 }
 
-bool send_all(NativeSocket s, const char *data, size_t size) {
-  size_t off = 0;
-  while (off < size) {
+bool send_all(NativeSocket s, std::string_view data) {
+  while (!data.empty()) {
     int flags = 0;
 #if defined(MSG_NOSIGNAL)
     flags = MSG_NOSIGNAL;
 #endif
-    long n = static_cast<long>(::send(s, data + off, static_cast<int>(size - off), flags));
+    long n = static_cast<long>(::send(s, data.data(), static_cast<int>(data.size()), flags));
     if (n <= 0) return false;
-    off += static_cast<size_t>(n);
+    data.remove_prefix(static_cast<size_t>(n));
   }
   return true;
 }
 
-bool send_all(NativeSocket s, const std::string &data) { return send_all(s, data.data(), data.size()); }
-
 void configure_client(NativeSocket s) {
 #if defined(_WIN32)
   DWORD timeout = 5000;
-  setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&timeout), sizeof timeout);
-  setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char *>(&timeout), sizeof timeout);
+  socket_option(s, SO_RCVTIMEO, timeout);
+  socket_option(s, SO_SNDTIMEO, timeout);
 #else
   timeval timeout{};
   timeout.tv_sec = 5;
@@ -127,7 +134,7 @@ void configure_client(NativeSocket s) {
 
 std::string AssetServer::make_token() {
   std::random_device rd;
-  static const char *hex = "0123456789abcdef";
+  constexpr std::string_view hex = "0123456789abcdef";
   std::string out;
   out.reserve(32);
   for (int i = 0; i < 16; i++) {
@@ -277,12 +284,21 @@ bool AssetServer::start(std::string &error) {
     return false;
   }
   int one = 1;
-  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&one), sizeof one);
+#if defined(_WIN32)
+  socket_option(s, SO_REUSEADDR, one);
+#else
+  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#endif
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   addr.sin_port = 0;
-  if (::bind(s, reinterpret_cast<sockaddr *>(&addr), static_cast<int>(sizeof addr)) != 0 || ::listen(s, 16) != 0) {
+  // SAFETY: bind and getsockname borrow this live IPv4 address and both
+  // receive its actual size. Only getsockname writes to the address.
+  TUREEN_UNSAFE_BEGIN("IPv4 socket address ABI");
+  auto *address = reinterpret_cast<sockaddr *>(&addr);
+  TUREEN_UNSAFE_END();
+  if (::bind(s, address, static_cast<int>(sizeof addr)) != 0 || ::listen(s, 16) != 0) {
     close_socket(s);
     error = "cannot bind the loopback asset server";
 #if defined(_WIN32)
@@ -295,7 +311,7 @@ bool AssetServer::start(std::string &error) {
 #else
   socklen_t len = sizeof addr;
 #endif
-  if (getsockname(s, reinterpret_cast<sockaddr *>(&addr), &len) != 0) {
+  if (getsockname(s, address, &len) != 0) {
     close_socket(s);
     error = "cannot read the loopback asset server port";
 #if defined(_WIN32)
@@ -342,16 +358,18 @@ void AssetServer::stop() {
 void AssetServer::loop() {
   NativeSocket listener = static_cast<NativeSocket>(listener_);
   while (!stop_.load()) {
+#if defined(_WIN32)
     fd_set set;
     FD_ZERO(&set);
     FD_SET(listener, &set);
     timeval tv{};
     tv.tv_sec = 0;
     tv.tv_usec = 200000;
-#if defined(_WIN32)
     int ready = ::select(0, &set, nullptr, nullptr, &tv);
 #else
-    int ready = ::select(listener + 1, &set, nullptr, nullptr, &tv);
+    pollfd watch{listener, POLLIN, 0};
+    int ready = ::poll(&watch, 1, 200);
+    if (ready > 0 && !(watch.revents & POLLIN)) break;
 #endif
     if (ready <= 0) continue;
     NativeSocket client = ::accept(listener, nullptr, nullptr);
@@ -386,12 +404,12 @@ void AssetServer::serve(std::intptr_t raw) {
   configure_client(client);
 
   std::string request;
-  char buf[4096];
+  std::array<char, 4096> buf;
   size_t header_end = std::string::npos;
   while (request.size() < kMaxRequest) {
-    long n = static_cast<long>(::recv(client, buf, static_cast<int>(sizeof buf), 0));
+    long n = static_cast<long>(::recv(client, buf.data(), static_cast<int>(buf.size()), 0));
     if (n <= 0) return;
-    request.append(buf, static_cast<size_t>(n));
+    request.append(buf.data(), static_cast<size_t>(n));
     size_t rn = request.find("\r\n\r\n");
     if (rn != std::string::npos) {
       header_end = rn + 4;
@@ -430,7 +448,7 @@ void AssetServer::serve(std::intptr_t raw) {
   while (pos < headers_end) {
     size_t end = request.find('\n', pos);
     if (end == std::string::npos || end > headers_end) end = headers_end;
-    std::string_view header(request.data() + pos, end - pos);
+    auto header = std::string_view(request).substr(pos, end - pos);
     if (!header.empty() && header.back() == '\r') header.remove_suffix(1);
     size_t colon = header.find(':');
     if (colon != std::string_view::npos) {
@@ -458,9 +476,9 @@ void AssetServer::serve(std::intptr_t raw) {
 
   std::string body = request.substr(header_end);
   while (body.size() < content_length) {
-    long n = static_cast<long>(::recv(client, buf, static_cast<int>(sizeof buf), 0));
+    long n = static_cast<long>(::recv(client, buf.data(), static_cast<int>(buf.size()), 0));
     if (n <= 0) return;
-    body.append(buf, static_cast<size_t>(n));
+    body.append(buf.data(), static_cast<size_t>(n));
   }
   if (body.size() > content_length) body.resize(content_length);
 
@@ -558,12 +576,12 @@ void AssetServer::serve(std::intptr_t raw) {
       send_all(client, p.body);
       return;
     }
-    uint8_t chunk[65536];
+    std::string chunk;
     uint64_t off = 0;
     while (off < p.length) {
-      size_t want = static_cast<size_t>(std::min<uint64_t>(sizeof chunk, p.length - off));
-      if (!p.file->read_into(p.offset + off, chunk, want)) return;
-      if (!send_all(client, reinterpret_cast<const char *>(chunk), want)) return;
+      size_t want = static_cast<size_t>(std::min<uint64_t>(65536, p.length - off));
+      if (!p.file->read(p.offset + off, want, chunk)) return;
+      if (!send_all(client, chunk)) return;
       off += want;
     }
   }
