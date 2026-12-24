@@ -12,6 +12,7 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
@@ -509,7 +510,7 @@ bool spawn_sidecar(const SupervisorConfig &cfg, ProcessIo &pio, std::string &err
   if (DIR *d = ::opendir("/proc/self/fd")) {
     int self_fd = ::dirfd(d);
     while (dirent *e = ::readdir(d)) {
-      int fd = std::atoi(e->d_name);
+      int fd = std::atoi(std::data(e->d_name));
       if (fd > 2 && fd != self_fd) open_fds.push_back(fd);
     }
     ::closedir(d);

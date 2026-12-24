@@ -1,6 +1,7 @@
 // tureen.json parsing for the runtime and the CLI.
 #include "manifest.h"
 
+#include <array>
 #include <cctype>
 
 namespace tureen {
@@ -78,7 +79,7 @@ bool valid_plugin_name(std::string_view name) {
   if (name.empty() || name.size() > 32 || name[0] < 'a' || name[0] > 'z') return false;
   for (char c : name)
     if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
-  static const char *const kReserved[] = {
+  static constexpr std::array kReserved = {
       "app", "window", "event", "path", "os", "fs", "dialog", "clipboard", "shell",
       "notification", "menu", "tray", "shortcut", "process", "http", "websocket",
       "store", "sql", "deeplink", "dragdrop", "updater", "log", "devbridge", "tureen"};

@@ -3,6 +3,7 @@
 #include "window_state.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
@@ -218,9 +219,9 @@ int load_file(const std::string &dir, std::map<std::string, Entry> &out, std::ve
     return EFBIG;
   }
   std::string text;
-  char buf[65536];
+  std::array<char, 65536> buf;
   for (;;) {
-    ssize_t n = ::read(fd, buf, sizeof buf);
+    ssize_t n = ::read(fd, buf.data(), buf.size());
     if (n < 0 && errno == EINTR) continue;
     if (n < 0) {
       int e = errno;
@@ -229,7 +230,7 @@ int load_file(const std::string &dir, std::map<std::string, Entry> &out, std::ve
       return e;
     }
     if (n == 0) break;
-    text.append(buf, static_cast<size_t>(n));
+    text.append(buf.data(), static_cast<size_t>(n));
     if (text.size() > kMaxBytes) {
       ::close(fd);
       why = "larger than 1 MiB";

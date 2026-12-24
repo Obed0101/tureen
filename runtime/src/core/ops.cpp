@@ -11,9 +11,9 @@ namespace tureen::ops {
 
 template <class T>
 static safety::Span<const T> table(const T *entries, size_t count) {
-  // SAFETY: opgen emits each static table and its element count together.
-  // No count comes from the JSON argument being validated.
-  TUREEN_UNSAFE_BEGIN("generated operation metadata");
+  // SAFETY: opgen emits arrays with their counts. Compiled plugin schemas
+  // borrow immutable rows whose owner stays live throughout validation.
+  TUREEN_UNSAFE_BEGIN("operation metadata and schema rows");
   return safety::Span<const T>::from_raw(entries, count);
   TUREEN_UNSAFE_END();
 }

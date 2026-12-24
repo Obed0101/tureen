@@ -50,11 +50,11 @@ bool glob_match(std::string_view pattern, std::string_view text, char sep, bool 
   std::vector<Token> toks = tokenize(pattern, sep);
   const size_t m = toks.size(), n = text.size();
   // ok[i][j]: tokens i.. match text j..; computed backwards, O(m * n).
-  std::vector<char> next(n + 1, 0), cur(n + 1, 0);
+  std::vector<unsigned char> next(n + 1, 0), cur(n + 1, 0);
   next[n] = 1;  // i == m
   for (size_t ii = m; ii-- > 0;) {
     const Token &tk = toks[ii];
-    cur[n] = (tk.t == Tok::Star || tk.t == Tok::GlobStar || tk.t == Tok::GlobStarSep) ? next[n] : 0;
+    cur[n] = next[n] && (tk.t == Tok::Star || tk.t == Tok::GlobStar || tk.t == Tok::GlobStarSep);
     bool sep_then_rest = false;  // GlobStarSep: some k >= j has text[k] == sep and next[k + 1]
     for (size_t j = n; j-- > 0;) {
       char c = text[j];
