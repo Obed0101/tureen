@@ -6,7 +6,9 @@ TEST(offer_lifetime_and_proof) {
   CHECK(parse_offer(o.encode(),80)); CHECK(!parse_offer(o.encode(),79)); CHECK(!parse_offer(o.encode(),200));
   Invitation i(o); CHECK(!i.consume("wrong",199)); CHECK(i.consume(o.secret,199)); CHECK(!i.consume(o.secret,199));
   Invitation j(o); CHECK(!j.consume(o.secret,200));
-  for(auto ep:{"localhost:0","192.0.2.2:65536","0.0.0.0:1","192.0.2.2:5x"}) {
+  o.endpoint="192.0.2.2:65535";
+  CHECK(parse_offer(o.encode(),100));
+  for(auto ep:{"localhost:0","192.0.2.2:65536","0.0.0.0:1","192.0.2.2:5x","192.0.2.2:","192.0.2.2:0"}) {
     o.endpoint=ep; CHECK(!parse_offer(o.encode(),100));
   }
 }

@@ -15,6 +15,9 @@
 #include <openssl/rand.h>
 
 #include <algorithm>
+#include <array>
+#include <string_view>
+#include "../safety/checked.h"
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -45,10 +48,10 @@ bool is_pin(const std::string &s) {
 }
 
 std::string digest(const void *data, size_t len) {
-  unsigned char hash[EVP_MAX_MD_SIZE];
+  std::array<unsigned char, EVP_MAX_MD_SIZE> hash;
   unsigned int n = 0;
-  if (EVP_Digest(data, len, hash, &n, EVP_sha256(), nullptr) != 1 || n != 32) return {};
-  constexpr char hex[] = "0123456789abcdef";
+  if (EVP_Digest(data, len, hash.data(), &n, EVP_sha256(), nullptr) != 1 || n != 32) return {};
+  constexpr std::string_view hex = "0123456789abcdef";
   std::string out;
   out.reserve(64);
   for (unsigned i = 0; i < n; ++i) {
@@ -67,11 +70,11 @@ std::string spki(X509 *cert) {
 }
 
 bool p256(EVP_PKEY *key) {
-  char group[80];
+  std::array<char, 80> group{};
   size_t len;
   return key && EVP_PKEY_is_a(key, "EC") &&
-         EVP_PKEY_get_utf8_string_param(key, OSSL_PKEY_PARAM_GROUP_NAME, group, sizeof group, &len) == 1 &&
-         OBJ_txt2nid(group) == NID_X9_62_prime256v1;
+         EVP_PKEY_get_utf8_string_param(key, OSSL_PKEY_PARAM_GROUP_NAME, group.data(), group.size(), &len) == 1 &&
+         OBJ_txt2nid(group.data()) == NID_X9_62_prime256v1;
 }
 
 bool owned(int fd, mode_t mode) {
@@ -113,8 +116,9 @@ std::string prefix(const std::string &role, const std::string &project) {
 const SecretSchema k_schema = [] {
   SecretSchema schema{};
   schema.name = "org.tureen.DevelopmentIdentity";
-  schema.attributes[0] = {"role", SECRET_SCHEMA_ATTRIBUTE_STRING};
-  schema.attributes[1] = {"scope", SECRET_SCHEMA_ATTRIBUTE_STRING};
+  safety::Span<SecretSchemaAttribute> attributes(schema.attributes);
+  safety::at(attributes, 0) = {"role", SECRET_SCHEMA_ATTRIBUTE_STRING};
+  safety::at(attributes, 1) = {"scope", SECRET_SCHEMA_ATTRIBUTE_STRING};
   return schema;
 }();
 
@@ -152,10 +156,10 @@ Key private_key(const std::string &role, std::string &error) {
 
 Cert certificate(EVP_PKEY *key, const std::string &role) {
   Cert cert(X509_new());
-  unsigned char serial[16];
-  if (!cert || RAND_bytes(serial, sizeof serial) != 1) return {};
+  std::array<unsigned char, 16> serial;
+  if (!cert || RAND_bytes(serial.data(), static_cast<int>(serial.size())) != 1) return {};
   serial[0] |= 1;
-  Owner<BIGNUM, BN_free> number(BN_bin2bn(serial, sizeof serial, nullptr));
+  Owner<BIGNUM, BN_free> number(BN_bin2bn(serial.data(), static_cast<int>(serial.size()), nullptr));
   // OpenSSL 4 returns a const subject; build the name and let the setters copy it.
   Owner<X509_NAME, X509_NAME_free> name(X509_NAME_new());
   if (!name || !number || !BN_to_ASN1_INTEGER(number.get(), X509_get_serialNumber(cert.get())) ||
@@ -190,13 +194,11 @@ int verify(X509_STORE_CTX *store, void *) {
   return 1;
 }
 
-bool read_all(SSL *ssl, void *out, size_t len) {
-  auto *p = static_cast<unsigned char *>(out);
-  while (len) {
+bool read_all(SSL *ssl, safety::Span<char> out) {
+  while (!out.empty()) {
     size_t received = 0;
-    if (SSL_read_ex(ssl, p, len, &received) != 1 || received == 0) return false;
-    p += received;
-    len -= received;
+    if (SSL_read_ex(ssl, out.data(), out.size(), &received) != 1 || !received || received > out.size()) return false;
+    out = safety::subspan(out, received, out.size() - received);
   }
   return true;
 }
@@ -248,12 +250,13 @@ bool Channel::send(const std::string &bytes) {
 }
 
 bool Channel::receive(std::string &bytes, size_t limit) {
-  uint32_t size;
-  if (!read_all(ssl.get(), &size, sizeof size)) return false;
-  size_t len = ntohl(size);
+  std::array<char, 4> header;
+  if (!read_all(ssl.get(), header)) return false;
+  size_t len = 0;
+  for (unsigned char byte : header) len = (len << 8) | byte;
   if (len > std::min(limit, k_frame_limit)) return false;
   bytes.resize(len);
-  return read_all(ssl.get(), bytes.data(), len);
+  return read_all(ssl.get(), bytes);
 }
 
 bool trusted(const std::string &role, const std::string &project, const std::string &pin) {

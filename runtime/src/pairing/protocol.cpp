@@ -8,6 +8,8 @@
 #include <poll.h>
 #include <fcntl.h>
 #include <algorithm>
+#include <array>
+#include <string_view>
 #include <iostream>
 
 namespace tureen::pairing {
@@ -17,8 +19,9 @@ bool Invitation::consume(const std::string &proof,int64_t now) {
   used_=true; return true;
 }
 std::string random_id() {
-  unsigned char bytes[16]; if(RAND_bytes(bytes,sizeof bytes)!=1) return {};
-  std::string s; constexpr char h[]="0123456789abcdef";
+  std::array<unsigned char, 16> bytes;
+  if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1) return {};
+  std::string s; constexpr std::string_view h="0123456789abcdef";
   for(auto b:bytes){s+=h[b>>4];s+=h[b&15];} return s;
 }
 void timeout(int fd,int s) { timeval tv{s,0}; setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof tv);
