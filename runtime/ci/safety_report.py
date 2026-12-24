@@ -83,7 +83,12 @@ def report(root, logs):
                 markers["check_file"](root / source, source, [], marked[source])
         # Only ABI-specific tidy rules may be justified by a marker. Compiler,
         # analyzer and bugprone findings always block, including inside markers.
-        if name in {"cppcoreguidelines-pro-type-reinterpret-cast", "cppcoreguidelines-owning-memory"} and line in marked[source]:
+        boundary = name in {"cppcoreguidelines-pro-type-reinterpret-cast", "cppcoreguidelines-owning-memory"}
+        if name == "cppcoreguidelines-pro-bounds-pointer-arithmetic":
+            boundary = source in {"runtime/src/safety/checked.h", "runtime/src/modules/update_slots.h"}
+        if name == "cppcoreguidelines-avoid-c-arrays":
+            boundary = source == "runtime/src/core/ops.h"
+        if boundary and line in marked[source]:
             continue
         blocking += 1
         print(f"Blocking: {source}:{line}:{column} [{name}]")

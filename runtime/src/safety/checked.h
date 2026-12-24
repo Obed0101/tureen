@@ -92,7 +92,8 @@ class Span {
   constexpr Span() noexcept = default;
 
   // Span<U> to Span<const U>.
-  template <class U, std::enable_if_t<std::is_convertible_v<U (*)[], T (*)[]>, int> = 0>
+  template <class U, std::enable_if_t<std::is_same_v<std::remove_cv_t<U>, std::remove_cv_t<T>> &&
+                                      std::is_convertible_v<U *, T *>, int> = 0>
   constexpr Span(Span<U> other) noexcept : data_(other.data()), size_(other.size()) {}
 
   // From a vector, std::array, std::string, std::string_view or C array.
