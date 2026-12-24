@@ -106,7 +106,7 @@ if [ "${SKIP_DEPS:-0}" != 1 ]; then
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
       build-essential cmake ninja-build pkg-config clang lld llvm libwebkit2gtk-4.1-dev \
       xvfb xauth iproute2 python3 python3-jsonschema python3-yaml libssl-dev zlib1g-dev openssl curl ca-certificates \
-      libsecret-1-dev libqrcodegen-dev avahi-utils gnome-keyring xdotool dbus python3-gi gir1.2-glib-2.0 desktop-file-utils >/dev/null
+      libsecret-1-dev libqrcodegen-dev avahi-utils gnome-keyring xdotool xclip dbus python3-gi gir1.2-glib-2.0 desktop-file-utils >/dev/null
     v=$(clang --version | sed -nE 's/.*clang version ([0-9]+).*/\1/p' | head -1)
     # Ubuntu 22.04 has no minisign package: use the upstream static build,
     # pinned by the hash of the signed 0.12 release archive.
@@ -352,7 +352,7 @@ if has tsan; then
     # dconf backend races in its own qsort/free paths under the fake D-Bus
     # session. Release and ASan runs still exercise the system backend.
     settings=()
-    if [ "$gui" = 1 ]; then settings=(GSETTINGS_BACKEND=memory); fi
+    if [ "$gui" = 1 ]; then settings=(GSETTINGS_BACKEND=memory TUREEN_TEST_PASTE_PATHS=1); fi
     GUI="$gui" GUI_ARGS="$args" selftest "$T/tureen-$app" "$app-tsan" TSAN_OPTIONS="$tsan_opts" "${settings[@]}" || fail=1
     logs+=("$WORK/selftest-$app-tsan.log")
   done
