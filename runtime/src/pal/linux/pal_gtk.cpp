@@ -8,6 +8,8 @@
 #include <webkit2/webkit2.h>
 
 #include <algorithm>
+#include <array>
+#include <string_view>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -244,13 +246,14 @@ bool present(tureen_window *w) { return g_windows.find(w) && w->win; }
 // "#RRGGBBAA". Returns an empty string for an invalid value.
 std::string css_color(const char *text) {
   if (!text || text[0] != '#') return {};
-  size_t n = std::strlen(text);
+  const std::string_view color(text);
+  size_t n = color.size();
   if (n != 7 && n != 9) return {};
-  int v[4] = {0, 0, 0, 255};
+  std::array<int, 4> v{0, 0, 0, 255};
   for (size_t i = 1; i < n; i += 2) {
     int x = 0;
     for (size_t j = 0; j < 2; j++) {
-      char c = text[i + j];
+      char c = color[i + j];
       int d = c >= '0' && c <= '9' ? c - '0'
               : c >= 'a' && c <= 'f' ? c - 'a' + 10
               : c >= 'A' && c <= 'F' ? c - 'A' + 10

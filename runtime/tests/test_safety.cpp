@@ -824,4 +824,19 @@ TEST(win_cf_html_offsets_are_checked) {
   CHECK_EQ(html_fragment(fallback), std::string("<p>x</p>"));
 }
 
+#include "pal/linux/tray_pixels.h"
+
+TEST(tray_pixels_validate_last_row_before_writing) {
+  const std::vector<uint8_t> rgba{1, 2, 3, 4, 0, 0, 5, 6, 7, 8};
+  std::vector<uint8_t> icon;
+  CHECK(tureen::gtk::tray_pixels(rgba, 1, 2, 6, icon));
+  const std::vector<uint8_t> expected{4, 1, 2, 3, 8, 5, 6, 7};
+  CHECK(icon == expected);
+  CHECK(!tureen::gtk::tray_pixels(rgba, 1, 2, 7, icon));
+  CHECK(!tureen::gtk::tray_pixels(rgba, 1, 2, 0, icon));
+  CHECK(!tureen::gtk::tray_pixels(rgba, SIZE_MAX, 1, 4, icon));
+  CHECK(!tureen::gtk::tray_pixels(rgba, 1, SIZE_MAX, 4, icon));
+  CHECK(icon == expected);
+}
+
 TEST_MAIN

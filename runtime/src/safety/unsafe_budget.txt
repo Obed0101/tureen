@@ -9,4 +9,5 @@ runtime/src/core/ops.cpp 1
 runtime/src/modules/desktop_modules.cpp 2
 runtime/src/modules/update_slots.h 2
 runtime/src/pal/android/host.cpp 1
+runtime/src/pal/linux/pal_gtk_modules.cpp 1
 runtime/src/pal/windows/pal_win_modules.cpp 1
