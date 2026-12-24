@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <string_view>
 #include "../safety/checked.h"
 #include <cstdlib>
@@ -55,8 +56,9 @@ std::string digest(const void *data, size_t len) {
   std::string out;
   out.reserve(64);
   for (unsigned i = 0; i < n; ++i) {
-    out.push_back(hex[hash[i] >> 4]);
-    out.push_back(hex[hash[i] & 15]);
+    const auto byte = hash.at(i);
+    out.push_back(hex[byte >> 4]);
+    out.push_back(hex[byte & 15]);
   }
   return out;
 }
@@ -292,7 +294,7 @@ std::vector<std::string> peers(const std::string &role, const std::string &proje
   if (!dir) return pins;
   fd.n = -1;  // now owned by the directory stream
   while (auto *entry = readdir(dir.get())) {
-    std::string name = entry->d_name;
+    std::string name = std::data(entry->d_name);
     if (name.compare(0, p.size(), p) == 0 && trusted(role, project, name.substr(p.size())))
       pins.push_back(name.substr(p.size()));
   }

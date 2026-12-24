@@ -40,8 +40,11 @@ std::optional<std::string> read_manifest(int dir) {
 
 bool copy_assets(int from, int to, unsigned depth, unsigned &entries, size_t &left) {
   if (depth > 24 || from < 0 || to < 0) return false;
-  DIR *d = ::fdopendir(::dup(from));
+  Fd duplicate(::dup(from));
+  if (duplicate.n < 0) return false;
+  DIR *d = ::fdopendir(duplicate.n);
   if (!d) return false;
+  duplicate.n = -1;  // closedir owns the descriptor only after success
   auto close = [](DIR *dir) { ::closedir(dir); };
   std::unique_ptr<DIR, decltype(close)> dir(d, close);
   for (;;) {

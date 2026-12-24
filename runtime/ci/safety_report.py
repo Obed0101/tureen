@@ -72,9 +72,8 @@ def report(root, logs):
     print("\nFirst-party locations")
     for source, line, column, name in sorted(unique):
         print(f"{source}:{line}:{column} [{name}]")
-    blocking = sum(name.startswith("-W") and source.startswith(("runtime/src/core/", "runtime/src/plugins/"))
-                   for source, _, _, name in unique)
-    print(f"\nBlocking core and plugin compiler findings: {blocking}")
+    blocking = sum(name.startswith(("-W", "clang-diagnostic-")) for _, _, _, name in unique)
+    print(f"\nBlocking first-party compiler findings: {blocking}")
     return int(blocking > 0)
 
 

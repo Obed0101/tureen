@@ -282,7 +282,7 @@ class DevHost {
   // window.
   void bridge_http(const std::string &method, const std::string &target, const std::string &headers,
                    const std::string &body, tureen::dev::AssetServer::BridgeDone done) {
-    std::string token;
+    std::string route_token;
     size_t pos = 0;
     while (pos < headers.size()) {
       size_t end = headers.find('\n', pos);
@@ -298,13 +298,13 @@ class DevHost {
           if (std::tolower(static_cast<unsigned char>(name[i])) != want[i]) match = false;
         if (match) {
           while (colon + 1 < line.size() && (line[colon + 1] == ' ' || line[colon + 1] == '\t')) colon++;
-          token.assign(line.substr(colon + 1));
+          route_token.assign(line.substr(colon + 1));
           break;
         }
       }
       pos = end + 1;
     }
-    if (token.empty()) {
+    if (route_token.empty()) {
       done(403, "Content-Type: text/plain\r\n", "missing window token\n");
       return;
     }
@@ -312,8 +312,8 @@ class DevHost {
     DevHost *self = this;
     std::string method_copy = method, target_copy = target, headers_copy = headers, body_copy = body;
     if (!tureen::Runtime::post_main(
-            [self, method_copy, target_copy, token, headers_copy, body_copy, done_ptr]() mutable {
-              auto wid = self->rt.window_by_route_token(token);
+            [self, method_copy, target_copy, route_token, headers_copy, body_copy, done_ptr]() mutable {
+              auto wid = self->rt.window_by_route_token(route_token);
               if (!wid) {
                 (*done_ptr)(403, "Content-Type: text/plain\r\n", "unknown window token\n");
                 return;

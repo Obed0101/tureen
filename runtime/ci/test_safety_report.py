@@ -26,6 +26,16 @@ class SafetyReportTest(unittest.TestCase):
             self.assertNotIn(str(root), text)
             self.assertNotIn("generated", text)
 
+    def test_cli_and_app_warnings_fail_independently(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            log = root / "diagnostics.log"
+            for source, check in (("cli/src/main.cpp", "-Wunsafe-buffer-usage"),
+                                  ("runtime/apps/runtime/main.cpp", "clang-diagnostic-unsafe-buffer-usage")):
+                with self.subTest(source=source), contextlib.redirect_stdout(io.StringIO()):
+                    log.write_text(f"{root / source}:3:1: warning: example [{check}]\n")
+                    self.assertEqual(safety_report.report(root, [log]), 1)
+
     def test_empty_diagnostics(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(safety_report.report(Path.cwd(), []), 0)
