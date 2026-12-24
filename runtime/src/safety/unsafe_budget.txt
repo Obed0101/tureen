@@ -11,3 +11,7 @@ runtime/src/modules/update_slots.h 2
 runtime/src/pal/android/host.cpp 1
 runtime/src/pal/linux/pal_gtk_modules.cpp 1
 runtime/src/pal/windows/pal_win_modules.cpp 1
+runtime/apps/common/arguments.h 1
+runtime/apps/common/app.h 1
+runtime/apps/devruntime/main.cpp 1
+runtime/apps/devruntime/dev_asset_server.cpp 2

@@ -1,4 +1,5 @@
 #include "channel.h"
+#include "../common/arguments.h"
 #include "protocol.h"
 #include "runtime.h"
 #include "manifest.h"
@@ -10,6 +11,7 @@
 #include <unistd.h>
 #include <signal.h>
 #include <chrono>
+#include <array>
 #include <iostream>
 #include <thread>
 #include <charconv>
@@ -42,8 +44,12 @@ struct Preview {
 int preview(Channel channel,int fd,const std::string &project){
   Preview p; p.channel=std::move(channel);p.project=project;
   std::string s,bytes; if(!p.channel.receive(s,200)||s!=project||!p.channel.receive(s,20)||!p.channel.receive(bytes,16u<<20))return 5;
-  auto number=[](const std::string &s){int64_t n=0;auto r=std::from_chars(s.data(),s.data()+s.size(),n);
-    return r.ec==std::errc{}&&r.ptr==s.data()+s.size()?n:int64_t(0);};
+  auto number=[](const std::string &s){
+    int64_t n=0;
+    const char *end=&s[s.size()];
+    auto r=std::from_chars(s.data(),end,n);
+    return r.ec==std::errc{}&&r.ptr==end?n:int64_t(0);
+  };
   if(number(s)<=0||!p.update(bytes,number(s)))return 5;
   p.rt.set_assets([&](std::string_view path)->std::optional<AssetFile>{if(!path.empty()&&path.front()=='/')path.remove_prefix(1);
     auto entry=p.assets->find(path);if(!entry)return {};return AssetFile{p.assets->stored(*entry),{}};});
@@ -61,7 +67,9 @@ int preview(Channel channel,int fd,const std::string &project){
     if(v.is_string()&&v.text().size()<=512)p.rt.set_window_title(w,v.text());
   });
   // No native module or remote-eval grant is implicit in a preview.
-  FD tx{-1},rx{-1};int pipefd[2];if(pipe(pipefd))return 5;rx.n=pipefd[0];tx.n=pipefd[1];
+  std::array<int,2> pipefd{};
+  if(pipe(pipefd.data()))return 5;
+  FD tx{pipefd[1]},rx{pipefd[0]};
   int64_t acknowledged=0;
   p.rt.on_event("preview-ready",[&](uint64_t,const json::Value &v){
     if(v.is_string()&&v.text()==std::to_string(p.seq)&&acknowledged<p.seq){
@@ -81,38 +89,49 @@ int preview(Channel channel,int fd,const std::string &project){
       }
       if(header=="revoked"){revoke("device",project,p.channel.pin);break;}
       auto n=number(header);if(n<=last)break;
-      struct Update {Preview *p;int64_t n;std::string bytes;};auto u=std::make_unique<Update>(Update{&p,n,{}});
-      if(!p.channel.receive(u->bytes,16u<<20))break;
-      if(tureen_pal_post_main([](void *v){std::unique_ptr<Update> u(static_cast<Update*>(v));
-        if(!u->p->update(u->bytes,u->n))u->p->rt.quit(5);},u.get())!=TUREEN_OK)break;
-      u.release();last=n;active=std::chrono::steady_clock::now();
+      std::string payload;
+      if(!p.channel.receive(payload,16u<<20))break;
+      if(!Runtime::post_main([&p,n,data=std::move(payload)]() mutable {
+        if(!p.update(data,n))p.rt.quit(5);
+      }))break;
+      last=n;active=std::chrono::steady_clock::now();
     }
     tureen_pal_post_main([](void *v){static_cast<Preview*>(v)->rt.quit(0);},&p);
   });
   int rc=p.rt.run();shutdown(fd,SHUT_RDWR);close(tx.n);tx.n=-1;reader.join();return rc;
 }
 }
-int device_main(int argc,char **argv){
-  signal(SIGPIPE,SIG_IGN);std::string op=argv[1],err;
-  if(op=="--forget"&&argc==4)return valid_pin(argv[3])&&confirm("Forget host "+std::string(argv[3]))&&revoke("device",argv[2],argv[3])?0:1;
+int device_main(app::Arguments args){
+  if(args.size()<2)return 2;
+  signal(SIGPIPE,SIG_IGN);
+  const std::string op=safety::at(args,1);
+  std::string err;
+  if(op=="--forget"&&args.size()==4){
+    const std::string pin=safety::at(args,3);
+    return valid_pin(pin)&&confirm("Forget host "+pin)&&revoke("device",safety::at(args,2),pin)?0:1;
+  }
   auto id=identity("device",err);if(!id){std::cerr<<err<<"\n";return 4;}
-  if(op=="--accepted" && argc==3 && valid_app_id(argv[2])){
-    const std::string project=argv[2];
+  if(op=="--accepted" && args.size()==3 && valid_app_id(safety::at(args,2))){
+    const std::string project=safety::at(args,2);
     FD fd{STDIN_FILENO}; timeout(fd.n,5);
     auto c=handshake(*id,fd.n,true,[&](auto &pin){return trusted("device",project,pin);});
     if(!c)return 6;
     timeout(fd.n,20);return preview(std::move(*c),fd.n,project);
   }
-  if(op=="--pair"&&argc==2){
-    char buf[1025];if(!std::cin.getline(buf,sizeof buf))return 2;auto o=parse_offer(buf,time(nullptr));if(!o)return 2;
+  if(op=="--pair"&&args.size()==2){
+    std::array<char,1025> buf{};
+    if(!std::cin.getline(buf.data(),buf.size()))return 2;
+    auto o=parse_offer(buf.data(),time(nullptr));if(!o)return 2;
     if(!confirm("Trust host "+o->pin+" for "+o->project)||time(nullptr)>=o->expires)return 6;
     FD fd{tcp(o->endpoint,false)};auto c=handshake(*id,fd.n,false,[&](auto &pin){return pin==o->pin;});
     if(!c||time(nullptr)>=o->expires)return 6;
     timeout(fd.n,120);std::string ack;
     return c->send(o->secret)&&c->receive(ack,8)&&ack=="paired"&&grant("device",o->project,c->pin)?0:6;
   }
-  if(op!="--serve"||argc!=4||!valid_app_id(argv[2])||!valid_endpoint(argv[3]))return 2;
-  std::string project=argv[2],ep=argv[3];if(peers("device",project).empty())return 7;
+  if(op!="--serve"||args.size()!=4)return 2;
+  std::string project=safety::at(args,2),ep=safety::at(args,3);
+  if(!valid_app_id(project)||!valid_endpoint(ep))return 2;
+  if(peers("device",project).empty())return 7;
   FD srv{tcp(ep,true)};if(srv.n<0)return 5;
   Advertisement ad(std::stoi(ep.substr(ep.find(':')+1)),ep.rfind("127.",0)!=0);
   std::cout<<"listening "<<ep<<std::endl;
