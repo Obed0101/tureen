@@ -40,12 +40,18 @@ def read_report(build):
 
 
 def has_define(args, macro):
-    for i, a in enumerate(args):
-        if a in (f"-D{macro}", f"/D{macro}"):
-            return True
-        if a in ("-D", "/D") and i + 1 < len(args) and args[i + 1] == macro:
-            return True
-    return False
+    # Toolchains can override directory definitions later in the command.
+    name = macro.partition("=")[0]
+    active = False
+    options = iter(args)
+    for arg in options:
+        flag = arg[:2]
+        if flag not in ("-D", "/D", "-U", "/U"):
+            continue
+        value = arg[2:] or next(options, "")
+        if value.partition("=")[0] == name:
+            active = flag[1] == "D" and value == macro
+    return active
 
 
 def check_compile(build):

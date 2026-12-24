@@ -5,14 +5,14 @@
 // group or a zero-or-one block. The environment holds only the declared
 // variables, the names listed in inheritEnv, and a small base environment.
 //
-// POSIX only (Linux and macOS). On Windows the operations return
+// POSIX desktops only (Linux and macOS). On Windows and Android the operations return
 // E_UNSUPPORTED (not implemented: CreateProcess with an explicit
 // environment block and argument quoting).
 #include <regex>
 
 #include "std_modules.h"
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__ANDROID__)
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -39,13 +39,17 @@ extern char **environ;
 
 namespace tureen::mod {
 
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__ANDROID__)
 
 void register_process(Runtime &rt, StdContext &) {
   for (const char *op : {"process.run", "process.spawn", "process.write", "process.kill", "process.setProgramOverride",
                         "process.clearProgramOverride"})
     rt.register_op(op, {}, [](Request &r) {
+#if defined(__ANDROID__)
+      r.responder.respond(Result::error(code::kUnsupported, "process is not implemented on Android"));
+#else
       r.responder.respond(Result::error(code::kUnsupported, "process is not implemented on Windows"));
+#endif
     });
 }
 

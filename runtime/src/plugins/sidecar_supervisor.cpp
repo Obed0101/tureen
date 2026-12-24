@@ -448,6 +448,12 @@ bool spawn_sidecar(const SupervisorConfig &cfg, ProcessIo &pio, std::string &err
   pio.pid = pi.dwProcessId;
   return true;
 }
+#elif defined(__ANDROID__)
+// Android has no sidecar packaging contract. Never launch desktop binaries.
+bool spawn_sidecar(const SupervisorConfig &, ProcessIo &, std::string &error) {
+  error = "sidecar plugins are not supported on Android";
+  return false;
+}
 #else
 using PipePair = std::array<int, 2>;
 bool make_spawn_pipe(PipePair &fds) {
