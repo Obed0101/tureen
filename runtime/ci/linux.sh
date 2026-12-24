@@ -319,7 +319,7 @@ if has safety; then
   cmake --build "$S" -- -k 0 >"$S.build.log" 2>&1 || fail=1
   python3 "$HERE/safety_report.py" tidy-files "$S" "$SRC/.." > "$WORK/safety-tidy-files.txt"
   grep -q '[^[:space:]]' "$WORK/safety-tidy-files.txt" || exit 1
-  xargs -a "$WORK/safety-tidy-files.txt" -r -P "$(nproc)" -n 1 clang-tidy -p "$S" --quiet >"$S.tidy.log" 2>&1 || fail=1
+  xargs -d '\n' -a "$WORK/safety-tidy-files.txt" -r -P "$(nproc)" -n 1 clang-tidy -p "$S" --quiet >"$S.tidy.log" 2>&1 || fail=1
   if [ "$fail" != 0 ]; then
     grep -hE 'error:|FAILED:' "$S.build.log" "$S.tidy.log" | head -40 || true
   fi

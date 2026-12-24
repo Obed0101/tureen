@@ -524,10 +524,24 @@ checks listed. They do not certify a release.
 - **VERIFIED** at `91c8aa6` on a disposable Linux builder with GCC 14.2:
   53/53 release tests passed with zero build warnings. This result does not
   cover the later warnings-as-errors change.
-- **VERIFIED** physical line counts from `c1eeaf3` to `3a8884c`: 9,783 to
-  9,808 for `runtime/src/core`, `runtime/include` and `runtime/src/js/bridge.js`
+- **VERIFIED** on 2026-12-24 at `ea7cc88` ([runtime CI](https://github.com/Obed0101/tureen/actions/runs/51523817775)):
+  Linux passed 53/53 release and 53/53 ASan + UBSan tests, the 60-second
+  campaigns per fuzz target, six release app tests and four ASan app tests.
+  The release build emitted no warnings. The marker check counted 28 regions
+  in 21 files. The Linux Clang report listed 14 locations, none blocking.
+  This does not verify Clang analysis of other platform backends.
+- **VERIFIED** in the same run: macOS and Windows cross builds passed.
+  Native Windows passed 35/35 tests but failed to build the CLI with the
+  store (C4456 in `permissions.cpp`). TSan passed 53/53 tests and four of
+  six GTK apps. `desktop` and `todo` exited with code 66 before producing
+  JSON. The job failed with two reports.
+- **VERIFIED** at `9e98910` on a disposable Linux builder: `STAGES=ios-host`
+  passed seven worker tests, 4,096 seeded asset-path cases and both native
+  host tests. This did not build the iOS app or run an Apple SDK.
+- **VERIFIED** physical line counts from `c1eeaf3` to `9e98910`: 9,783 to
+  9,837 for `runtime/src/core`, `runtime/include` and `runtime/src/js/bridge.js`
   together. Counting `runtime/src` and `runtime/include` without generated
-  sources, JS or the marker budget gives 25,540 to 27,725. Both counts use
+  sources, JS or the marker budget gives 25,540 to 27,825. Both counts use
   `git grep -h '^'` and include comments and blank lines.
 - **UNVERIFIED**: the final combined sanitizer and platform matrix, device
   behavior, independent security review and a controlled before/after
