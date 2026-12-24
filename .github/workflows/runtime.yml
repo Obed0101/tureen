@@ -58,9 +58,8 @@ jobs:
           name: runtime-linux
           path: results/
 
-  # C++ safety profile, stage 1 (specs/security/CPP_SAFETY_PROFILE.md). Both
-  # jobs report only: findings never fail them, and continue-on-error keeps
-  # them out of the required checks until stage 3.
+  # Layer 1 findings remain informational during the migration. TSan gates
+  # test failures, missing self-test reports and sanitizer findings.
   safety-report:
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
@@ -85,10 +84,9 @@ jobs:
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    continue-on-error: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: ThreadSanitizer unit tests and hello self-test (report only)
+      - name: ThreadSanitizer unit tests and GTK app self-tests
         env:
           STAGES: tsan
           RES: ${{ github.workspace }}/results
