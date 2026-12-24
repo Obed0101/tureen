@@ -122,7 +122,8 @@ int main() {
     struct Tick {
       static void schedule(std::unique_ptr<Fanout> next) {
         // A one-shot main-thread timer takes ownership only on success.
-        if (tureen_pal_timer_start(1, &Tick::fire, next.get()) != 0) static_cast<void>(next.release());
+        auto *pending = next.release();
+        if (!tureen_pal_timer_start(1, &Tick::fire, pending)) next.reset(pending);
       }
       static void fire(void *p) {
         std::unique_ptr<Fanout> f(static_cast<Fanout *>(p));

@@ -18,8 +18,8 @@ static safety::Span<const T> table(const T *entries, size_t count) {
   TUREEN_UNSAFE_END();
 }
 
-safety::Span<const OpSpec> operations() { return table(kOps, kOpCount); }
-safety::Span<const PermissionSpec> permissions() { return table(kPermissions, kPermissionCount); }
+safety::Span<const OpSpec> operations() { return table(&kOps[0], kOpCount); }
+safety::Span<const PermissionSpec> permissions() { return table(&kPermissions[0], kPermissionCount); }
 
 const OpSpec *find(std::string_view op) {
   for (const auto &entry : operations())

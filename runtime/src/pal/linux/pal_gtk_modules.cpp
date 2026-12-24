@@ -969,11 +969,14 @@ tureen_status tureen_pal_clipboard_write(tureen_clip_kind kind, const uint8_t *d
   }
   gint n = 0;
   GtkTargetEntry *targets = gtk_target_table_new_from_list(tl, &n);
-  gboolean ok = gtk_clipboard_set_with_data(cb, targets, static_cast<guint>(n), clip_get, clip_clear, cd.get());
+  auto *pending = cd.release();
+  gboolean ok = gtk_clipboard_set_with_data(cb, targets, static_cast<guint>(n), clip_get, clip_clear, pending);
   gtk_target_table_free(targets, n);
   gtk_target_list_unref(tl);
-  if (!ok) return TUREEN_ERROR;     // GTK did not take the data; cd frees it
-  static_cast<void>(cd.release());  // GTK owns it now and frees it in clip_clear
+  if (!ok) {
+    cd.reset(pending);  // GTK only calls clip_clear after a successful transfer.
+    return TUREEN_ERROR;
+  }
   return TUREEN_OK;
 }
 

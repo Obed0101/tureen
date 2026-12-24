@@ -1087,15 +1087,15 @@ class Host {
           read_conn(conns[p.h]);
         }
       }
-      int status = 0;
-      if (runtime_pid > 0 && dio::reap(runtime_pid, status)) {
+      int child_status = 0;
+      if (runtime_pid > 0 && dio::reap(runtime_pid, child_status)) {
         runtime_pid = -1;
         if (!stopping) {
           exit_code = 1;
-          stop("the dev runtime exited with status " + std::to_string(status));
+          stop("the dev runtime exited with status " + std::to_string(child_status));
         }
       }
-      if (vite_pid > 0 && dio::reap(vite_pid, status)) {
+      if (vite_pid > 0 && dio::reap(vite_pid, child_status)) {
         vite_pid = -1;
         if (!stopping) {
           exit_code = 1;

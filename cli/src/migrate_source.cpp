@@ -289,10 +289,11 @@ std::string source(Plan &p, const std::string &file, const std::string &input, b
            "Port the exposed API, channel or desktop operation explicitly.");
       if (at(0) == "contextBridge" && at(2) == "exposeInMainWorld" && at(6) == "{") {
         int depth = 0;
-        for (size_t j=i+6; j<n && j-i<4096; j++) {
-          auto s=t[j].s;
-          if (depth==1 && (t[j-1].s=="{" || t[j-1].s==",") && (t[j+1].s==":" || t[j+1].s=="("))
-            p.note(file,t[j].line,t[i+4].value()+"."+t[j].value(),"Port preload API member and validate its inputs.");
+        for (size_t member=i+6; member<n && member-i<4096; member++) {
+          auto s=t[member].s;
+          if (depth==1 && (t[member-1].s=="{" || t[member-1].s==",") &&
+              (t[member+1].s==":" || t[member+1].s=="("))
+            p.note(file,t[member].line,t[i+4].value()+"."+t[member].value(),"Port preload API member and validate its inputs.");
           if (s=="{" || s=="(" || s=="[") depth++;
           if (s=="}" || s==")" || s=="]") depth--;
           if (!depth) break;
