@@ -28,12 +28,6 @@ bool bounded_tray_png(std::string_view bytes) {
   return dimension(16) && dimension(20);
 }
 
-namespace {
-
-// Operations that wait for the user, or that carry their own timeout, get a
-// call timeout longer than the 30 s default.
-constexpr OpOptions kInteractive{false, 3600000};
-
 // ---- the C ABI of the PAL ----
 
 // Bytes that the PAL passes as a pointer and a length. nullopt for a null
@@ -49,19 +43,23 @@ std::optional<std::string_view> abi_bytes(const uint8_t *p, size_t n) {
   TUREEN_UNSAFE_END();
 }
 
-// Elements that the PAL passes as a pointer and a count. nullopt for a null
+// Strings that the PAL or main passes as a pointer and a count. nullopt for a null
 // pointer with a nonzero count.
-template <class T>
-std::optional<safety::Span<T>> abi_span(T *p, size_t n) {
-  if (n == 0) return safety::Span<T>();
+std::optional<safety::Span<const char *const>> abi_strings(const char *const *p, size_t n) {
+  if (n == 0) return safety::Span<const char *const>();
   if (p == nullptr) return std::nullopt;
-  // SAFETY: the PAL contract (include/tureen/pal_modules.h) is that p points
-  // to n valid elements for the duration of the callback that passes them;
-  // the span does not outlive that callback.
+  // SAFETY: the PAL contract (include/tureen/pal_modules.h) and main's
+  // argc/argv guarantee n entries for the duration of the call.
   TUREEN_UNSAFE_BEGIN("pointer and count from the PAL C ABI");
-  return safety::Span<T>::from_raw(p, n);
+  return safety::Span<const char *const>::from_raw(p, n);
   TUREEN_UNSAFE_END();
 }
+
+namespace {
+
+// Operations that wait for the user, or that carry their own timeout, get a
+// call timeout longer than the 30 s default.
+constexpr OpOptions kInteractive{false, 3600000};
 
 // The bytes of s in the form the PAL takes them. char and uint8_t have the
 // same size and representation.
@@ -430,7 +428,7 @@ bool drag_allowed(Desktop *ds, uint64_t wid) {
 // scope. Enter and over never add a grant; only a drop is consent.
 json::Value drag_paths(Desktop *ds, uint64_t wid, const char *const *paths, size_t count) {
   json::Value list = json::Value::array();
-  auto entries = abi_span(paths, count);
+  auto entries = abi_strings(paths, count);
   if (!entries) return list;
   for (size_t i = 0; i < entries->size() && i < 4096; i++) {
     const char *entry = safety::at(*entries, i);
@@ -487,7 +485,7 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
   cb.on_drop = [](void *c, tureen_window *w, const char *const *paths, size_t count) {
     std::shared_ptr<Desktop> ds = desktop_of(c);
     if (!ds) return;
-    std::optional<safety::Span<const char *const>> dropped = abi_span(paths, count);
+    std::optional<safety::Span<const char *const>> dropped = abi_strings(paths, count);
     uint64_t wid = ds->rt->window_id_of(w);
     if (!dropped || !drag_allowed(ds.get(), wid)) return;
     std::string grant = ds->drop_grants.count(wid) ? ds->drop_grants[wid] : "none";
@@ -637,7 +635,7 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
           std::optional<FileCall> fc = unpark<FileCall>(c);
           if (!fc || fc->resp.cancelled()) return;
           if (st != TUREEN_OK) return fc->resp.respond(failed(st, "the file dialog"));
-          std::optional<safety::Span<const char *const>> picked = abi_span(paths, count);
+          std::optional<safety::Span<const char *const>> picked = abi_strings(paths, count);
           if (!picked) return fc->resp.respond(failed(TUREEN_ERROR, "the file dialog"));
           bool save = fc->mode == TUREEN_DIALOG_SAVE;
           bool folder = fc->mode == TUREEN_DIALOG_OPEN_FOLDER;
@@ -818,9 +816,8 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
       return r.responder.respond(Result::error(code::kInvalidArgument, "pass exactly one of url and path"));
     if (path) return open_existing_path(r, path->text(), false);
     const std::string &text = url->text();
-    static const char *kSchemes[] = {"http://", "https://", "mailto:", "file://"};
     bool ok = false;
-    for (const char *s : kSchemes) ok = ok || text.rfind(s, 0) == 0;
+    for (const char *s : {"http://", "https://", "mailto:", "file://"}) ok = ok || text.rfind(s, 0) == 0;
     if (!ok || !scoped_url(text))
       return r.responder.respond(
           Result::error(code::kInvalidArgument, "url: only http, https, mailto and file URLs are opened"));

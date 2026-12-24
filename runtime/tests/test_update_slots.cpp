@@ -12,6 +12,7 @@
 extern char **environ;
 #endif
 
+#include <array>
 #include <fstream>
 #include <random>
 #include <sstream>
@@ -298,7 +299,7 @@ TEST(take_trial_args_rejects_malformed_input) {
     update::Ready ready;
     CHECK_EQ(update::take_trial_args(kSlotExe, argc, a.get(), ready), -1);
     CHECK_EQ(argc, 4);
-    CHECK_EQ(std::string(a.get()[1]), flag);
+    CHECK_EQ(std::string(a.ptrs.at(1)), flag);
   }
 #if !defined(_WIN32)
   // The standard streams are never a readiness pipe.
@@ -316,6 +317,11 @@ TEST(take_trial_args_rejects_malformed_input) {
     update::Ready ready;
     CHECK_EQ(update::take_trial_args(kSlotExe, argc, a.get(), ready), -1);
     CHECK_EQ(argc, 5);
+    a.ptrs.insert(a.ptrs.end() - 1, a.text.front().data());
+    argc = a.argc();
+    CHECK_EQ(update::take_trial_args(kSlotExe, argc, a.get(), ready), -1);
+    CHECK_EQ(argc, 3);
+    CHECK(a.ptrs.at(1) == a.text.at(1).data());
   }
   // Not a trial: outside a slot, another first argument, too few arguments.
   {
@@ -334,16 +340,16 @@ TEST(take_trial_args_rejects_malformed_input) {
 
 #if defined(__linux__)
 TEST(take_trial_args_consumes_a_valid_pipe) {
-  int fds[2] = {-1, -1};
-  CHECK(pipe(fds) == 0);
+  std::array<int, 2> fds{-1, -1};
+  CHECK(pipe(fds.data()) == 0);
   Argv a(Args{"demo", update::kTrialFlag, std::to_string(fds[1]), "--keep", "last"});
   int argc = a.argc();
   update::Ready ready;
   CHECK_EQ(update::take_trial_args(kSlotExe, argc, a.get(), ready), 1);
   CHECK_EQ(argc, 3);
-  CHECK_EQ(std::string(a.get()[1]), std::string("--keep"));
-  CHECK_EQ(std::string(a.get()[2]), std::string("last"));
-  CHECK(a.get()[3] == nullptr);
+  CHECK_EQ(std::string(a.ptrs.at(1)), std::string("--keep"));
+  CHECK_EQ(std::string(a.ptrs.at(2)), std::string("last"));
+  CHECK(a.ptrs.at(3) == nullptr);
   CHECK_EQ(ready.fd, fds[1]);
   // The read end is not a write-only pipe.
   Argv b(Args{"demo", update::kTrialFlag, std::to_string(fds[0])});

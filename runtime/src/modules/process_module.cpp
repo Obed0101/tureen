@@ -21,13 +21,13 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <mutex>
 #include <string_view>
 #include <thread>
 
@@ -96,6 +96,7 @@ struct Prepared {
 // a private path, so fs and the asset routes deny it even when the page has
 // $APPDATA/** in its scope.
 struct ProgramOverrideStore {
+  // Main thread only. Workers receive a resolved Prepared, never this map.
   std::string dir;   // runtime-private directory, mode 0700
   std::string file;  // JSON file in `dir`, mode 0600
   std::map<std::string, std::string> overrides;  // command -> canonical path
@@ -156,12 +157,11 @@ std::optional<std::string> resolve_candidate(const std::string &raw,
 }
 
 int write_all(int fd, std::string_view data) {
-  size_t off = 0;
-  while (off < data.size()) {
-    ssize_t n = ::write(fd, data.data() + off, data.size() - off);
+  while (!data.empty()) {
+    ssize_t n = ::write(fd, data.data(), data.size());
     if (n < 0 && errno == EINTR) continue;
     if (n <= 0) return n == 0 ? EIO : errno;
-    off += static_cast<size_t>(n);
+    data.remove_prefix(static_cast<size_t>(n));
   }
   return 0;
 }
@@ -263,9 +263,9 @@ void load_overrides(Runtime &rt, const StdContext &ctx, ProgramOverrideStore &st
   if ((st.st_mode & 0777) != 0600 && ::fchmod(fd, 0600) != 0)
     app_log(ctx, "warn", "program overrides: cannot tighten the override file to mode 0600");
   std::string text;
-  char buf[65536];
+  std::array<char, 65536> buf;
   for (;;) {
-    ssize_t n = ::read(fd, buf, sizeof buf);
+    ssize_t n = ::read(fd, buf.data(), buf.size());
     if (n < 0 && errno == EINTR) continue;
     if (n < 0) {
       ::close(fd);
@@ -273,7 +273,7 @@ void load_overrides(Runtime &rt, const StdContext &ctx, ProgramOverrideStore &st
       return;
     }
     if (n == 0) break;
-    text.append(buf, static_cast<size_t>(n));
+    text.append(buf.data(), static_cast<size_t>(n));
     if (text.size() > kMaxOverrideBytes) {
       ::close(fd);
       app_log(ctx, "warn", "program overrides: the override file is larger than 1 MiB; ignoring it");
@@ -517,7 +517,7 @@ std::optional<Prepared> prepare(Runtime &rt, Request &r, const StdContext &ctx, 
       return std::nullopt;
     }
     if (!allow_path(rt, r, a.write ? "fs:write" : "fs:read", *res)) return std::nullopt;
-    return *res;
+    return res;
   };
   // Splices one row of a group or block at its template position.
   auto splice = [&](const ModuleConfig::Arg &container, size_t index, const json::Value &row) -> bool {
@@ -610,11 +610,13 @@ struct Child {
   int in = -1, out = -1, err = -1;
 };
 
-int pipe_cloexec(int fds[2]) {
+using Pipe = std::array<int, 2>;
+
+int pipe_cloexec(Pipe &fds) {
 #if defined(__linux__)
-  return ::pipe2(fds, O_CLOEXEC);
+  return ::pipe2(fds.data(), O_CLOEXEC);
 #else
-  if (::pipe(fds) != 0) return -1;
+  if (::pipe(fds.data()) != 0) return -1;
   ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
   ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
   return 0;
@@ -622,7 +624,7 @@ int pipe_cloexec(int fds[2]) {
 }
 
 // EPIPE is an ordinary child exit, not a reason to terminate the host.
-ssize_t write_pipe(int fd, const char *data, size_t size) {
+ssize_t write_pipe(int fd, std::string_view data) {
 #if defined(F_SETNOSIGPIPE)
   // macOS: the write may raise SIGPIPE on the process, not on this thread.
   ::fcntl(fd, F_SETNOSIGPIPE, 1);
@@ -634,7 +636,7 @@ ssize_t write_pipe(int fd, const char *data, size_t size) {
   if (e) { errno = e; return -1; }
   sigpending(&pending);
   bool already_pending = sigismember(&pending, SIGPIPE);
-  ssize_t n = ::write(fd, data, size);
+  ssize_t n = ::write(fd, data.data(), data.size());
   e = errno;
   if (n < 0 && e == EPIPE && !already_pending) {
     sigpending(&pending);
@@ -650,12 +652,13 @@ ssize_t write_pipe(int fd, const char *data, size_t size) {
 
 // posix_spawn with pipes and a new process group. Returns errno or 0.
 // With p.stdout_file set, stdout goes to that file and c.out stays -1.
-int start(const Prepared &p, Child &c, bool want_stdin) {
+int start(Prepared &p, Child &c, bool want_stdin) {
   const bool to_file = !p.stdout_file.empty();
-  int pin[2] = {-1, -1}, pout[2] = {-1, -1}, perr[2] = {-1, -1};
+  Pipe pin{-1, -1}, pout{-1, -1}, perr{-1, -1};
   auto close_all = [&] {
-    for (int fd : {pin[0], pin[1], pout[0], pout[1], perr[0], perr[1]})
-      if (fd >= 0) ::close(fd);
+    for (const auto &pipe : {pin, pout, perr})
+      for (int fd : pipe)
+        if (fd >= 0) ::close(fd);
   };
   if (!to_file && pipe_cloexec(pout) != 0) return errno;
   if (pipe_cloexec(perr) != 0) {
@@ -705,9 +708,9 @@ int start(const Prepared &p, Child &c, bool want_stdin) {
   posix_spawnattr_setsigmask(&at, &none);
   posix_spawnattr_setsigdefault(&at, &all);
   std::vector<char *> argv, envp;
-  for (const auto &a : p.argv) argv.push_back(const_cast<char *>(a.c_str()));
+  for (auto &a : p.argv) argv.push_back(a.data());
   argv.push_back(nullptr);
-  for (const auto &e : p.envp) envp.push_back(const_cast<char *>(e.c_str()));
+  for (auto &e : p.envp) envp.push_back(e.data());
   envp.push_back(nullptr);
   // The working directory needs posix_spawn_file_actions_addchdir_np (macOS,
   // and glibc 2.29 or newer). Elsewhere the child starts in the runtime's
@@ -780,12 +783,12 @@ std::string utf8_lossy(const std::string &s) {
 }
 
 struct Spawned {
-  uint64_t handle = 0, window = 0;
+  uint64_t handle = 0, window = 0;  // immutable once the reader starts
   pid_t pid = -1;  // set before the reader thread starts, then read-only
   int in = -1;     // main thread only
   safety::Mutex mu;
   bool exited TUREEN_GUARDED_BY(mu) = false;  // reaped by the reader thread
-  std::atomic<unsigned> pending_output{0};
+  std::atomic<unsigned> pending_output{0};  // reader reserves, main thread releases queued events
   ~Spawned() { if (in >= 0) ::close(in); }
 };
 
@@ -835,7 +838,7 @@ void register_process(Runtime &rt, StdContext &ctx) {
     int64_t timeout_ms = 0;
     if (const json::Value *t = r.args.get("timeoutMs")) timeout_ms = t->as_int().value_or(0);
     Responder resp = r.responder;
-    bool queued = rt.submit([p = std::move(*p), input, has_input, timeout_ms, resp] {
+    bool queued = rt.submit([p = std::move(*p), input = std::move(input), has_input, timeout_ms, resp]() mutable {
       Child c;
       if (int e = start(p, c, has_input)) return resp.respond(io_error("spawn", e));
       if (has_input) {
@@ -845,7 +848,7 @@ void register_process(Runtime &rt, StdContext &ctx) {
       }
       std::string out, err;
       bool timed_out = false, too_big = false;
-      size_t in_off = 0;
+      std::string_view remaining(input);
       auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
       int status = 0;
       bool reaped = false;
@@ -854,15 +857,12 @@ void register_process(Runtime &rt, StdContext &ctx) {
           pid_t rc = ::waitpid(c.pid, &status, WNOHANG);
           if (rc == c.pid || (rc < 0 && errno != EINTR)) { reaped = true; break; }
         }
-        if (has_input && c.in >= 0 && in_off == input.size()) {
+        if (c.in >= 0 && remaining.empty()) {
           ::close(c.in);
           c.in = -1;
         }
-        pollfd fds[3];
-        nfds_t n = 0;
-        if (c.out >= 0) fds[n++] = {c.out, POLLIN, 0};
-        if (c.err >= 0) fds[n++] = {c.err, POLLIN, 0};
-        if (c.in >= 0) fds[n++] = {c.in, POLLOUT, 0};
+        // POSIX poll ignores closed (-1) descriptors and clears their revents.
+        std::array<pollfd, 3> fds{{{c.out, POLLIN, 0}, {c.err, POLLIN, 0}, {c.in, POLLOUT, 0}}};
         int wait = 200;
         if (timeout_ms > 0) {
           auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
@@ -873,30 +873,31 @@ void register_process(Runtime &rt, StdContext &ctx) {
           wait = static_cast<int>(std::min<int64_t>(left.count(), 200));
         }
         if (resp.cancelled()) break;
-        int rc = ::poll(fds, n, wait);
+        int rc = ::poll(fds.data(), fds.size(), wait);
         if (rc < 0 && errno != EINTR) break;
-        for (nfds_t i = 0; i < n && rc > 0; i++) {
-          if (!fds[i].revents) continue;
-          if (fds[i].fd == c.in) {
-            ssize_t w = write_pipe(c.in, input.data() + in_off, std::min<size_t>(input.size() - in_off, 65536));
-            if (w > 0) in_off += static_cast<size_t>(w);
+        if (rc <= 0) continue;
+        for (const auto &event : fds) {
+          if (!event.revents) continue;
+          if (event.fd == c.in) {
+            ssize_t w = write_pipe(c.in, remaining.substr(0, 65536));
+            if (w > 0) remaining.remove_prefix(static_cast<size_t>(w));
             else if (w < 0 && errno != EAGAIN) {
               ::close(c.in);
               c.in = -1;
             }
             continue;
           }
-          char buf[65536];
-          ssize_t got = ::read(fds[i].fd, buf, sizeof buf);
+          std::array<char, 65536> buf;
+          ssize_t got = ::read(event.fd, buf.data(), buf.size());
           if (got <= 0) {
             if (got < 0 && errno == EINTR) continue;
-            int &fd = fds[i].fd == c.out ? c.out : c.err;
+            int &fd = event.fd == c.out ? c.out : c.err;
             ::close(fd);
             fd = -1;
             continue;
           }
-          std::string &dst = fds[i].fd == c.out ? out : err;
-          dst.append(buf, static_cast<size_t>(got));
+          std::string &dst = event.fd == c.out ? out : err;
+          dst.append(buf.data(), static_cast<size_t>(got));
           if (dst.size() > kMaxOutput) too_big = true;
         }
         if (too_big) break;
@@ -960,26 +961,23 @@ void register_process(Runtime &rt, StdContext &ctx) {
         })) --s->pending_output;
       };
       while (out >= 0 || err >= 0) {
-        pollfd fds[2];
-        nfds_t n = 0;
-        if (out >= 0) fds[n++] = {out, POLLIN, 0};
-        if (err >= 0) fds[n++] = {err, POLLIN, 0};
-        if (::poll(fds, n, -1) < 0) {
+        std::array<pollfd, 2> fds{{{out, POLLIN, 0}, {err, POLLIN, 0}}};
+        if (::poll(fds.data(), fds.size(), -1) < 0) {
           if (errno == EINTR) continue;
           break;
         }
-        for (nfds_t i = 0; i < n; i++) {
-          if (!fds[i].revents) continue;
-          char buf[65536];
-          ssize_t got = ::read(fds[i].fd, buf, sizeof buf);
-          bool is_out = fds[i].fd == out;
+        for (const auto &event : fds) {
+          if (!event.revents) continue;
+          std::array<char, 65536> buf;
+          ssize_t got = ::read(event.fd, buf.data(), buf.size());
+          bool is_out = event.fd == out;
           if (got <= 0) {
             if (got < 0 && errno == EINTR) continue;
-            ::close(fds[i].fd);
+            ::close(event.fd);
             (is_out ? out : err) = -1;
             continue;
           }
-          post(is_out ? "stdout" : "stderr", std::string(buf, static_cast<size_t>(got)));
+          post(is_out ? "stdout" : "stderr", std::string(buf.data(), static_cast<size_t>(got)));
         }
       }
       int status = 0;
@@ -1106,7 +1104,7 @@ void register_process(Runtime &rt, StdContext &ctx) {
       long atomic_size = ::fpathconf(s->in, _PC_PIPE_BUF);
       if (atomic_size <= 0 || t.size() > static_cast<size_t>(atomic_size))
         return r.responder.respond(Result::error(code::kLimit, "write stdin in chunks of at most PIPE_BUF bytes"));
-      ssize_t w = t.empty() ? 0 : write_pipe(s->in, t.data(), t.size());
+      ssize_t w = t.empty() ? 0 : write_pipe(s->in, t);
       if (w < 0 && errno == EPIPE) return r.responder.respond(io_error("process stdin", EPIPE));
       if (w < 0 || static_cast<size_t>(w) != t.size()) {
         r.responder.respond(Result::error(code::kBusy, "the process is not reading its input fast enough"));

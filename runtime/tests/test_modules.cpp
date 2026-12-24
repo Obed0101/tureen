@@ -474,6 +474,14 @@ TEST(fs_round_trip) {
   CHECK(contains(f.call("fs.exists", R"({"path":)" + quote(d) + "}"), R"("value":false)"));
 }
 
+TEST(fs_text_crosses_read_buffer) {
+  Fixture f;
+  const std::string path = quote(f.root + "/chunks.txt");
+  const std::string text = std::string(65535, 'x') + "é!";
+  CHECK(f.ok(f.call("fs.writeTextFile", R"({"path":)" + path + R"(,"contents":)" + quote(text) + "}")));
+  CHECK(contains(f.call("fs.readTextFile", R"({"path":)" + path + "}"), quote(text)));
+}
+
 TEST(fs_scope) {
   Fixture f;
   std::string secret = f.outside + "/secret.txt";
@@ -1314,6 +1322,18 @@ TEST(tray_decode_budget) {
   CHECK(!mod::bounded_tray_png(header.substr(0, 20)));
 }
 
+TEST(deeplink_argument_bounds) {
+  ModuleConfig config;
+  config.deeplink_schemes = {"demo"};
+  std::string url = "demo:open";
+  std::vector<char *> args(20, url.data());
+  args[1] = nullptr;
+  CHECK(deeplinks_from_args(0, nullptr, config).empty());
+  CHECK(deeplinks_from_args(2, args.data(), config).empty());
+  CHECK_EQ(deeplinks_from_args(3, args.data(), config).size(), size_t{1});
+  CHECK_EQ(deeplinks_from_args(20, args.data(), config).size(), size_t{16});
+}
+
 TEST(deeplink_single_instance) {
   // First instance: later launches forward their URLs; only declared
   // schemes reach the page.
@@ -1374,10 +1394,15 @@ TEST(store_and_log) {
   CHECK(contains(f.call("store.get", R"({"key":"theme"})"), R"("value":null)"));
   CHECK(fsys::exists(f.root + "/appdata/store/settings.json"));
   CHECK(f.ok(f.call("log.write", R"({"level":"info","message":"hello log","fields":{"n":1}})")));
+  mod::app_log(f.ctx, "info", "internal record");
   std::ifstream in(f.root + "/logs/app.log");
   std::string line;
   std::getline(in, line);
   CHECK(contains(line, "hello log"));
+  CHECK(json::parse(line).ok());
+  std::getline(in, line);
+  CHECK(contains(line, "internal record"));
+  CHECK(json::parse(line).ok());
 }
 
 TEST(store_bounded_regular_files) {
@@ -1420,6 +1445,18 @@ TEST(process_commands) {
   fake::settle([&] { return f.events_contain("process.exit"); }, 5000);
   CHECK(f.events_contain("process.output"));
   CHECK(f.events_contain("process.exit"));
+}
+
+TEST(process_run_drains_both_streams_across_chunks) {
+  POSIX_ONLY();
+  Fixture f(Profile::Full, [](StdContext &c) {
+    c.config.commands.at("greet").args.back().value = "printf before >&2; cat; printf after >&2";
+  });
+  const std::string input = std::string(65536, 'a') + "tail";
+  const auto reply = f.call("process.run", R"({"command":"greet","timeoutMs":5000,"stdin":)" + quote(input) + "}");
+  CHECK(contains(reply, R"("stdout":)" + quote(input)));
+  CHECK(contains(reply, R"("stderr":"beforeafter")"));
+  CHECK(contains(reply, R"("code":0)"));
 }
 
 TEST(process_deadline_after_output_closes) {
@@ -2117,13 +2154,20 @@ TEST(updater_signed_manifest) {
   });
   fsys::create_directories(app_dir);
   write_file(app_dir + "/data.txt", "old");
-  std::string payload = "new contents";
+  std::string payload = std::string(65536, 'x') + "new contents";
   auto manifest = [&](const std::string &version, const std::string &hash) {
     return std::string(R"({"name":"dev.tureen.tests.modules","version":")") + version + R"(","target":")" +
            test_target() + R"(","notes":"Fixes","files":[{"path":"data.txt","size":)" +
            std::to_string(payload.size()) + R"(,"blake3":")" + hash + R"(","url":"data.txt"}]})";
   };
   std::string body = manifest("1.1.0", blake3_hex(payload));
+  CHECK(mod::valid_update_manifest(body, f.ctx));
+  for (const char *bad : {"null", "-1", "1.5", "536870913"}) {
+    std::string malformed = body;
+    const auto size = std::to_string(payload.size());
+    malformed.replace(malformed.find(size), size.size(), bad);
+    CHECK(!mod::valid_update_manifest(malformed, f.ctx));
+  }
   std::string sig = signer.sign(body);
   std::function<void()> on_second_download;
   fake::set_http([&](const fake::HttpCall &c) {

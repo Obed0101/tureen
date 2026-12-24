@@ -30,6 +30,7 @@
 #include <unistd.h>
 #endif
 
+#include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -40,6 +41,7 @@
 #include <regex>
 #include <set>
 
+#include "../safety/callback_context.h"
 #include "minisign.h"
 #include "tureen/pal_modules.h"
 #include "update_slots.h"
@@ -117,9 +119,9 @@ std::string blake3_hex(std::string_view data) {
   blake3_hasher h;
   blake3_hasher_init(&h);
   blake3_hasher_update(&h, data.data(), data.size());
-  unsigned char out[BLAKE3_OUT_LEN];
-  blake3_hasher_finalize(&h, out, sizeof out);
-  return ms::hex(std::string(reinterpret_cast<char *>(out), sizeof out));
+  std::array<uint8_t, BLAKE3_OUT_LEN> out;
+  blake3_hasher_finalize(&h, out.data(), out.size());
+  return ms::hex(std::string(out.begin(), out.end()));
 }
 
 struct FileEntry {
@@ -192,14 +194,15 @@ std::optional<Update> parse_update(const std::string &text, const StdContext &ct
   for (const auto &f : files->items()) {
     FileEntry e;
     const json::Value *p = f.get("path"), *h = f.get("blake3"), *url = f.get("url"), *sz = f.get("size");
-    if (!p || !p->is_string() || !h || !h->is_string() || !url || !url->is_string() || !sz || !sz->as_int()) {
+    const auto bytes = sz ? sz->as_int() : std::nullopt;
+    if (!p || !p->is_string() || !h || !h->is_string() || !url || !url->is_string() || !bytes) {
       error = "an update file needs path, size, blake3 and url";
       return std::nullopt;
     }
     e.path = p->text();
     e.blake3 = h->text();
     e.url = url->text();
-    int64_t size = *sz->as_int();
+    int64_t size = *bytes;
     bool name_ok = !e.path.empty() && e.path.size() <= 255 && e.path[0] != '.';
     for (char c : e.path)
       name_ok = name_ok && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ||
@@ -225,19 +228,28 @@ void fetch(const std::string &url, size_t max, Responder resp, Fetched cb) {
   req.url = url.c_str();
   req.timeout_ms = 120000;
   req.max_bytes = max;
-  auto *holder = new Fetched(std::move(cb));
+  struct Download {
+    Fetched done;
+    size_t limit;
+  };
+  auto holder = safety::callback::park(Download{cb, max});
+  if (!holder.valid()) return cb(false, {}, "HTTP is not available");
   uint64_t h = tureen_pal_http_request(
       &req,
       [](void *c, tureen_status st, int status, const char *, const uint8_t *body, size_t len, const char *) {
-        std::unique_ptr<Fetched> f(static_cast<Fetched *>(c));
-        if (st != TUREEN_OK) return (*f)(false, {}, "download failed");
-        if (status != 200) return (*f)(false, {}, "HTTP status " + std::to_string(status));
-        (*f)(true, len ? std::string(reinterpret_cast<const char *>(body), len) : std::string(), {});
+        auto call = safety::callback::unpark<Download>(c);
+        if (!call) return;
+        if (st != TUREEN_OK) return call->done(false, {}, "download failed");
+        if (status != 200) return call->done(false, {}, "HTTP status " + std::to_string(status));
+        if (len > call->limit) return call->done(false, {}, "download failed");
+        auto bytes = abi_bytes(body, len);
+        if (!bytes) return call->done(false, {}, "download failed");
+        call->done(true, std::string(*bytes), {});
       },
-      holder);
+      holder.to_context());
   if (!h) {
-    std::unique_ptr<Fetched> f(holder);
-    (*f)(false, {}, "HTTP is not available");
+    auto call = safety::callback::unpark<Download>(holder.to_context());
+    if (call) call->done(false, {}, "HTTP is not available");
   } else resp.on_cancel([h] { tureen_pal_http_cancel(h); });
 }
 
@@ -281,6 +293,7 @@ struct Stage {
 // regular file, or larger than `max`.
 bool read_staged(const fs::path &path, uint64_t max, std::string &out) {
   out.clear();
+  std::array<char, 65536> buf;
 #if defined(_WIN32)
   HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                          FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
@@ -291,13 +304,12 @@ bool read_staged(const fs::path &path, uint64_t max, std::string &out) {
             !(tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) &&
             GetFileType(h) == FILE_TYPE_DISK && GetFileSizeEx(h, &size) && size.QuadPart >= 0 &&
             static_cast<uint64_t>(size.QuadPart) <= max;
-  char buf[65536];
   while (ok) {
     DWORD n = 0;
-    if (!ReadFile(h, buf, sizeof buf, &n, nullptr)) ok = false;
+    if (!ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &n, nullptr)) ok = false;
     else if (n == 0) break;
-    else if (out.size() + n > max) ok = false;
-    else out.append(buf, n);
+    else if (n > max - out.size()) ok = false;
+    else out.append(buf.data(), n);
   }
   CloseHandle(h);
   return ok;
@@ -307,13 +319,12 @@ bool read_staged(const fs::path &path, uint64_t max, std::string &out) {
   struct stat st;
   bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 0 &&
             static_cast<uint64_t>(st.st_size) <= max;
-  char buf[65536];
   while (ok) {
-    ssize_t n = ::read(fd, buf, sizeof(buf));
+    ssize_t n = ::read(fd, buf.data(), buf.size());
     if (n == 0) break;
     if (n < 0 && errno == EINTR) continue;
-    if (n < 0 || out.size() + static_cast<size_t>(n) > max) { ok = false; break; }
-    out.append(buf, static_cast<size_t>(n));
+    if (n < 0 || static_cast<size_t>(n) > max - out.size()) { ok = false; break; }
+    out.append(buf.data(), static_cast<size_t>(n));
   }
   ::close(fd);
   return ok;
@@ -350,14 +361,18 @@ bool make_stage(const fs::path &base, fs::path &out) {
 }
 
 bool write_new_file(const fs::path &path, const std::string &body) {
+  // A buffered write may fail only at close. Preserve that error as well.
+  bool closed = false;
+  auto close = [&closed](FILE *file) { closed = std::fclose(file) == 0; };
+  using File = std::unique_ptr<FILE, decltype(close)>;
 #if defined(_WIN32)
-  FILE *out = _wfopen(path.c_str(), L"wbx");
+  File out(_wfopen(path.c_str(), L"wbx"), close);
 #else
-  FILE *out = std::fopen(path.c_str(), "wbx");
+  File out(std::fopen(path.c_str(), "wbx"), close);
 #endif
-  bool wrote = out && std::fwrite(body.data(), 1, body.size(), out) == body.size();
-  if (out && std::fclose(out) != 0) wrote = false;
-  return wrote;
+  if (!out || std::fwrite(body.data(), 1, body.size(), out.get()) != body.size()) return false;
+  out.reset();
+  return closed;
 }
 
 }  // namespace
