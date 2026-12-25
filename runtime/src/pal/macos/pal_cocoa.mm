@@ -3,6 +3,7 @@
 //  - byte channel:    WKURLSchemeHandler on tureen://
 // The standard-module services are in pal_cocoa_modules.mm.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -30,7 +31,7 @@ struct tureen_scheme_request {
 namespace {
 tureen_pal_callbacks g_cb{};
 bool g_inited = false;
-bool g_stopped = false;
+std::atomic<bool> g_stopped{false};  // Both post entry points run on worker threads too.
 int g_exit_code = 0;
 std::string g_scheme;
 std::set<tureen_window *> g_windows;
