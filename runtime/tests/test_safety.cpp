@@ -61,6 +61,11 @@ TEST(checked_mul) {
 }
 
 TEST(span_basics) {
+  struct Base { int field; };
+  struct Derived : Base { int extra; };
+  static_assert(!std::is_constructible_v<Span<Base>, std::vector<Derived> &>);
+  static_assert(!std::is_constructible_v<Span<int>, const std::vector<int> &>);
+  static_assert(std::is_constructible_v<Span<const int>, std::vector<int> &>);
   std::vector<int> v{1, 2, 3, 4};
   Span<int> s(v);
   CHECK_EQ(s.size(), std::size_t{4});

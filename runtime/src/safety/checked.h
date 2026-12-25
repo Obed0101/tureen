@@ -97,11 +97,13 @@ class Span {
   constexpr Span(Span<U> other) noexcept : data_(other.data()), size_(other.size()) {}
 
   // From a vector, std::array, std::string, std::string_view or C array.
-  template <class C,
-            std::enable_if_t<!IsSpan<std::remove_cv_t<std::remove_reference_t<C>>>::value &&
-                                 std::is_convertible_v<decltype(std::data(std::declval<C &>())), T *>,
-                             int> = 0>
-  constexpr Span(C &&c TUREEN_LIFETIMEBOUND) noexcept : data_(std::data(c)), size_(std::size(c)) {}
+  template <class C, std::enable_if_t<!IsSpan<std::remove_cv_t<std::remove_reference_t<C>>>::value, int> = 0>
+  constexpr Span(C &&c TUREEN_LIFETIMEBOUND,
+                 std::enable_if_t<std::is_same_v<std::remove_cv_t<std::remove_pointer_t<decltype(std::data(c))>>,
+                                                  std::remove_cv_t<T>> &&
+                                      std::is_convertible_v<decltype(std::data(c)), T *>,
+                                  std::nullptr_t> = nullptr) noexcept
+      : data_(std::data(c)), size_(std::size(c)) {}
 
   // The caller proves that p points to n valid elements.
   static constexpr Span from_raw(T *p, std::size_t n) noexcept {

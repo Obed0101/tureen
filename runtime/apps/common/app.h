@@ -12,7 +12,8 @@
 #endif
 #include "manifest.h"
 #include "runtime.h"
-#include "safety/unsafe.h"
+#include "safety/byte_view.h"
+#include "safety/checked.h"
 
 struct tureen_embedded_asset {
   const char *path;
@@ -20,6 +21,7 @@ struct tureen_embedded_asset {
   size_t len;
 };
 extern "C" const tureen_embedded_asset tureen_app_assets[];
+extern "C" const size_t tureen_app_assets_count;
 extern "C" const unsigned char tureen_app_manifest[];
 extern "C" const size_t tureen_app_manifest_len;
 
@@ -27,12 +29,10 @@ namespace app {
 
 inline void use_embedded_assets(tureen::Runtime &rt) {
   rt.set_assets([](std::string_view path) -> std::optional<tureen::AssetFile> {
-    // SAFETY: embed.cmake emits a null-path sentinel and static byte arrays
-    // of the recorded lengths. The views never outlive that storage.
-    TUREEN_UNSAFE_BEGIN("generated embedded asset table");
-    for (const tureen_embedded_asset *a = tureen_app_assets; a->path; a++)
-      if (path == a->path) return tureen::AssetFile{{reinterpret_cast<const char *>(a->data), a->len}, {}};
-    TUREEN_UNSAFE_END();
+    const auto assets = tureen::safety::Span<const tureen_embedded_asset>::from_raw(
+        &tureen_app_assets[0], tureen_app_assets_count);
+    for (const auto &a : assets)
+      if (path == a.path) return tureen::AssetFile{tureen::safety::pal_bytes(a.data, a.len), {}};
     return std::nullopt;
   });
 }
@@ -228,7 +228,7 @@ inline int run(tureen::Runtime &rt, tureen::WindowOptions opts, uint32_t watchdo
   use_embedded_assets(rt);
   return run_manifest(
       rt, opts,
-      std::string_view(reinterpret_cast<const char *>(tureen_app_manifest), tureen_app_manifest_len), watchdog_ms,
+      tureen::safety::pal_bytes(&tureen_app_manifest[0], tureen_app_manifest_len), watchdog_ms,
       plugin_registry, plugin_base_dir);
 }
 

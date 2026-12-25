@@ -6,6 +6,7 @@
 #include "../../runtime/src/safety/checked.h"
 
 #include <cstddef>
+#include "../../runtime/src/safety/byte_view.h"
 #include <string_view>
 #include <array>
 
@@ -16,23 +17,17 @@ struct tureen_embedded_asset {
 };
 extern "C" const tureen_embedded_asset tureen_tauri_shims[];
 extern "C" const tureen_embedded_asset tureen_sdk_sources[];
+extern "C" const size_t tureen_tauri_shims_count;
+extern "C" const size_t tureen_sdk_sources_count;
 
 namespace tureen::cli::migration {
 namespace {
 using S = std::string;
 
-safety::Span<const tureen_embedded_asset> assets(const tureen_embedded_asset *table) {
-  // SAFETY: both static tables from cmake/embed.cmake end in a null path.
-  // Stop at that entry and exclude it from the returned range.
-  TUREEN_UNSAFE_BEGIN("generated asset table sentinel");
-  size_t count = 0;
-  while (table[count].path) ++count;
-  return safety::Span<const tureen_embedded_asset>::from_raw(table, count);
-  TUREEN_UNSAFE_END();
-}
+using Assets = safety::Span<const tureen_embedded_asset>;
 
 std::string_view text(const tureen_embedded_asset &a) {
-  return {reinterpret_cast<const char *>(a.data), a.len};
+  return safety::pal_bytes(a.data, a.len);
 }
 
 struct Table {
@@ -43,7 +38,7 @@ struct Table {
 const Table &table() {
   static const Table t = [] {
     Table out;
-    for (const auto &a : assets(tureen_tauri_shims)) {
+    for (const auto &a : Assets::from_raw(&tureen_tauri_shims[0], tureen_tauri_shims_count)) {
       std::string_view s = text(a);
       S file = S(a.path).substr(1), module;
       size_t pos = 0;
@@ -91,7 +86,7 @@ const ShimRow *shim_row(const std::string &module, const std::string &name) {
 
 std::map<std::string, std::string> shim_files() {
   std::map<S, S> out;
-  for (const auto &a : assets(tureen_tauri_shims)) {
+  for (const auto &a : Assets::from_raw(&tureen_tauri_shims[0], tureen_tauri_shims_count)) {
     S body(text(a));
     // In the repository the shims import the SDK as a package (type-checked
     // against sdk/api/src); in a project they import the copy in sdk/.
@@ -99,7 +94,7 @@ std::map<std::string, std::string> shim_files() {
       body.replace(p, 13, "\"./sdk/index.js\"");
     out[S(a.path).substr(1)] = std::move(body);
   }
-  for (const auto &a : assets(tureen_sdk_sources))
+  for (const auto &a : Assets::from_raw(&tureen_sdk_sources[0], tureen_sdk_sources_count))
     out["sdk" + S(a.path)] = S(text(a));
   return out;
 }

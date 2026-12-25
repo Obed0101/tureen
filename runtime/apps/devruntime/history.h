@@ -28,7 +28,8 @@ class History {
       const auto &v = row.first;
       const auto *seqv = v.get("seq");
       if (!seqv || !seqv->is_number()) continue;
-      auto seq = *seqv->as_int();
+      auto seq = seqv->as_int().value_or(-1);
+      if (seq < 0) continue;
       if (seq < since) continue;
       if (!window.empty()) {
         const auto *wv = v.get("window");
@@ -41,9 +42,7 @@ class History {
         if (kind != "plugin") continue;
       } else if (panel == "events") {
         if (kind != "event") continue;
-      } else if (panel == "ipc" && kind == "event") {
-        continue;
-      } else if (panel == "permissions" && !v.get("decision")) {
+      } else if ((panel == "ipc" && kind == "event") || (panel == "permissions" && !v.get("decision"))) {
         continue;
       }
       if (entries.items().size() == limit) { cursor = seq; break; }
