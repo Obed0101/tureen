@@ -94,10 +94,29 @@ import { updater } from "@tureen/api";
 
 const u = await updater.check();
 if (u.available && confirm(`Install ${u.version}?`)) {
-  const r = await updater.install();
-  if (r.restartRequired) alert(`Restart Notes to use ${r.version}.`);
+  const off = updater.onProgress(({ manifestId, verifiedBytes, totalBytes }) => {
+    if (manifestId === u.manifestId) console.log(`${verifiedBytes}/${totalBytes} bytes verified`);
+  });
+  try {
+    const r = await updater.installChecked({ manifestId: u.manifestId });
+    if (r.restartRequired) alert(`Restart Notes to use ${r.version}.`);
+  } finally {
+    off();
+  }
 }
 ```
+
+`installChecked` verifies the signature again and rejects a changed manifest
+before fetching payloads, even if the version string is unchanged. Check again
+and ask for approval again in that case. `install()` still installs the latest
+eligible signed update without pinning a previous check. Progress counts whole
+verified files, not network chunks. Only a successful response means the trial
+slot was published. Neither call restarts the app automatically.
+
+For a port using the Tauri updater shim, call `check()` and then
+`update.downloadAndInstall(onEvent)`. The shim reports `Started`, `Progress`
+and `Finished`. Tureen does not support downloading separately from staging;
+`download()` rejects rather than reporting a fictitious successful download.
 
 ## 3. Build and ship the first version
 
