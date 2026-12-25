@@ -52,7 +52,7 @@ namespace tureen::mod {
 #if !defined(TUREEN_HAVE_UPDATER)
 
 void register_updater(Runtime &rt, StdContext &) {
-  for (const char *op : {"updater.check", "updater.install"})
+  for (const char *op : {"updater.check", "updater.install", "updater.installChecked"})
     rt.register_op(op, {}, [](Request &r) {
       r.responder.respond(Result::error(code::kUnsupported, "this runtime is built without the updater"));
     });
@@ -130,7 +130,8 @@ struct FileEntry {
 };
 
 struct Update {
-  std::string version, notes;
+  std::string version, notes, manifest_id;
+  int64_t total = 0, verified = 0;
   std::vector<FileEntry> files;
 };
 
@@ -214,6 +215,7 @@ std::optional<Update> parse_update(const std::string &text, const StdContext &ct
       return std::nullopt;
     }
     e.size = static_cast<uint64_t>(size);
+    u.total += size;  // At most 64 files of 512 MiB each.
     u.files.push_back(std::move(e));
   }
   if (!newer(*candidate, *running)) u.files.clear();
@@ -274,6 +276,7 @@ void check(StdContext &ctx, Responder resp, std::function<void(std::optional<Upd
             if (!v.ok) return done(std::nullopt, code::kSignature, "the update manifest signature is invalid: " + v.error);
             std::string error;
             auto u = parse_update(manifest, ctx, error);
+            if (u) u->manifest_id = blake3_hex(manifest);
             done(u, code::kInvalidArgument, error);
           });
   });
@@ -392,26 +395,33 @@ void register_updater(Runtime &rt, StdContext &ctx) {
   auto installed = std::make_shared<std::optional<Version>>();
   rt.register_op("updater.check", OpOptions{false, 120000}, [&ctx, installed](Request &r) {
     Responder resp = r.responder;
-    check(ctx, resp, [resp, installed](std::optional<Update> u, const char *why, std::string err) {
+    check(ctx, resp, [resp, installed, current = ctx.app.version](std::optional<Update> u, const char *why, std::string err) {
       if (!u) return resp.respond(Result::error(why, err));
       if (*installed && !newer(*version(u->version), **installed)) u->files.clear();
       json::Value o = json::Value::object();
       o.set("available", json::Value::boolean(!u->files.empty()));
       o.set("version", json::Value::string(u->files.empty() ? "" : u->version));
       o.set("notes", json::Value::string(u->files.empty() ? "" : u->notes));
+      o.set("currentVersion", json::Value::string(current));
+      o.set("manifestId", json::Value::string(u->files.empty() ? "" : u->manifest_id));
+      o.set("totalBytes", json::Value::number(u->files.empty() ? 0 : u->total));
       resp.respond(Result::ok(std::move(o)));
     });
   });
   auto busy = std::make_shared<bool>(false);
-  rt.register_op("updater.install", OpOptions{false, 3600000}, [&rt, &ctx, busy, installed](Request &r) {
+  auto install = [&rt, &ctx, busy, installed](Request &r, std::optional<std::string> expected) {
     if (*busy) return r.responder.respond(Result::error(code::kBusy, "an update is already being installed"));
     *busy = true;
     Responder resp = r.responder;
     Runtime *rtp = &rt;
-    check(ctx, resp, [rtp, &ctx, resp, busy, installed](std::optional<Update> u, const char *why, std::string err) {
+    check(ctx, resp, [rtp, &ctx, resp, busy, installed, expected, window = r.window_id](std::optional<Update> u, const char *why, std::string err) {
       if (!u) {
         *busy = false;
         return resp.respond(Result::error(why, err));
+      }
+      if (expected && *expected != u->manifest_id) {
+        *busy = false;
+        return resp.respond(Result::error(code::kInvalidArgument, "update manifest changed; check again"));
       }
       if (u->files.empty() || (*installed && !newer(*version(u->version), **installed))) {
         *busy = false;
@@ -435,7 +445,7 @@ void register_updater(Runtime &rt, StdContext &ctx) {
       auto upd = std::make_shared<Update>(std::move(*u));
       auto next = std::make_shared<std::function<void(size_t)>>();
       std::weak_ptr<std::function<void(size_t)>> wnext = next;
-      *next = [rtp, &ctx, resp, busy, installed, upd, stage, app, wnext](size_t i) {
+      *next = [rtp, &ctx, resp, busy, installed, upd, stage, app, wnext, window](size_t i) {
         auto self = wnext.lock();
         if (i == upd->files.size()) {
           bool queued = rtp->submit([resp, busy, installed, upd, stage, app, id = ctx.app.id] {
@@ -482,7 +492,7 @@ void register_updater(Runtime &rt, StdContext &ctx) {
           *busy = false;
           return resp.respond(Result::error(code::kInvalidArgument, "update file URL is not https or same-origin"));
         }
-        fetch(url, f.size + 1, resp, [self, i, resp, busy, upd, stage](bool ok, std::string body, std::string err) {
+        fetch(url, f.size + 1, resp, [self, i, resp, busy, upd, stage, rtp, window](bool ok, std::string body, std::string err) {
           if (resp.cancelled()) {
             *busy = false;
             return;
@@ -500,6 +510,14 @@ void register_updater(Runtime &rt, StdContext &ctx) {
             *busy = false;
             return resp.respond(Result::error(code::kIo, fe.path + ": cannot write the staged file"));
           }
+          upd->verified += static_cast<int64_t>(fe.size);
+          if (window != 0) {
+            auto progress = json::Value::object();
+            progress.set("manifestId", json::Value::string(upd->manifest_id));
+            progress.set("verifiedBytes", json::Value::number(upd->verified));
+            progress.set("totalBytes", json::Value::number(upd->total));
+            rtp->emit(window, "updater.progress", progress, true);
+          }
           (*self)(i + 1);
         });
       };
@@ -507,6 +525,10 @@ void register_updater(Runtime &rt, StdContext &ctx) {
       // the last file is handed to the pool.
       (*next)(0);
     });
+  };
+  rt.register_op("updater.install", OpOptions{false, 3600000}, [install](Request &r) { install(r, std::nullopt); });
+  rt.register_op("updater.installChecked", OpOptions{false, 3600000}, [install](Request &r) {
+    install(r, r.args.get("manifestId")->text());
   });
 }
 

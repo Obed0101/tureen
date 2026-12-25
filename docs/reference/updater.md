@@ -31,6 +31,9 @@ Result:
   available: boolean;
   version: string;
   notes: string;
+  currentVersion: string;
+  manifestId: string;
+  totalBytes: number;
 }
 ```
 
@@ -48,5 +51,42 @@ Result:
 {
   version: string;
   restartRequired: boolean;
+}
+```
+
+### `updater.installChecked`
+
+Reverify and install only the signed manifest returned by check. Reject a changed manifest before downloading files. Progress is scoped to this window.
+
+- Permission: `updater:install`
+- Platforms: linux, macos, windows
+- Since 0.6.0, experimental
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `manifestId` | `string (≤ 64 bytes)` | yes |  |
+
+Result:
+
+```ts
+{
+  version: string;
+  restartRequired: boolean;
+}
+```
+
+## Events
+
+### `updater.progress`
+
+Bytes verified and staged after each file. Only a successful install response confirms publication.
+
+Payload:
+
+```ts
+{
+  manifestId: string;
+  verifiedBytes: number;
+  totalBytes: number;
 }
 ```

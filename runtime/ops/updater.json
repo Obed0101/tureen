@@ -25,12 +25,24 @@
           },
           "notes": {
             "type": "string"
+          },
+          "currentVersion": {
+            "type": "string"
+          },
+          "manifestId": {
+            "type": "string"
+          },
+          "totalBytes": {
+            "type": "integer"
           }
         },
         "required": [
           "available",
           "version",
-          "notes"
+          "notes",
+          "currentVersion",
+          "manifestId",
+          "totalBytes"
         ]
       },
       "permission": "updater:check",
@@ -72,6 +84,44 @@
       ],
       "since": "0.6.0",
       "stability": "experimental"
+    },
+    {
+      "op": "updater.installChecked",
+      "summary": "Reverify and install only the signed manifest returned by check. Reject a changed manifest before downloading files. Progress is scoped to this window.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "manifestId": { "type": "string", "maxLength": 64 }
+        },
+        "required": ["manifestId"]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "version": { "type": "string" },
+          "restartRequired": { "type": "boolean" }
+        },
+        "required": ["version", "restartRequired"]
+      },
+      "permission": "updater:install",
+      "platforms": ["linux", "macos", "windows"],
+      "since": "0.6.0",
+      "stability": "experimental"
+    }
+  ],
+  "events": [
+    {
+      "event": "updater.progress",
+      "summary": "Bytes verified and staged after each file. Only a successful install response confirms publication.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "manifestId": { "type": "string" },
+          "verifiedBytes": { "type": "integer" },
+          "totalBytes": { "type": "integer" }
+        },
+        "required": ["manifestId", "verifiedBytes", "totalBytes"]
+      }
     }
   ]
 }

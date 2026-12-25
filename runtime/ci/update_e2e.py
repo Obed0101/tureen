@@ -79,7 +79,10 @@ addEventListener("load", async () => {
   const out = { ok: true, version: info.version, installed: null };
   try {
     const u = await t.invoke("updater.check");
-    if (u.available) out.installed = (await t.invoke("updater.install")).version;
+    if (u.available) {
+      if (!u.manifestId || u.currentVersion !== info.version) throw new Error("invalid update identity");
+      out.installed = (await t.invoke("updater.installChecked", {manifestId: u.manifestId})).version;
+    }
   } catch (e) {
     out.error = (e && e.code) || String(e);
     out.message = (e && e.message) || "";
