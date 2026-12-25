@@ -253,7 +253,7 @@ std::string default_fix(const std::string &code) {
   struct Fix {
     const char *code, *fix;
   };
-  static const Fix fixes[] = {
+  static constexpr std::array<Fix, 8> fixes{{
       {"E_STALE_REF", "run `tureen snapshot` and use the new refs"},
       {"E_NAVIGATED", "the page navigated during the request; run `tureen snapshot` and retry"},
       {"E_PERMISSION_DENIED", "see why with `tureen permissions explain <operation>`"},
@@ -262,7 +262,7 @@ std::string default_fix(const std::string &code) {
       {"E_DEVICE_LOCKED", "another client holds the session lock; retry when it finishes"},
       {"E_TIMEOUT", "retry; check `tureen logs --level error` for a stuck page"},
       {"E_EVAL", "check the expression; page errors are in `tureen logs --level error`"},
-  };
+  }};
   for (const auto &f : fixes)
     if (code == f.code) return f.fix;
   return "";
@@ -291,10 +291,10 @@ std::string bytes(uint64_t n) {
     v /= 1024;
     u++;
   }
-  char buf[32];
-  if (u == 0) std::snprintf(buf, sizeof buf, "%llu B", static_cast<unsigned long long>(n));
-  else std::snprintf(buf, sizeof buf, "%.1f %s", v, unit[u]);
-  return buf;
+  std::array<char, 32> buf{};
+  if (u == 0) std::snprintf(buf.data(), buf.size(), "%llu B", static_cast<unsigned long long>(n));
+  else std::snprintf(buf.data(), buf.size(), "%.1f %s", v, unit.at(u));
+  return buf.data();
 }
 
 Progress::Progress(std::string label) : label_(std::move(label)), on_(!g_machine && tty(stderr)) {}
@@ -346,8 +346,8 @@ std::vector<std::string> DevStatus::lines() const {
     return " " + key + v;
   };
   int64_t up = started_ms ? std::max<int64_t>(0, (now_ms() - started_ms) / 1000) : 0;
-  char clock[32];
-  std::snprintf(clock, sizeof clock, "%lld:%02lld:%02lld", static_cast<long long>(up / 3600),
+  std::array<char, 32> clock{};
+  std::snprintf(clock.data(), clock.size(), "%lld:%02lld:%02lld", static_cast<long long>(up / 3600),
                 static_cast<long long>(up / 60 % 60), static_cast<long long>(up % 60));
   std::string wins;
   for (const auto &w : windows) wins += (wins.empty() ? "" : ", ") + w;
@@ -355,7 +355,7 @@ std::vector<std::string> DevStatus::lines() const {
   std::string title = "-- tureen dev " + (session.empty() ? std::string() : session + " ");
   out.push_back(title + std::string(title.size() < 60 ? 60 - title.size() : 0, '-'));
   out.push_back(row("app", app));
-  out.push_back(row("state", state + "   uptime " + clock));
+  out.push_back(row("state", state + "   uptime " + clock.data()));
   out.push_back(row("runtime", (runtime.empty() ? "connecting" : runtime) + "   mode " + mode));
   out.push_back(row("url", url.empty() ? "-" : url));
   out.push_back(row("windows", wins.empty() ? "none ready yet" : wins));

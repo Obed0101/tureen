@@ -1,5 +1,6 @@
 #include "help.h"
 
+#include <array>
 #include <cstring>
 #include <sstream>
 
@@ -89,24 +90,24 @@ const std::vector<Command> kCommands = {
 struct Alias {
   const char *name, *target;
 };
-const Alias kAliases[] = {{"store", "cache"}, {"daemon", "session"}};
+constexpr std::array<Alias, 2> kAliases = {{{"store", "cache"}, {"daemon", "session"}}};
 
 struct Flag {
   const char *flag, *meaning;
 };
-const Flag kFlags[] = {
+constexpr std::array<Flag, 5> kFlags = {{
     {"--json", "Machine output: one JSON object (NDJSON events for `dev`) on stdout"},
     {"--project <dir>", "Project root (default: nearest tureen.json)"},
     {"--session <id>", "Attach to a dev session (see `tureen session list`)"},
     {"--color auto|always|never", "Colors in human output (default auto; NO_COLOR and TERM=dumb turn them off)"},
     {"--help, -h", "Help for a command, with examples"},
-};
+}};
 
 struct ExitCode {
   int code;
   const char *name, *meaning;
 };
-const ExitCode kExits[] = {
+constexpr std::array<ExitCode, 12> kExits = {{
     {kOk, "ok", "Success"},
     {kFailure, "failure", "Generic failure (see the error code)"},
     {kUsage, "usage", "Invalid flags or arguments"},
@@ -119,7 +120,7 @@ const ExitCode kExits[] = {
     {kUnavailable, "unavailable", "Device, session, worker or artifact unavailable"},
     {kTests, "tests", "Test failures"},
     {130, "interrupted", "Interrupted (SIGINT)"},
-};
+}};
 
 }  // namespace
 

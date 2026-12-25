@@ -107,10 +107,10 @@ std::string iso_now() {
 #else
   gmtime_r(&t, &tm);
 #endif
-  char buf[96];  // large enough for any int values, which silences -Wformat-truncation
-  std::snprintf(buf, sizeof buf, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+  std::array<char, 96> buf{};  // large enough for any int values
+  std::snprintf(buf.data(), buf.size(), "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
                 tm.tm_hour, tm.tm_min, tm.tm_sec, static_cast<int>(ms % 1000));
-  return buf;
+  return buf.data();
 }
 
 bool Args::has(const std::string &name) const {
@@ -180,12 +180,12 @@ std::optional<std::string> read_file(const std::string &path, size_t max) {
   std::ifstream f(path, std::ios::binary);
   if (!f) return std::nullopt;
   std::string s;
-  char buf[16384];
+  std::array<char, 16384> buf;
   while (f) {
-    f.read(buf, sizeof buf);
+    f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
     size_t n = static_cast<size_t>(f.gcount());
     if (n > max - s.size()) return std::nullopt;
-    s.append(buf, n);
+    s.append(buf.data(), n);
   }
   if (!f.eof() || f.bad()) return std::nullopt;
   return s;
@@ -243,9 +243,9 @@ std::optional<std::string> real_path(const std::string &p) {
   if (n == 0 || n >= sizeof buf) return std::nullopt;
   return std::string(buf, n);
 #else
-  char buf[PATH_MAX];
-  if (!::realpath(p.c_str(), buf)) return std::nullopt;
-  return std::string(buf);
+  std::array<char, PATH_MAX> buf;
+  if (!::realpath(p.c_str(), buf.data())) return std::nullopt;
+  return std::string(buf.data());
 #endif
 }
 
@@ -262,9 +262,9 @@ std::string self_exe() {
   char real[PATH_MAX];
   return ::realpath(path.c_str(), real) ? std::string(real) : std::string(path.c_str());
 #else
-  char buf[PATH_MAX];
-  ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
-  return n > 0 ? std::string(buf, static_cast<size_t>(n)) : std::string();
+  std::array<char, PATH_MAX> buf;
+  ssize_t n = ::readlink("/proc/self/exe", buf.data(), buf.size() - 1);
+  return n > 0 ? std::string(buf.data(), static_cast<size_t>(n)) : std::string();
 #endif
 }
 
@@ -300,7 +300,7 @@ std::optional<std::string> which(const std::string &name) {
   const char *exts[] = {".exe", ".cmd", ".bat", ""};
 #else
   const char sep = ':';
-  const char *exts[] = {""};
+  constexpr std::array exts = {""};
 #endif
   std::string p(path);
   size_t start = 0;
@@ -486,7 +486,7 @@ int run_capture(const std::vector<std::string> &argv, std::string &out, int time
     real.insert(real.end(), argv.begin(), argv.end());
   }
   std::vector<char *> av;
-  for (auto &s : real) av.push_back(const_cast<char *>(s.c_str()));
+  for (auto &s : real) av.push_back(s.data());
   av.push_back(nullptr);
   pid_t pid = 0;
   int rc = real[0].find('/') == std::string::npos ? posix_spawnp(&pid, av[0], &fa, nullptr, av.data(), environ)
@@ -498,7 +498,7 @@ int run_capture(const std::vector<std::string> &argv, std::string &out, int time
     return -1;
   }
   int64_t deadline = now_ms() + timeout_ms;
-  char buf[8192];
+  std::array<char, 8192> buf;
   bool timed_out = false;
   for (;;) {
     int64_t left = deadline - now_ms();
@@ -513,7 +513,7 @@ int run_capture(const std::vector<std::string> &argv, std::string &out, int time
       timed_out = n == 0;
       break;
     }
-    ssize_t r = ::read(pipefd[0], buf, sizeof buf);
+    ssize_t r = ::read(pipefd[0], buf.data(), buf.size());
     if (r < 0 && errno == EINTR) continue;
     if (r <= 0) break;
     if (out.size() + static_cast<size_t>(r) > (4u << 20)) {
@@ -521,7 +521,7 @@ int run_capture(const std::vector<std::string> &argv, std::string &out, int time
       out.clear();
       break;
     }
-    out.append(buf, static_cast<size_t>(r));
+    out.append(buf.data(), static_cast<size_t>(r));
   }
   ::close(pipefd[0]);
   if (timed_out) ::kill(pid, SIGKILL);

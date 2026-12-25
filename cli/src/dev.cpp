@@ -17,6 +17,7 @@
 #include "device_lock.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdio>
@@ -473,9 +474,9 @@ class Host {
     if (panel == "console") return answer(true, logs_since(since, str_arg(args, "level"), "", limit, window));
     if (panel == "updates") {
       Value out = Value::object(), entries = Value::array();
-      int64_t cursor = next_update;
+      int64_t cursor = static_cast<int64_t>(next_update);
       for (const auto &u : updates) {
-        auto seq = *u.get("seq")->as_int();
+        const auto seq = u.get("seq")->as_int().value_or(-1);
         if (seq < since) continue;
         if (entries.items().size() == static_cast<size_t>(limit)) { cursor = seq; break; }
         entries.push(u);
@@ -543,7 +544,7 @@ class Host {
       Value entries = Value::array(), v = Value::object();
       int64_t cursor = next;
       for (const auto &event : stream) {
-        auto seq = *event.get(is_audit ? "seq" : "eventSeq")->as_int();
+        const auto seq = event.get(is_audit ? "seq" : "eventSeq")->as_int().value_or(-1);
         if (seq < since) continue;
         if (entries.items().size() >= static_cast<size_t>(limit)) { cursor = seq; break; }
         entries.push(event);
@@ -959,9 +960,9 @@ class Host {
   }
 
   void drain_output(int &fd, std::string &buf, const char *source) {
-    char chunk[8192];
+    std::array<char, 8192> chunk;
     for (;;) {
-      long n = dio::read(fd, chunk, sizeof chunk);
+      long n = dio::read(fd, chunk.data(), chunk.size());
       if (n < 0) break;
       if (n == 0) {
         if (!buf.empty()) log("info", source, buf);
@@ -970,7 +971,7 @@ class Host {
         fd = -1;
         break;
       }
-      buf.append(chunk, static_cast<size_t>(n));
+      buf.append(chunk.data(), static_cast<size_t>(n));
       size_t nl;
       while ((nl = buf.find('\n')) != std::string::npos) {
         std::string line = buf.substr(0, nl);
@@ -992,14 +993,14 @@ class Host {
   }
 
   void read_conn(Conn &c) {
-    char chunk[65536];
-    long n = dio::read(c.fd, chunk, sizeof chunk);
+    std::array<char, 65536> chunk;
+    long n = dio::read(c.fd, chunk.data(), chunk.size());
     if (n < 0) return;
     if (n == 0) {
       close_conn(c.fd);
       return;
     }
-    c.in.append(chunk, static_cast<size_t>(n));
+    c.in.append(chunk.data(), static_cast<size_t>(n));
     if (c.in.size() > (16u << 20)) {
       close_conn(c.fd);
       return;

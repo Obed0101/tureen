@@ -56,8 +56,8 @@ struct Session {
     if (!runtime) {err={"E_RUNTIME_MISSING","no dev runtime found","set TUREEN_DEV_RUNTIME",kEnvironment};return false;}
     // The session registry and temp dir also belong to this case. Keep
     // display authentication, not the user's real app data or preferences.
-    char pattern[]="/tmp/tureen-test-XXXXXX";
-    if (!mkdtemp(pattern)) {err={"E_IO","cannot create private test profile","",kEnvironment};return false;}
+    std::string pattern="/tmp/tureen-test-XXXXXX";
+    if (!mkdtemp(pattern.data())) {err={"E_IO","cannot create private test profile","",kEnvironment};return false;}
     const std::string dir=profile=pattern;
     std::vector<std::string> argv={"/usr/bin/env","HOME="+dir,"XDG_CONFIG_HOME="+dir+"/config",
         "XDG_DATA_HOME="+dir+"/data","XDG_CACHE_HOME="+dir+"/cache","TUREEN_TEST_MODE="+mode,
@@ -140,8 +140,8 @@ std::optional<std::string> registration(const std::string &path, Error &err) {
   err={"E_TOOLCHAIN","this test needs tsc with --noCheck support on PATH",
        "plain .test.js fixtures with the standard test/expect import need no compiler",kEnvironment};
   if (!compiler) return {};
-  char pattern[]="/tmp/tureen-fixture-XXXXXX";
-  if (!mkdtemp(pattern)) return {};
+  std::string pattern="/tmp/tureen-fixture-XXXXXX";
+  if (!mkdtemp(pattern.data())) return {};
   fs::path tmp(pattern);
   auto input=(tmp/("fixture"+fs::path(path).extension().string())).string();
   std::string output;

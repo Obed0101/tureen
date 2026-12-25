@@ -5,7 +5,9 @@
 #include "migrate.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <initializer_list>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -228,9 +230,9 @@ TypeInfo type_of(const std::vector<RTok> &t, size_t a, size_t b, int depth = 0) 
     info.injected = n;
     return info;
   }
-  if (oneof(n, {"String", "str", "char", "OsString", "OsStr", "Url", "Uuid"})) info.schema = typed("string");
   // chrono and time serialize dates as ISO 8601 / RFC 3339 strings.
-  else if (oneof(n, {"DateTime", "NaiveDateTime", "NaiveDate", "NaiveTime", "OffsetDateTime", "PrimitiveDateTime"}))
+  if (oneof(n, {"String", "str", "char", "OsString", "OsStr", "Url", "Uuid",
+                "DateTime", "NaiveDateTime", "NaiveDate", "NaiveTime", "OffsetDateTime", "PrimitiveDateTime"}))
     info.schema = typed("string");
   else if (oneof(n, {"PathBuf", "Path"}))
     info.schema = typed("string", "Path: check it against an fs scope with Runtime::check_scope.");
@@ -539,7 +541,7 @@ bool listen_method(std::string_view s) {
 
 // ---- pretty JSON for generated files ---------------------------------------------------------
 
-void pretty(S &out, const V &v, int indent) {
+void pretty(S &out, const V &v, size_t indent) {
   S pad(indent*2, ' '), in((indent+1)*2, ' ');
   if (v.is_object() && !v.fields().empty()) {
     out += "{\n";
@@ -566,7 +568,7 @@ void pretty(S &out, const V &v, int indent) {
   }
 }
 
-const char *kKeywords[] = {"alignas","alignof","and","asm","auto","bool","break","case","catch","char","class","const",
+constexpr std::array kKeywords = {"alignas","alignof","and","asm","auto","bool","break","case","catch","char","class","const",
   "continue","default","delete","do","double","else","enum","explicit","export","extern","false","float","for","friend",
   "goto","if","inline","int","long","mutable","namespace","new","noexcept","not","nullptr","operator","or","private",
   "protected","public","register","return","short","signed","sizeof","static","struct","switch","template","this",
@@ -655,7 +657,7 @@ void add_scope(V &scopes, const S &name, const char *which, const S &value) {
 }
 
 S scope_var(const S &dir) {
-  static const std::pair<const char *, const char *> vars[] = {
+  static const std::initializer_list<std::pair<const char *, const char *>> vars = {
     {"appconfig", "$APPCONFIG"}, {"appdata", "$APPDATA"}, {"appcache", "$APPCACHE"}, {"applog", "$APPLOG"},
     {"home", "$HOME"}, {"document", "$DOCUMENT"}, {"download", "$DOWNLOAD"}, {"resource", "$RESOURCE"},
     {"temp", "$TEMP"}};
@@ -859,7 +861,7 @@ std::string scan_cargo(const std::string &input, std::vector<CargoRef> &plugins)
 
 Mapping map_plugin(const std::string &plugin) {
   struct Row { const char *name, *status, *tureen, *note; };
-  static const Row rows[] = {
+  static const std::initializer_list<Row> rows = {
     {"autostart", "not-implemented", "", "No autostart module."},
     {"barcode-scanner", "not-implemented", "", "No barcode scanner module."},
     {"biometric", "not-implemented", "", "No biometric module."},
@@ -972,8 +974,10 @@ Mapping map_permission(const V &perm, V &permissions, V &scopes) {
       m.note = "Scope " + var + " suggested.";
       return true;
     };
-    if (action.rfind("scope-", 0) == 0 && dir_rule(action.substr(6), false)) {}
-    else if (action.rfind("allow-", 0) == 0 && dir_rule(action.substr(6), true)) {}
+    if ((action.rfind("scope-", 0) == 0 && dir_rule(action.substr(6), false)) ||
+        (action.rfind("allow-", 0) == 0 && dir_rule(action.substr(6), true))) {
+      // dir_rule already recorded the scope and any permission.
+    }
     else if (action == "default") { grant("fs:read"); partial("fs:default allows reads in app directories; set an fs scope."); }
     else if (action.rfind("scope", 0) == 0) partial("Translate this scope into capabilities[].scopes.fs.");
     else if (has(action, "write") || has(action, "create") || has(action, "mkdir") || has(action, "remove") ||

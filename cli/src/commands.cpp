@@ -635,7 +635,7 @@ int doctor_main(const std::vector<std::string> &argv) {
   }
   // Bundle: every declared path exists at build time and external binaries
   // carry the executable bit (no mode bits on Windows).
-  if (m) {
+  if (m && dir) {
     const size_t entries = m->bundle.external_bin.size() + m->bundle.resources.size() +
                            (m->bundle.icon.empty() ? 0 : 1);
     int failures = 0;
@@ -671,7 +671,7 @@ int doctor_main(const std::vector<std::string> &argv) {
       add("bundle", 0, std::to_string(entries) + (entries == 1 ? " bundle path exists" : " bundle paths exist"));
   }
 #if defined(TUREEN_DIST)
-  if (m && !m->plugins.empty()) {
+  if (m && dir && !m->plugins.empty()) {
     Error pe;
     PluginCatalog cat;
     if (!load_plugin_catalog(*dir, *m, cat, pe, true)) {
@@ -683,7 +683,7 @@ int doctor_main(const std::vector<std::string> &argv) {
   }
 #endif
   // Frontend
-  if (m) {
+  if (m && dir) {
     std::string vite = join_path(*dir, "node_modules/.bin/vite");
     // Same choice as `tureen dev`: "auto" uses Vite when it is installed.
     bool uses_vite = m->frontend.dev_server == "vite" || (m->frontend.dev_server == "auto" && is_file(vite));
@@ -793,7 +793,7 @@ int doctor_main(const std::vector<std::string> &argv) {
 #endif
 #if defined(TUREEN_PAIRING)
   // Devices: paired grants for this project (Linux development channel).
-  if (m) {
+  if (m && dir) {
     auto pins = pairing::peers("host", *dir + "\n" + m->app.id);
     bool adb = which("adb").has_value();
     std::string msg = std::to_string(pins.size()) + " paired device" + (pins.size() == 1 ? "" : "s") +
@@ -804,7 +804,7 @@ int doctor_main(const std::vector<std::string> &argv) {
   std::array<int, 3> counts{};
   for (const auto &c : checks.items()) {
     std::string st = text_of(c.get("status"));
-    counts[st == "ok" ? 0 : st == "warn" ? 1 : 2]++;
+    counts.at(st == "ok" ? 0 : st == "warn" ? 1 : 2)++;
   }
   if (json_out) {
     Value v = Value::object();

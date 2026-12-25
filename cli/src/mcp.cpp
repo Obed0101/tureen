@@ -2,11 +2,13 @@
 // (specs/agents/AGENT_PROTOCOL.md#mcp-server). JSON-RPC 2.0, one message per
 // line. It exposes the same operations as the CLI: tools that need a session
 // talk to its control socket; project tools run this executable with --json.
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 
+#include "../../runtime/src/safety/byte_view.h"
 #include "commands.h"
 #include "agent_test_commands.h"
 #include "agent_catalog.h"
@@ -29,14 +31,13 @@ extern "C" const unsigned char tureen_agent_registry[];
 extern "C" const size_t tureen_agent_registry_len;
 
 const Value &registry() {
-  static const auto data = json::parse({reinterpret_cast<const char *>(tureen_agent_registry),
-                                        tureen_agent_registry_len});
+  static const auto data = json::parse(safety::pal_bytes(&tureen_agent_registry[0], tureen_agent_registry_len));
   return *data.value.get("operations");
 }
 
 // Newest first. The server answers with the client's version when it is in
 // this list and with the newest one otherwise, as the specification asks.
-const char *kVersions[] = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
+constexpr std::array kVersions = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
 
 const char *kInstructions =
     "Tureen dev tools. Start a session with tureen_dev_start, then read the UI with tureen_ui_snapshot "

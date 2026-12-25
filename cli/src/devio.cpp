@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "common.h"
+#include "../../runtime/src/safety/unsafe.h"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -52,6 +53,15 @@ namespace tureen::cli::dio {
 namespace {
 void set_cloexec(int fd) { ::fcntl(fd, F_SETFD, FD_CLOEXEC); }
 void set_nonblock(int fd) { ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK); }
+
+template <class Address>
+sockaddr *socket_address(Address &addr) {
+  // SAFETY: POSIX takes sockaddr pointers for both sockaddr_un and
+  // sockaddr_in. Callers pass the matching family and concrete size.
+  TUREEN_UNSAFE_BEGIN("POSIX socket address");
+  return reinterpret_cast<sockaddr *>(&addr);
+  TUREEN_UNSAFE_END();
+}
 }  // namespace
 
 long read(int h, char *buf, size_t n) {
@@ -105,9 +115,9 @@ int listen(const std::string &path, std::string &error) {
     return -1;
   }
   set_cloexec(fd);
-  std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+  std::memcpy(&addr.sun_path[0], path.c_str(), path.size() + 1);
   mode_t old = ::umask(0177);
-  int b = ::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr);
+  int b = ::bind(fd, socket_address(addr), sizeof addr);
   ::umask(old);
   if (b != 0 || ::listen(fd, 16) != 0) {
     error = std::string("cannot listen on the session socket: ") + std::strerror(errno);
@@ -134,8 +144,8 @@ int connect(const std::string &path, Pid, std::string &error) {
     error = "bad session socket";
     return -1;
   }
-  std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
-  if (::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
+  std::memcpy(&addr.sun_path[0], path.c_str(), path.size() + 1);
+  if (::connect(fd, socket_address(addr), sizeof addr) != 0) {
     error = std::strerror(errno);
     ::close(fd);
     return -1;
@@ -152,6 +162,10 @@ Pid spawn(const std::vector<std::string> &argv, const std::string &cwd,
   std::array<int, 2> p{};
   if (argv.empty() || ::pipe(p.data()) != 0) return -1;
   set_cloexec(p[0]);
+  auto args = argv;
+  std::vector<char *> av;
+  for (auto &s : args) av.push_back(s.data());
+  av.push_back(nullptr);
   pid_t pid = ::fork();
   if (pid < 0) {
     ::close(p[0]);
@@ -167,9 +181,6 @@ Pid spawn(const std::vector<std::string> &argv, const std::string &cwd,
     if (!cwd.empty() && ::chdir(cwd.c_str()) != 0) ::_exit(127);
     for (const auto &e : env) ::setenv(e.first.c_str(), e.second.c_str(), 1);
     ::signal(SIGPIPE, SIG_DFL);
-    std::vector<char *> av;
-    for (const auto &s : argv) av.push_back(const_cast<char *>(s.c_str()));
-    av.push_back(nullptr);
     ::execv(av[0], av.data());
     ::_exit(127);
   }
@@ -206,8 +217,8 @@ int free_loopback_port() {
   a.sin_port = 0;
   socklen_t len = sizeof a;
   int port = 0;
-  if (::bind(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0 &&
-      ::getsockname(fd, reinterpret_cast<sockaddr *>(&a), &len) == 0)
+  if (::bind(fd, socket_address(a), sizeof a) == 0 &&
+      ::getsockname(fd, socket_address(a), &len) == 0)
     port = ntohs(a.sin_port);
   ::close(fd);
   return port;
@@ -220,7 +231,7 @@ bool port_open(int port) {
   a.sin_family = AF_INET;
   a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   a.sin_port = htons(static_cast<uint16_t>(port));
-  bool ok = ::connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
+  bool ok = ::connect(fd, socket_address(a), sizeof a) == 0;
   ::close(fd);
   return ok;
 }
@@ -231,7 +242,7 @@ std::vector<DirEntry> read_dir(const std::string &dir) {
   if (!d) return out;
   while (dirent *e = ::readdir(d)) {
     DirEntry x;
-    x.name = e->d_name;
+    x.name = &e->d_name[0];
     if (x.name == "." || x.name == "..") continue;
     struct stat st {};
     if (::lstat(join_path(dir, x.name).c_str(), &st) != 0) continue;

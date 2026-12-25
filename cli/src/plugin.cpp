@@ -48,7 +48,7 @@ std::optional<std::string> canonical_inside(const std::string &root, const std::
   auto r = real_path(path);
   if (!r) return std::nullopt;
   if (!is_inside(root, *r)) return std::nullopt;
-  return *r;
+  return r;
 }
 
 bool read_regular(const std::string &path, size_t max, std::string &out, std::string &error) {
@@ -75,7 +75,6 @@ bool resolve_package(const std::string &project_canon, const PluginSpec &spec, R
                      std::string &error) {
   out = ResolvedPlugin{};
   out.spec = spec;
-  std::string dir;
   if (!is_dir(join_path(project_canon, spec.path))) {
     error = "plugin \"" + spec.name + "\": path \"" + spec.path + "\" is not a directory";
     return false;

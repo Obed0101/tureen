@@ -38,7 +38,7 @@ inline std::optional<std::string> mapped_location(std::string_view input, int li
         if (!(digit & 32)) break;
       }
       if (n > UINT32_MAX || n == 1) return {};
-      fields[count++] = (n & 1 ? -1 : 1) * static_cast<int64_t>(n >> 1);
+      fields.at(count++) = (n & 1 ? -1 : 1) * static_cast<int64_t>(n >> 1);
     }
     if (count != 1 && count != 4 && count != 5) return {};
     gen += fields[0];

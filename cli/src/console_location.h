@@ -17,8 +17,9 @@ inline std::string console_location(const std::string &root, const std::string &
     auto p = frame.rfind(':');
     if (p == frame.npos) return false;
     auto digits = frame.substr(p + 1);
+    if (digits.empty()) return false;
     const char *end = digits.substr(digits.size()).data();
-    auto r = std::from_chars(digits.data(), end, n);
+    auto r = std::from_chars(&digits.front(), end, n);
     if (r.ec != std::errc() || r.ptr != end || n <= 0) return false;
     frame = frame.substr(0, p);
     return true;

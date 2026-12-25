@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <array>
 #include <map>
 #include "session.h"
 
@@ -55,9 +56,10 @@ class DevModules {
         static_cast<uint64_t>(st.st_size) > cap)
       return fail("E_INVALID_ARGUMENT", "module must be an existing regular file at most 256 KiB");
     if (op != "state.restore") {
-      char buf[4096];
+      std::array<char, 4096> buf;
       ssize_t n;
-      while ((n = ::read(file.fd, buf, sizeof buf)) > 0 && data.size() <= cap) data.append(buf, n);
+      while ((n = ::read(file.fd, buf.data(), buf.size())) > 0 && data.size() <= cap)
+        data.append(buf.data(), static_cast<size_t>(n));
       if (n < 0 || data.size() > cap) return fail("E_IO", "cannot read module");
       if (op == "state.checkpoint") {
         if (saved.size() >= 32) return fail("E_LIMIT", "session checkpoint limit reached");
