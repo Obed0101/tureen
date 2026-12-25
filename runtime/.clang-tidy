@@ -1,6 +1,4 @@
-# clang-tidy profile of the C++ safety profile (Layer 1), report mode in
-# stage 1: findings are printed by ci/linux.sh STAGES=safety and never fail
-# the build. WarningsAsErrors stays empty until stage 3.
+# Shared Layer 1 profile. safety_report.py gates the collected diagnostics.
 Checks: >
   -*,
   bugprone-*,
@@ -15,4 +13,4 @@ Checks: >
   cppcoreguidelines-pro-type-cstyle-cast,
   cppcoreguidelines-pro-type-reinterpret-cast
 WarningsAsErrors: ''
-HeaderFilterRegex: 'runtime/(src|include)/'
+HeaderFilterRegex: '(runtime/(src|include|apps)|cli/src)/'

@@ -319,7 +319,20 @@ if has safety; then
   cmake --build "$S" -- -k 0 >"$S.build.log" 2>&1 || fail=1
   python3 "$HERE/safety_report.py" tidy-files "$S" "$SRC/.." > "$WORK/safety-tidy-files.txt"
   grep -q '[^[:space:]]' "$WORK/safety-tidy-files.txt" || exit 1
-  xargs -d '\n' -a "$WORK/safety-tidy-files.txt" -r -P "$(nproc)" -n 1 clang-tidy -p "$S" --quiet >"$S.tidy.log" 2>&1 || fail=1
+  tidy=(clang-tidy --config-file="$SRC/.clang-tidy" -p "$S" --quiet)
+  # Verify profile selection outside runtime/ and the diagnostic gate together.
+  probe=$(mktemp -d "$WORK/tidy-control.XXXXXX")
+  mkdir -p "$probe/cli/src"
+  printf 'long probe(void *p) { return reinterpret_cast<long>(p); }\n' > "$probe/cli/src/control.cpp"
+  "${tidy[@]}" "$probe/cli/src/control.cpp" -- -std=c++17 > "$probe/control.log" 2>&1
+  control_rc=0
+  python3 "$HERE/safety_report.py" report "$probe" "$probe/control.log" > "$probe/result.txt" || control_rc=$?
+  if [ "$control_rc" != 1 ] || ! grep -Fq 'Blocking: cli/src/control.cpp:' "$probe/result.txt" ||
+     ! grep -Fq '[cppcoreguidelines-pro-type-reinterpret-cast]' "$probe/result.txt"; then
+    echo 'Missing expected CLI clang-tidy diagnostic' >&2
+    exit 1
+  fi
+  xargs -d '\n' -a "$WORK/safety-tidy-files.txt" -r -P "$(nproc)" -n 1 "${tidy[@]}" >"$S.tidy.log" 2>&1 || fail=1
   if [ "$fail" != 0 ]; then
     grep -hE 'error:|FAILED:' "$S.build.log" "$S.tidy.log" | head -40 || true
   fi
