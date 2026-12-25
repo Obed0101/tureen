@@ -79,20 +79,23 @@ int main(int argc, char **argv) {
     }
   std::string perr;
   auto a = parse_args(args, {}, {"--version", "--target", "--profile", "--flavor", "--out"}, perr);
-  if (!a || a->positional.empty() || !a->get("--version") || !a->get("--target") || !a->get("--out")) {
+  const auto version = a ? a->get("--version") : std::nullopt;
+  const auto target = a ? a->get("--target") : std::nullopt;
+  const auto output = a ? a->get("--out") : std::nullopt;
+  if (!a || a->positional.empty() || !version || !target || !output) {
     std::fprintf(stderr, "tureen-release: %s\n", perr.empty() ? "missing arguments" : perr.c_str());
     return kUsage;
   }
   store::ArtifactId id;
-  id.version = *a->get("--version");
-  id.target = *a->get("--target");
+  id.version = *version;
+  id.target = *target;
   id.profile = a->get("--profile").value_or("minimal");
   id.flavor = a->get("--flavor").value_or("release");
   if (!id.valid()) {
     std::fprintf(stderr, "tureen-release: invalid artifact identifier\n");
     return kUsage;
   }
-  std::string dir = join_path(*a->get("--out"), "v" + id.version);
+  std::string dir = join_path(*output, "v" + id.version);
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
   std::vector<store::FileRef> files;

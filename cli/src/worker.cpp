@@ -1,6 +1,7 @@
 #include "worker.h"
 #include "worker_job.h"
 #include "worker_tls.h"
+#include "../../runtime/src/safety/unsafe.h"
 #include "manifest.h"
 
 #include <arpa/inet.h>
@@ -13,6 +14,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -35,6 +37,13 @@ std::string env(const char *key) {
   auto p = std::getenv(key);
   require(p && *p, "set TUREEN_WORKER_CERT and TUREEN_WORKER_KEY for this identity");
   return p;
+}
+
+const sockaddr *socket_address(const sockaddr_in &addr) {
+  // SAFETY: bind/connect read the live IPv4 object with sizeof(sockaddr_in).
+  TUREEN_UNSAFE_BEGIN("POSIX socket address ABI");
+  return reinterpret_cast<const sockaddr *>(&addr);
+  TUREEN_UNSAFE_END();
 }
 
 sockaddr_in endpoint(const std::string &ip, const std::string &port) {
@@ -80,6 +89,10 @@ void audit(const std::string &home, const std::string &event, const std::string 
 }
 
 void serve_job(SSL *s, const store::Store &st, const std::string &dir, const Args &args) {
+  const auto project_id = args.get("--project-id");
+  const auto peer_pin = args.get("--peer");
+  if (!project_id || project_id->empty() || !peer_pin || !hash(*peer_pin))
+    throw std::runtime_error("serve needs --peer and --project-id");
   auto raw = receive_frame(s, MiB);
   auto j = parse_job(raw);
   bool ios = j.target == "ios-arm64";
@@ -115,7 +128,7 @@ void serve_job(SSL *s, const store::Store &st, const std::string &dir, const Arg
       if (f.path == "manifest") {
         std::string why;
         auto m = parse_manifest(bounded_file(path, MiB), why);
-        require(m && m->app.id == args.get("--project-id").value() && store::valid_version(m->app.version),
+        require(m && m->app.id == *project_id && store::valid_version(m->app.version),
                 "project not granted or unsafe version");
       } else if (f.path != "lock") assets.emplace_back(f.path.substr(2), path);
     }
@@ -124,15 +137,15 @@ void serve_job(SSL *s, const store::Store &st, const std::string &dir, const Arg
   std::vector<std::string> build{"--project", project, "--out", out, "--target", j.target, "--offline", "--skip-frontend"};
   if (!j.profile.empty()) build.insert(build.end(), {"--profile", j.profile});
   if (j.sign) {
-    auto signer = args.get("--sign-command");
-    require(ios || (signer && !signer->empty()), "sign role not granted");
+    auto signer = args.get("--sign-command").value_or("");
+    require(ios || !signer.empty(), "sign role not granted");
     auto id = fs::path(dir).filename().string();
-    auto summary = *args.get("--project-id") + " / " + j.target + " / request " + store::blake3_hex(raw);
+    auto summary = *project_id + " / " + j.target + " / request " + store::blake3_hex(raw);
     require(write_file(dir + "/sign-request", summary, true), "cannot record signing request");
     fprintf(stderr, "Pending signature: %s. Run tureen worker approve %s on this host.\n", summary.c_str(), id.c_str());
     while (!is_file(dir + "/sign-approved")) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    audit(st.home(), "sign-approved", fs::path(dir).filename(), *args.get("--peer"));
-    if (!ios) build.insert(build.end(), {"--sign-command", *signer});
+    audit(st.home(), "sign-approved", fs::path(dir).filename(), *peer_pin);
+    if (!ios) build.insert(build.end(), {"--sign-command", signer});
   }
   if (ios) {
     // The fixed local adapter consumes data, not a project-provided build script.
@@ -186,7 +199,7 @@ int serve(const Args &a, const store::Store &st) {
   Socket listener{socket(AF_INET, SOCK_STREAM, 0)};
   int on = 1;
   require(listener.fd >= 0 && setsockopt(listener.fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) == 0 &&
-          bind(listener.fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0 &&
+          bind(listener.fd, socket_address(addr), sizeof(addr)) == 0 &&
           listen(listener.fd, 4) == 0, "cannot bind worker");
   do {
     Socket peer{accept(listener.fd, nullptr, nullptr)};
@@ -204,8 +217,8 @@ int serve(const Args &a, const store::Store &st) {
       try {
         require(setpgid(0, 0) == 0 && chdir(dir.c_str()) == 0, "cannot isolate job");
         umask(0077);
-        static char *empty[] = {nullptr};
-        environ = empty;
+        static std::array<char *, 1> empty{};
+        environ = empty.data();
         require(setenv("TUREEN_HOME", st.home().c_str(), 1) == 0 && setenv("HOME", dir.c_str(), 1) == 0 &&
                 setenv("PATH", "/usr/bin:/bin", 1) == 0, "cannot prepare job environment");
         limit(RLIMIT_FSIZE, max_output);
@@ -264,31 +277,31 @@ int worker_build(const Args &a, const std::string &project, const std::string &m
                  const std::string &output, const std::string &filename, const std::string &target) {
   using namespace worker;
   try {
-    std::string id = *a.get("--worker");
+    std::string id = a.get("--worker").value_or("");
     require(id.compare(0, 4, "wrk_") == 0 && hash(id.substr(4)), "expected wrk_<worker SPKI SHA-256>");
     require(filename == fs::path(filename).filename() && filename.find('\0') == std::string::npos,
             "invalid output filename");
     Error err;
     auto st = store::Store::open(err);
-    require(st.has_value(), "cannot open store");
+    if (!st) throw std::runtime_error("cannot open store");
     auto remote = json::parse(bounded_file(st->home() + "/workers/" + id + ".json", 4096));
     require(remote.ok(), "invalid worker endpoint record");
     auto addr = endpoint(field(remote.value, "address"), field(remote.value, "port"));
     auto ctx = context(env("TUREEN_WORKER_CERT"), env("TUREEN_WORKER_KEY"));
     Socket peer{socket(AF_INET, SOCK_STREAM, 0)};
     deadline(peer.fd);
-    require(connect(peer.fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0, "worker unreachable");
+    require(connect(peer.fd, socket_address(addr), sizeof(addr)) == 0, "worker unreachable");
     auto s = authenticate(ctx.get(), peer.fd, id.substr(4), false);
     Value request = Value::object(), files = Value::array();
     std::vector<std::string> blobs;
     size_t total = 0;
     auto add = [&](std::string name, std::string blob) {
+      require(blob.size() <= max_input - total && blobs.size() < 4096, "job input quota exceeded");
       total += blob.size();
-      require(total <= max_input && blobs.size() < 4096, "job input quota exceeded");
       Value f = Value::object();
       f.set("path", Value::string(std::move(name)));
       f.set("hash", Value::string(store::blake3_hex(blob)));
-      f.set("size", Value::number(blob.size()));
+      f.set("size", Value::number(static_cast<int64_t>(blob.size())));
       files.push(std::move(f));
       blobs.push_back(std::move(blob));
     };
@@ -369,8 +382,8 @@ int worker_main(const std::vector<std::string> &args) {
       auto dir = st->home() + "/tmp/" + id;
       auto summary = bounded_file(dir + "/sign-request", 512);
       fprintf(stderr, "Approve signature for %s? Type sign: ", summary.c_str());
-      char line[16]{};
-      require(fgets(line, sizeof(line), stdin) && std::string(line) == "sign\n", "signature declined");
+      std::array<char, 16> line{};
+      require(fgets(line.data(), static_cast<int>(line.size()), stdin) && std::string(line.data()) == "sign\n", "signature declined");
       require(write_file(dir + "/sign-approved", summary, true), "cannot approve job");
       return kOk;
     }

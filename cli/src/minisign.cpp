@@ -1,4 +1,5 @@
 #include "minisign.h"
+#include "../../runtime/src/safety/byte_view.h"
 
 #include <openssl/evp.h>
 
@@ -14,22 +15,26 @@ struct Deleter {
   void operator()(T *p) const { F(p); }
 };
 
+const unsigned char *evp_bytes(std::string_view bytes) {
+  return safety::pal_data(bytes);
+}
+
 bool ed25519_verify(const std::string &pub, std::string_view sig, std::string_view msg) {
   if (pub.size() != 32 || sig.size() != 64) return false;
   std::unique_ptr<EVP_PKEY, Deleter<EVP_PKEY_free>> key(EVP_PKEY_new_raw_public_key(
-      EVP_PKEY_ED25519, nullptr, reinterpret_cast<const unsigned char *>(pub.data()), pub.size()));
+      EVP_PKEY_ED25519, nullptr, evp_bytes(pub), pub.size()));
   std::unique_ptr<EVP_MD_CTX, Deleter<EVP_MD_CTX_free>> md(EVP_MD_CTX_new());
   if (!key || !md) return false;
   if (EVP_DigestVerifyInit(md.get(), nullptr, nullptr, nullptr, key.get()) != 1) return false;
-  return EVP_DigestVerify(md.get(), reinterpret_cast<const unsigned char *>(sig.data()), sig.size(),
-                          reinterpret_cast<const unsigned char *>(msg.data()), msg.size()) == 1;
+  return EVP_DigestVerify(md.get(), evp_bytes(sig), sig.size(), evp_bytes(msg), msg.size()) == 1;
 }
 
 std::optional<std::string> blake2b512(std::string_view msg) {
-  unsigned char out[64];
+  std::array<unsigned char, 64> out{};
   unsigned int n = 0;
-  if (EVP_Digest(msg.data(), msg.size(), out, &n, EVP_blake2b512(), nullptr) != 1 || n != 64) return std::nullopt;
-  return std::string(reinterpret_cast<char *>(out), n);
+  if (EVP_Digest(msg.data(), msg.size(), out.data(), &n, EVP_blake2b512(), nullptr) != 1 || n != out.size())
+    return std::nullopt;
+  return std::string(out.begin(), out.end());
 }
 
 std::vector<std::string_view> lines(std::string_view s) {
@@ -64,12 +69,11 @@ std::optional<std::string> base64_decode(std::string_view s) {
     for (size_t j = 0; j < v.size(); j++) {
       char c = s[i + j];
       if (c == '=' && i + 4 == s.size() && j >= 2) {
-        v[j] = 0;
         pad++;
       } else {
         if (pad) return std::nullopt;
-        v[j] = val(c);
-        if (v[j] < 0) return std::nullopt;
+        v.at(j) = val(c);
+        if (v.at(j) < 0) return std::nullopt;
       }
     }
     uint32_t n = static_cast<uint32_t>(v[0] << 18 | v[1] << 12 | v[2] << 6 | v[3]);
@@ -141,7 +145,7 @@ Result verify(std::string_view message, std::string_view sig_file, const std::ve
       return r;
     }
   }
-  if (!ed25519_verify(key->key, signature, alg == "ED" ? std::string_view(*digest) : message)) {
+  if (!ed25519_verify(key->key, signature, digest ? std::string_view(*digest) : message)) {
     r.error = "signature does not match the content";
     return r;
   }

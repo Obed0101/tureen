@@ -13,10 +13,10 @@
 namespace tureen::cli::worker {
 namespace {
 bool p256(EVP_PKEY *key) {
-  char name[80]{};
+  std::array<char, 80> name{};
   return key && EVP_PKEY_is_a(key, "EC") &&
-         EVP_PKEY_get_utf8_string_param(key, OSSL_PKEY_PARAM_GROUP_NAME, name, sizeof(name), nullptr) &&
-         OBJ_txt2nid(name) == NID_X9_62_prime256v1;
+         EVP_PKEY_get_utf8_string_param(key, OSSL_PKEY_PARAM_GROUP_NAME, name.data(), name.size(), nullptr) &&
+         OBJ_txt2nid(name.data()) == NID_X9_62_prime256v1;
 }
 
 int verify(X509_STORE_CTX *store, void *arg) {
@@ -33,10 +33,10 @@ int verify(X509_STORE_CTX *store, void *arg) {
   constexpr std::string_view hex = "0123456789abcdef";
   std::string pin;
   for (unsigned i = 0; i < len; ++i) {
-    pin += hex[digest[i] >> 4];
-    pin += hex[digest[i] & 15];
+    pin += hex[digest.at(i) >> 4];
+    pin += hex[digest.at(i) & 15];
   }
-  return pin == *static_cast<const std::string *>(arg);
+  return arg && pin == *static_cast<const std::string *>(arg);
 }
 
 void read_exact(SSL *s, safety::Span<char> remaining) {
@@ -76,7 +76,13 @@ Context context(const std::string &certificate, const std::string &key_uri) {
 
 // One handshake at a time per context. The pin remains live through the handshake.
 Session authenticate(SSL_CTX *ctx, int fd, const std::string &pin, bool server) {
-  SSL_CTX_set_cert_verify_callback(ctx, verify, const_cast<std::string *>(&pin));
+  auto expected = pin;
+  SSL_CTX_set_cert_verify_callback(ctx, verify, &expected);
+  // Keep verification fail-closed after the handshake, without retaining a stack address.
+  struct ClearPin {
+    SSL_CTX *context;
+    ~ClearPin() { SSL_CTX_set_cert_verify_callback(context, verify, nullptr); }
+  } clear{ctx};
   Session s(SSL_new(ctx), SSL_free);
   if (!s || !SSL_set_fd(s.get(), fd) || (server ? SSL_accept(s.get()) : SSL_connect(s.get())) != 1)
     throw std::runtime_error("mutual TLS authentication failed");

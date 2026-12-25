@@ -32,6 +32,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 
 #include "bundle.h"
 #include "macos_build.h"
@@ -143,7 +144,7 @@ int run_shell(const std::string &cmd, const std::string &cwd, const std::vector<
   // SAFETY: POSIX environ ends with a null pointer. The build must not
   // mutate the process environment while copying its entries for spawn.
   TUREEN_UNSAFE_BEGIN("POSIX environment vector");
-  for (char *const *entry = environ; entry && *entry; ++entry) envs.emplace_back(*entry);
+  for (char *const *entry = environ; entry && *entry; entry = std::next(entry)) envs.emplace_back(*entry);
   TUREEN_UNSAFE_END();
   envs.insert(envs.end(), env_add.begin(), env_add.end());
   std::vector<char *> ev;
@@ -182,7 +183,7 @@ std::string slug_of(const Manifest &m) {
 }
 
 bool precompressed(const std::string &path) {
-  static const char *ext[] = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".woff", ".woff2", ".mp3",
+  static constexpr std::array ext = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".woff", ".woff2", ".mp3",
                               ".mp4", ".webm", ".ogg", ".zip", ".gz", ".br", ".zst", ".xz", ".7z", ".pdf"};
   std::string lower = path;
   for (char &c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -205,10 +206,18 @@ template <size_t Width>
 std::array<char, Width> octal(uint64_t v) {
   std::array<char, Width> field{};
   for (size_t i = Width - 1; i > 0; --i) {
-    field[i - 1] = static_cast<char>('0' + (v & 7));
+    field.at(i - 1) = static_cast<char>('0' + (v & 7));
     v >>= 3;
   }
   return field;
+}
+
+Bytef *zlib_bytes(std::string &buffer) {
+  // SAFETY: zlib accesses unsigned bytes of live string storage. Callers
+  // bound access by size() and keep the buffer stable during the call.
+  TUREEN_UNSAFE_BEGIN("zlib byte buffer");
+  return reinterpret_cast<Bytef *>(buffer.data());
+  TUREEN_UNSAFE_END();
 }
 
 std::optional<std::string> tar_gz(std::vector<ArchiveEntry> entries, uint64_t mtime, std::string &error) {
@@ -242,7 +251,7 @@ std::optional<std::string> tar_gz(std::vector<ArchiveEntry> entries, uint64_t mt
     put(116, octal<8>(0));
     put(124, octal<12>(dir ? 0 : e.data.size()));
     put(136, octal<12>(mtime));
-    for (size_t i = 148; i < 156; ++i) h[i] = ' ';
+    for (size_t i = 148; i < 156; ++i) h.at(i) = ' ';
     h[156] = dir ? '5' : '0';
     put(257, "ustar");
     h[263] = h[264] = '0';
@@ -266,9 +275,9 @@ std::optional<std::string> tar_gz(std::vector<ArchiveEntry> entries, uint64_t mt
   gh.os = 3;  // Unix, fixed whatever the host
   deflateSetHeader(&z, &gh);
   std::string out(deflateBound(&z, static_cast<uLong>(tar.size())) + 64, '\0');
-  z.next_in = reinterpret_cast<Bytef *>(tar.data());
+  z.next_in = zlib_bytes(tar);
   z.avail_in = static_cast<uInt>(tar.size());
-  z.next_out = reinterpret_cast<Bytef *>(out.data());
+  z.next_out = zlib_bytes(out);
   z.avail_out = static_cast<uInt>(out.size());
   int rc = deflate(&z, Z_FINISH);
   out.resize(z.total_out);
@@ -295,9 +304,8 @@ std::optional<std::string> zip(std::vector<ArchiveEntry> entries, std::string &e
       return std::nullopt;
     }
     bool dir = !e.name.empty() && e.name.back() == '/';
-    uint32_t crc = static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef *>(e.data.data()),
-                                               static_cast<uInt>(e.data.size())));
     std::string body = e.data;
+    uint32_t crc = static_cast<uint32_t>(crc32(0, zlib_bytes(body), static_cast<uInt>(body.size())));
     uint16_t method = 0;
     if (!dir && !e.data.empty()) {
       z_stream z{};
@@ -306,9 +314,9 @@ std::optional<std::string> zip(std::vector<ArchiveEntry> entries, std::string &e
         return std::nullopt;
       }
       std::string d(deflateBound(&z, static_cast<uLong>(e.data.size())) + 16, '\0');
-      z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(e.data.data()));
-      z.avail_in = static_cast<uInt>(e.data.size());
-      z.next_out = reinterpret_cast<Bytef *>(d.data());
+      z.next_in = zlib_bytes(body);
+      z.avail_in = static_cast<uInt>(body.size());
+      z.next_out = zlib_bytes(d);
       z.avail_out = static_cast<uInt>(d.size());
       int rc = deflate(&z, Z_FINISH);
       d.resize(z.total_out);
@@ -454,7 +462,10 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
   if (!store::valid_target(target) && !(a->has("--worker") && target == "ios-arm64"))
     return report({"E_USAGE", "unknown target " + target, "", kUsage}, json_out);
   std::string os = target.substr(0, target.find('-'));
-  std::string format = os == "linux" ? "tar.gz" : os == "ios" ? "ipa" : os == "windows" ? "zip" : "app";
+  std::string format = "app";
+  if (os == "linux") format = "tar.gz";
+  else if (os == "ios") format = "ipa";
+  else if (os == "windows") format = "zip";
   bool native = false;
   if (auto f = a->get("--format"); f && *f != format) {
     const bool dmg = os == "macos" && *f == "dmg";
@@ -764,7 +775,8 @@ static int build_impl(const std::vector<std::string> &argv, const WorkerFiles *s
         failure = {"E_PACKAGE_TOOL", std::string("missing ") + tool, "", kEnvironment};
         return std::nullopt;
       }
-      std::string script(reinterpret_cast<const char *>(tureen_package_sh), tureen_package_sh_len);
+      std::string script(tureen_package_sh_len, '\0');
+      std::memcpy(script.data(), &tureen_package_sh[0], script.size());
       if (run_shell(script, stage, {format, slug, version, target.substr(target.find('-') + 1), m->app.id}, {}) != 0) {
         failure = {"E_PACKAGE", format + " packager failed; see stderr", "", kFailure};
         return std::nullopt;
