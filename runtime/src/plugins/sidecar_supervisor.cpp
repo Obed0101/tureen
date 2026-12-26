@@ -1,6 +1,8 @@
 #include "sidecar_supervisor.h"
+#include "../safety/checked.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -10,6 +12,7 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
@@ -89,16 +92,18 @@ bool get_u64(const Value &v, const char *key, uint64_t &out) {
   return true;
 }
 
-std::string hex_of(const unsigned char *data, size_t n) {
-  static const char *k = "0123456789abcdef";
+#ifdef TUREEN_PLUGIN_BLAKE3
+std::string hex_of(const std::array<unsigned char, BLAKE3_OUT_LEN> &data) {
+  static constexpr std::string_view k = "0123456789abcdef";
   std::string out;
-  out.resize(n * 2);
-  for (size_t i = 0; i < n; i++) {
-    out[i * 2] = k[data[i] >> 4];
-    out[i * 2 + 1] = k[data[i] & 15];
+  out.reserve(data.size() * 2);
+  for (auto byte : data) {
+    out.push_back(k[byte >> 4]);
+    out.push_back(k[byte & 15]);
   }
   return out;
 }
+#endif
 
 bool verify_binary_file(const std::string &path, uint64_t expected_size, const std::string &expected_hash,
                         std::string &error) {
@@ -111,22 +116,22 @@ bool verify_binary_file(const std::string &path, uint64_t expected_size, const s
   blake3_hasher h;
   blake3_hasher_init(&h);
   uint64_t total = 0;
-  char buf[65536];
+  std::array<char, 65536> buf;
   while (f) {
-    f.read(buf, sizeof buf);
+    f.read(buf.data(), buf.size());
     std::streamsize n = f.gcount();
     if (n <= 0) break;
     total += static_cast<uint64_t>(n);
     if (total > expected_size) break;
-    blake3_hasher_update(&h, buf, static_cast<size_t>(n));
+    blake3_hasher_update(&h, buf.data(), static_cast<size_t>(n));
   }
   if (!f.eof() || total != expected_size) {
     error = "sidecar binary size differs from the locked manifest";
     return false;
   }
-  unsigned char out[BLAKE3_OUT_LEN];
-  blake3_hasher_finalize(&h, out, sizeof out);
-  if (hex_of(out, sizeof out) != expected_hash) {
+  std::array<unsigned char, BLAKE3_OUT_LEN> out;
+  blake3_hasher_finalize(&h, out.data(), out.size());
+  if (hex_of(out) != expected_hash) {
     error = "sidecar binary BLAKE3 differs from the locked manifest";
     return false;
   }
@@ -229,11 +234,11 @@ int read_some(PipeHandle fd, char *buf, size_t n, int timeout_ms) {
 #endif
 }
 
-int read_exact(PipeHandle fd, char *buf, size_t n, int timeout_ms, const std::atomic<bool> *stop) {
+int read_exact(PipeHandle fd, safety::Span<char> buf, int timeout_ms, const std::atomic<bool> *stop) {
   size_t got = 0;
   auto deadline = timeout_ms >= 0 ? std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms)
                                   : std::chrono::steady_clock::time_point::max();
-  while (got < n) {
+  while (got < buf.size()) {
     if (stop && stop->load()) return -2;
     int wait_ms = -1;
     if (timeout_ms >= 0) {
@@ -241,7 +246,8 @@ int read_exact(PipeHandle fd, char *buf, size_t n, int timeout_ms, const std::at
       if (left <= 0) return -3;
       wait_ms = static_cast<int>(left > 200 ? 200 : left);
     }
-    int r = read_some(fd, buf + got, n - got, wait_ms);
+    auto tail = safety::subspan(buf, got, buf.size() - got);
+    int r = read_some(fd, tail.data(), tail.size(), wait_ms);
     if (r == -3) {
       if (timeout_ms >= 0 && std::chrono::steady_clock::now() >= deadline) return -3;
       continue;
@@ -256,13 +262,14 @@ int read_exact(PipeHandle fd, char *buf, size_t n, int timeout_ms, const std::at
 bool write_all(PipeHandle fd, std::string_view data) {
   size_t off = 0;
   while (off < data.size()) {
+    auto tail = data.substr(off);
 #if defined(_WIN32)
     DWORD wrote = 0;
-    if (!WriteFile(fd, data.data() + off, static_cast<DWORD>(data.size() - off), &wrote, nullptr)) return false;
+    if (!WriteFile(fd, tail.data(), static_cast<DWORD>(tail.size()), &wrote, nullptr)) return false;
     if (wrote == 0) return false;
     off += wrote;
 #else
-    ssize_t n = ::write(fd, data.data() + off, data.size() - off);
+    ssize_t n = ::write(fd, tail.data(), tail.size());
     if (n < 0) {
       if (errno == EINTR) continue;
       return false;
@@ -441,13 +448,20 @@ bool spawn_sidecar(const SupervisorConfig &cfg, ProcessIo &pio, std::string &err
   pio.pid = pi.dwProcessId;
   return true;
 }
+#elif defined(__ANDROID__)
+// Android has no sidecar packaging contract. Never launch desktop binaries.
+bool spawn_sidecar(const SupervisorConfig &, ProcessIo &, std::string &error) {
+  error = "sidecar plugins are not supported on Android";
+  return false;
+}
 #else
-bool make_spawn_pipe(int fds[2]) {
+using PipePair = std::array<int, 2>;
+bool make_spawn_pipe(PipePair &fds) {
 #if defined(__linux__)
-  if (::pipe2(fds, O_CLOEXEC) == 0) return true;
+  if (::pipe2(fds.data(), O_CLOEXEC) == 0) return true;
   return false;
 #else
-  if (::pipe(fds) != 0) return false;
+  if (::pipe(fds.data()) != 0) return false;
   ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
   ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
   return true;
@@ -455,12 +469,11 @@ bool make_spawn_pipe(int fds[2]) {
 }
 
 bool spawn_sidecar(const SupervisorConfig &cfg, ProcessIo &pio, std::string &error) {
-  int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
+  PipePair in{-1, -1}, out{-1, -1}, err{-1, -1};
   auto close_pipes = [&] {
-    for (int *p : {in, out, err}) {
-      if (p[0] >= 0) ::close(p[0]);
-      if (p[1] >= 0) ::close(p[1]);
-    }
+    for (const auto &pair : {in, out, err})
+      for (int fd : pair)
+        if (fd >= 0) ::close(fd);
   };
   if (!make_spawn_pipe(in) || !make_spawn_pipe(out) || !make_spawn_pipe(err)) {
     close_pipes();
@@ -503,7 +516,7 @@ bool spawn_sidecar(const SupervisorConfig &cfg, ProcessIo &pio, std::string &err
   if (DIR *d = ::opendir("/proc/self/fd")) {
     int self_fd = ::dirfd(d);
     while (dirent *e = ::readdir(d)) {
-      int fd = std::atoi(e->d_name);
+      int fd = std::atoi(std::data(e->d_name));
       if (fd > 2 && fd != self_fd) open_fds.push_back(fd);
     }
     ::closedir(d);
@@ -816,11 +829,11 @@ struct Supervisor::Impl : std::enable_shared_from_this<Supervisor::Impl> {
         size_t remaining = s.data.size() - s.offset;
         size_t take = remaining < s.chunk_bytes ? remaining : s.chunk_bytes;
         bool last = s.input_eof && s.offset + take >= s.data.size();
-        const char *ptr = s.data.data() + s.offset;
+        const auto chunk = std::string_view(s.data).substr(s.offset, take);
         // The queue is bounded; if it is full now, keep the credit and
         // offset and let the writer drain it before pumping again.
         if (!enqueue_frame_locked(pio, false, kKindBinary, last ? kFlagLast : 0, s.id, s.seq,
-                                  std::string_view(ptr, take)))
+                                  chunk))
           break;
         s.seq++;
         s.offset += take;
@@ -1065,10 +1078,10 @@ void Supervisor::Impl::handle_exit(std::shared_ptr<Impl> self, std::shared_ptr<P
       pio->writer_stop = true;
       cv.notify_all();
       // threads are decremented by the loops; starter already finished.
-      pipe_close(pio->from_child);
-      pipe_close(pio->err_child);
-      pipe_close(pio->to_child);
-      cv.notify_all();
+      // Do not close the pipes here: the stderr and writer loops may still be
+      // using them, and a closed descriptor can be reused by another open.
+      // The loops see writer_stop within one poll interval and the last
+      // reference to ProcessIo closes the pipes.
     } else {
       if (protocol) {
         state = State::Quarantined;
@@ -1169,17 +1182,16 @@ void Supervisor::Impl::stderr_loop(std::shared_ptr<Impl> self, std::shared_ptr<P
   std::string line;
   auto last_emit = Clock::now();
   size_t emitted = 0;
-  char buf[4096];
+  std::array<char, 4096> buf;
   for (;;) {
     {
       std::lock_guard<std::mutex> lk(mu);
       if (pio->writer_stop || gen != generation || shutting_down) break;
     }
-    int n = read_some(pio->err_child, buf, sizeof buf, 200);
+    int n = read_some(pio->err_child, buf.data(), buf.size(), 200);
     if (n == -3) continue;
     if (n <= 0) break;
-    for (int i = 0; i < n; i++) {
-      char c = buf[i];
+    for (char c : std::string_view(buf.data(), static_cast<size_t>(n))) {
       if (c == '\n') {
         auto now = Clock::now();
         if (now - last_emit >= std::chrono::seconds(1)) {
@@ -1225,8 +1237,8 @@ void Supervisor::Impl::reader_loop(std::shared_ptr<Impl> self, std::shared_ptr<P
       self->handle_exit(self, pio, gen, false, "handshake timeout", "E_TIMEOUT", true);
       break;
     }
-    char hb[kHeaderSize];
-    int r = read_exact(pio->from_child, hb, sizeof hb, 200, nullptr);
+    std::array<char, kHeaderSize> hb;
+    int r = read_exact(pio->from_child, hb, 200, nullptr);
     if (r == -3) continue;  // poll timeout; re-check state/timeout
     if (r == -2) break;
     if (r <= 0) {
@@ -1236,13 +1248,13 @@ void Supervisor::Impl::reader_loop(std::shared_ptr<Impl> self, std::shared_ptr<P
     }
     Header h;
     std::string err;
-    if (!decode_header(std::string_view(hb, sizeof hb), h, err)) {
+    if (!decode_header(std::string_view(hb.data(), hb.size()), h, err)) {
       self->handle_exit(self, pio, gen, true, "bad frame header: " + err, kErrProtocol);
       break;
     }
     std::string payload(h.length, '\0');
     if (h.length) {
-      int pr = read_exact(pio->from_child, payload.data(), h.length, 2000, nullptr);
+      int pr = read_exact(pio->from_child, payload, 2000, nullptr);
       if (pr <= 0) {
         self->handle_exit(self, pio, gen, false, pr == 0 ? "sidecar stdout closed mid-frame" : "cannot read sidecar frame",
                           kErrPluginCrashed);

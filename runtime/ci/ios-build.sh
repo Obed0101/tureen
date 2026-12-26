@@ -68,8 +68,33 @@ plutil -lint "$info"
   echo '}; extern "C" const size_t tureen_bridge_js_len = sizeof(tureen_bridge_js);'
 } > "$out/bridge.cpp"
 src="$runtime/src"
-xcrun --sdk "$sdk" clang++ -target "$arch-apple-ios15.0$suffix" -isysroot "$sysroot" \
-  -std=c++17 -fobjc-arc -O2 -fstack-protector-strong -DTUREEN_IOS_DEV="$dev" \
+# Layer 0 of the C++ safety profile. The flag list is cmake/hardening.flags, the
+# file the CMake build reads. A group the compiler refuses is reported and left out.
+clang_ios() { xcrun --sdk "$sdk" clang++ -target "$arch-apple-ios15.0$suffix" -isysroot "$sysroot" "$@"; }
+hardening=()
+while read -r kind rest; do
+  case "$kind" in
+    flag)
+      read -r class flags <<< "$rest"
+      read -r -a group <<< "$flags"
+      if printf 'int main() { return 0; }\n' | clang_ios -x c++ -fsyntax-only -Werror "${group[@]}" - 2>/dev/null; then
+        hardening+=("${group[@]}")
+      else
+        echo "ios-build: hardening flag not available: $flags" >&2
+      fi ;;
+    define)
+      read -r stdlib macro <<< "$rest"
+      [[ "$stdlib" != libcxx ]] || hardening+=("-D$macro") ;;
+  esac
+done < "$runtime/cmake/hardening.flags"
+if printf 'int main() { return 0; }\n' | clang_ios -x c++ -fsyntax-only -Werror -O2 -D_FORTIFY_SOURCE=3 - 2>/dev/null; then
+  hardening+=(-D_FORTIFY_SOURCE=3)
+else
+  echo "ios-build: _FORTIFY_SOURCE=3 not available" >&2
+fi
+clang_ios \
+  -std=c++17 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -fstack-protector-strong \
+  ${hardening[@]+"${hardening[@]}"} -DTUREEN_IOS_DEV="$dev" \
   -I"$runtime/include" -I"$runtime/apps/common" -I"$src/core" -I"$src/modules" \
   "$ios/main.mm" "$ios/pal_ios.mm" "$src/pal/pal_modules_unsupported.cpp" "$out/bridge.cpp" \
   "$src"/core/{json,manifest,policy,ops,app_dirs,runtime,util}.cpp "$src/generated/ops.cpp" \

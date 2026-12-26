@@ -1,9 +1,12 @@
 // Core modules: app, window, event, path and os.
 #include "core_modules.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include "ops.h"
 #include "tureen/pal_modules.h"
@@ -44,14 +47,15 @@ std::string os_version() {
   return "unknown";
 #else
   struct utsname u;
-  return uname(&u) == 0 ? std::string(u.release) : std::string("unknown");
+  if (uname(&u) != 0) return "unknown";
+  return std::string(std::begin(u.release), std::find(std::begin(u.release), std::end(u.release), '\0'));
 #endif
 }
 
 std::string os_locale() {
 #if defined(_WIN32)
-  wchar_t name[LOCALE_NAME_MAX_LENGTH];
-  int n = GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH);
+  std::array<wchar_t, LOCALE_NAME_MAX_LENGTH> name;
+  int n = GetUserDefaultLocaleName(name.data(), LOCALE_NAME_MAX_LENGTH);
   if (n <= 1) return "en-US";
   std::string out;
   for (int i = 0; i < n - 1; i++) out.push_back(static_cast<char>(name[i] < 128 ? name[i] : '?'));
@@ -135,33 +139,32 @@ void register_core_modules(Runtime &rt, const AppInfo &app, const AppDirs &dirs)
       r.responder.respond(Result::error(code::kInvalidArgument, "a window with label \"" + o.label + "\" exists"));
       return;
     }
-    const json::Value *v;
     // The "app-url" format guarantees a path ("/..." but not "//..."), so
     // the page stays on the app origin: tureen://app, or the loopback dev
     // server of a dev runtime, which is what the manifest windows load.
-    if ((v = r.args.get("url"))) o.url = rt.page_origin() + v->text();
+    if (const auto *v = r.args.get("url")) o.url = rt.page_origin() + v->text();
     else o.url = rt.page_origin() + "/index.html";
-    if ((v = r.args.get("title"))) o.title = v->text();
-    if ((v = r.args.get("width"))) o.width = static_cast<int>(v->as_int().value_or(o.width));
-    if ((v = r.args.get("height"))) o.height = static_cast<int>(v->as_int().value_or(o.height));
-    if ((v = r.args.get("visible"))) o.visible = v->as_bool();
-    if ((v = r.args.get("minWidth"))) o.min_width = static_cast<int>(v->as_int().value_or(o.min_width));
-    if ((v = r.args.get("minHeight"))) o.min_height = static_cast<int>(v->as_int().value_or(o.min_height));
-    if ((v = r.args.get("center"))) o.center = v->as_bool();
-    if ((v = r.args.get("backgroundColor"))) o.background_color = v->text();
-    if ((v = r.args.get("titleBarStyle"))) {
+    if (const auto *v = r.args.get("title")) o.title = v->text();
+    if (const auto *v = r.args.get("width")) o.width = static_cast<int>(v->as_int().value_or(o.width));
+    if (const auto *v = r.args.get("height")) o.height = static_cast<int>(v->as_int().value_or(o.height));
+    if (const auto *v = r.args.get("visible")) o.visible = v->as_bool();
+    if (const auto *v = r.args.get("minWidth")) o.min_width = static_cast<int>(v->as_int().value_or(o.min_width));
+    if (const auto *v = r.args.get("minHeight")) o.min_height = static_cast<int>(v->as_int().value_or(o.min_height));
+    if (const auto *v = r.args.get("center")) o.center = v->as_bool();
+    if (const auto *v = r.args.get("backgroundColor")) o.background_color = v->text();
+    if (const auto *v = r.args.get("titleBarStyle")) {
       const std::string &t = v->text();
       o.title_bar_style =
           t == "hidden" ? TitleBarStyle::Hidden : t == "overlay" ? TitleBarStyle::Overlay : TitleBarStyle::Visible;
     }
-    if ((v = r.args.get("hiddenTitle"))) o.hidden_title = v->as_bool();
-    if ((v = r.args.get("theme"))) {
+    if (const auto *v = r.args.get("hiddenTitle")) o.hidden_title = v->as_bool();
+    if (const auto *v = r.args.get("theme")) {
       const std::string &t = v->text();
       o.theme = t == "light" ? WindowTheme::Light : t == "dark" ? WindowTheme::Dark : WindowTheme::System;
     }
-    if ((v = r.args.get("state"))) o.state = v->as_bool();
-    if ((v = r.args.get("preventOverflow"))) o.prevent_overflow = v->as_bool();
-    if ((v = r.args.get("trafficLightPosition"))) {
+    if (const auto *v = r.args.get("state")) o.state = v->as_bool();
+    if (const auto *v = r.args.get("preventOverflow")) o.prevent_overflow = v->as_bool();
+    if (const auto *v = r.args.get("trafficLightPosition")) {
       o.has_traffic_light_position = true;
       o.traffic_light_x = static_cast<int>(v->get("x")->as_int().value_or(0));
       o.traffic_light_y = static_cast<int>(v->get("y")->as_int().value_or(0));
@@ -330,10 +333,11 @@ void register_core_modules(Runtime &rt, const AppInfo &app, const AppDirs &dirs)
     r.responder.respond(Result::ok(json::Value::boolean(yes)));
   });
   rt.register_op("os.accentColor", {}, [](Request &r) {
-    char hex[8] = {};
-    tureen_status s = tureen_pal_accent_color(hex, sizeof hex);
+    std::array<char, 8> hex{};
+    tureen_status s = tureen_pal_accent_color(hex.data(), hex.size());
+    hex.back() = '\0';
     json::Value o = json::Value::object();
-    o.set("accent", s == TUREEN_OK ? json::Value::string(hex) : json::Value());
+    o.set("accent", s == TUREEN_OK ? json::Value::string(hex.data()) : json::Value());
     r.responder.respond(Result::ok(std::move(o)));
   });
 }

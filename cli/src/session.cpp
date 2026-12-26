@@ -1,12 +1,14 @@
 #include "session.h"
 #include "session_decode.h"
 
+#include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 #include <filesystem>
+#include <string_view>
 #include <system_error>
 
 #include "devio.h"
@@ -55,7 +57,7 @@ std::string random_hex(size_t bytes) {
   if (fd >= 0) ::close(fd);
 #endif
   if (got < bytes) std::abort();  // no randomness: never fall back to a guessable value
-  static const char *hex = "0123456789abcdef";
+  constexpr std::string_view hex = "0123456789abcdef";
   std::string out;
   for (unsigned char c : raw) {
     out += hex[c >> 4];
@@ -82,11 +84,11 @@ std::optional<std::string> session_dir(Error &err) {
   base = join_path(parent, "sessions");
 #else
   const char *xdg = std::getenv("XDG_RUNTIME_DIR");
-  if (xdg && xdg[0] == '/' && is_dir(xdg)) {
+  if (xdg && *xdg == '/' && is_dir(xdg)) {
     base = join_path(xdg, "tureen");
   } else {
     const char *tmp = std::getenv("TMPDIR");
-    base = join_path(tmp && tmp[0] == '/' ? tmp : "/tmp", "tureen-" + std::to_string(::getuid()));
+    base = join_path(tmp && *tmp == '/' ? tmp : "/tmp", "tureen-" + std::to_string(::getuid()));
   }
 #endif
   std::string why;
@@ -190,7 +192,7 @@ std::optional<json::Value> session_call(const SessionInfo &s, const std::string 
   }
   std::string buf;
   int64_t deadline = now_ms() + timeout_ms;
-  char chunk[65536];
+  std::array<char, 65536> chunk{};
   while (buf.find('\n') == std::string::npos) {
     int64_t left = deadline - now_ms();
     if (left <= 0) {
@@ -200,10 +202,10 @@ std::optional<json::Value> session_call(const SessionInfo &s, const std::string 
     }
     std::vector<dio::PollItem> items{{h}};
     if (dio::poll(items, static_cast<int>(left)) <= 0) continue;
-    long n = dio::read(h, chunk, sizeof chunk);
+    long n = dio::read(h, chunk.data(), chunk.size());
     if (n < 0) continue;
     if (n == 0) break;
-    buf.append(chunk, static_cast<size_t>(n));
+    buf.append(chunk.data(), static_cast<size_t>(n));
     if (buf.size() > (64u << 20)) break;
   }
   dio::close(h);

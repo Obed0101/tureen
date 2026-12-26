@@ -2,6 +2,7 @@
 // a display location only; never opens a path or URL named by the map.
 #pragma once
 #include <optional>
+#include <array>
 #include "json.h"
 
 namespace tureen::cli {
@@ -23,10 +24,10 @@ inline std::optional<std::string> mapped_location(std::string_view input, int li
       s.remove_prefix(1);
       continue;
     }
-    int count = 0;
-    int64_t fields[5] = {};
+    size_t count = 0;
+    std::array<int64_t, 5> fields{};
     while (!s.empty() && s.front() != ',' && s.front() != ';') {
-      if (count == 5) return {};
+      if (count == fields.size()) return {};
       uint64_t n = 0;
       for (unsigned shift = 0;; shift += 5) {
         if (s.empty() || shift > 30) return {};
@@ -37,7 +38,7 @@ inline std::optional<std::string> mapped_location(std::string_view input, int li
         if (!(digit & 32)) break;
       }
       if (n > UINT32_MAX || n == 1) return {};
-      fields[count++] = (n & 1 ? -1 : 1) * static_cast<int64_t>(n >> 1);
+      fields.at(count++) = (n & 1 ? -1 : 1) * static_cast<int64_t>(n >> 1);
     }
     if (count != 1 && count != 4 && count != 5) return {};
     gen += fields[0];

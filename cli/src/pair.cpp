@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include "common.h"
 #include "manifest.h"
 #include "channel.h"
@@ -27,11 +29,11 @@ using namespace pairing;
 namespace {
 struct FD { int n; ~FD(){if(n>=0)close(n);} };
 bool qr(const std::string &text){
-  uint8_t tmp[qrcodegen_BUFFER_LEN_MAX], code[qrcodegen_BUFFER_LEN_MAX];
-  if(!qrcodegen_encodeText(text.c_str(),tmp,code,qrcodegen_Ecc_LOW,1,40,qrcodegen_Mask_AUTO,true)) return false;
-  int n=qrcodegen_getSize(code);
+  std::array<uint8_t,qrcodegen_BUFFER_LEN_MAX> tmp{}, code{};
+  if(!qrcodegen_encodeText(text.c_str(),tmp.data(),code.data(),qrcodegen_Ecc_LOW,1,40,qrcodegen_Mask_AUTO,true)) return false;
+  int n=qrcodegen_getSize(code.data());
   for(int y=-4;y<n+4;y+=2){std::cout<<"\033[97;40m";for(int x=-4;x<n+4;x++){
-    auto dark=[&](int j){return x>=0&&x<n&&j>=0&&j<n&&qrcodegen_getModule(code,x,j);};
+    auto dark=[&](int j){return x>=0&&x<n&&j>=0&&j<n&&qrcodegen_getModule(code.data(),x,j);};
     std::cout<<(dark(y)?(dark(y+1)?" ":"▄"):(dark(y+1)?"▀":"█"));
   } std::cout<<"\033[0m\n";} return true;
 }
@@ -44,8 +46,10 @@ std::string lan_endpoint(){
   if(getifaddrs(&interfaces)!=0)return ep;
   for(auto i=interfaces;i;i=i->ifa_next){
     if(!i->ifa_addr||i->ifa_addr->sa_family!=AF_INET||!(i->ifa_flags&IFF_UP)||(i->ifa_flags&IFF_LOOPBACK))continue;
-    char ip[INET_ADDRSTRLEN];auto *a=reinterpret_cast<sockaddr_in*>(i->ifa_addr);
-    if(inet_ntop(AF_INET,&a->sin_addr,ip,sizeof ip)){ep=std::string(ip)+":47100";break;}
+    std::array<char,INET_ADDRSTRLEN> ip{};
+    sockaddr_in addr{};
+    std::memcpy(&addr,i->ifa_addr,sizeof addr);
+    if(inet_ntop(AF_INET,&addr.sin_addr,ip.data(),INET_ADDRSTRLEN)){ep=std::string(ip.data())+":47100";break;}
   }
   freeifaddrs(interfaces);return ep;
 }
@@ -86,7 +90,7 @@ bool gather(int dir,std::string prefix,Snapshot &snap,bool contents,int depth=0)
   std::unique_ptr<DIR,int(*)(DIR*)> d(fdopendir(scan.n),closedir); if(!d)return false;
   scan.n=-1;
   while(auto e=readdir(d.get())){
-    std::string n=e->d_name;if(n[0]=='.'||n=="node_modules")continue;
+    std::string n=&e->d_name[0];if(n[0]=='.'||n=="node_modules")continue;
     FD f{openat(dir,n.c_str(),O_NOFOLLOW|O_NONBLOCK|O_RDONLY|O_CLOEXEC)};struct stat st{};
     if(f.n<0||fstat(f.n,&st)!=0)return false;
     if(S_ISDIR(st.st_mode)){if(!gather(f.n,prefix+n+"/",snap,contents,depth+1))return false;continue;}
@@ -95,9 +99,11 @@ bool gather(int dir,std::string prefix,Snapshot &snap,bool contents,int depth=0)
     snap.stamps[path]={st.st_mtim.tv_sec*1000000000LL+st.st_mtim.tv_nsec,st.st_size};
     if(!contents)continue;
     std::string data(st.st_size,'\0');size_t off=0;
-    while(off<data.size()){auto got=read(f.n,data.data()+off,data.size()-off);if(got<=0)return false;off+=got;}
+    while(off<data.size()){auto got=read(f.n,&data[off],data.size()-off);if(got<=0)return false;off+=got;}
     blake3_hasher h;blake3_hasher_init(&h);blake3_hasher_update(&h,data.data(),data.size());
-    std::string hash(32,'\0');blake3_hasher_finalize(&h,(uint8_t*)hash.data(),32);
+    std::array<uint8_t,32> digest{};
+    blake3_hasher_finalize(&h,digest.data(),digest.size());
+    std::string hash(digest.begin(),digest.end());
     snap.files.push_back({path,pack::Encoding::Stored,std::move(data),off,std::move(hash)});
   }return true;
 }
@@ -106,21 +112,23 @@ void session(Identity id,std::string ep,std::string project,std::string scope,st
              const std::atomic<bool> *stop){
   while(!stop->load()){
     FD fd{tcp(ep,false)};auto c=handshake(id,fd.n,false,[&](const auto &pin){return trusted("host",scope,pin);});
-    if(c) timeout(fd.n,20);
-    if(c&&c->send(project)){int64_t seq=0; auto last=std::chrono::steady_clock::now();
-      while(!stop->load() && trusted("host",scope,c->pin)){
+    if(!c){usleep(500000);continue;}
+    auto &channel=*c;
+    timeout(fd.n,20);
+    if(channel.send(project)){int64_t seq=0; auto last=std::chrono::steady_clock::now();
+      while(!stop->load() && trusted("host",scope,channel.pin)){
         auto rev=std::atomic_load(latest);std::string ack;
         if(rev && seq!=rev->seq){
           seq=rev->seq;auto s=std::to_string(seq);
-          if(!c->send(s)||!c->send(rev->bytes)||!c->receive(ack,64)||ack!=s)break;
-          printf("applied dev_%s %lld\n",c->pin.c_str(),(long long)seq);fflush(stdout);
+          if(!channel.send(s)||!channel.send(rev->bytes)||!channel.receive(ack,64)||ack!=s)break;
+          printf("applied dev_%s %lld\n",channel.pin.c_str(),static_cast<long long>(seq));fflush(stdout);
           last=std::chrono::steady_clock::now();
         }else if(std::chrono::steady_clock::now()-last>std::chrono::seconds(1)){
-          if(!c->send("ping")||!c->receive(ack,4)||ack!="pong")break;
+          if(!channel.send("ping")||!channel.receive(ack,4)||ack!="pong")break;
           last=std::chrono::steady_clock::now();
         }else usleep(10000);
       }
-      if(!trusted("host",scope,c->pin)) {c->send("revoked");return;}
+      if(!trusted("host",scope,channel.pin)) {channel.send("revoked");return;}
     }
     usleep(500000);
   }
@@ -161,9 +169,10 @@ int pair_main(const std::string &cmd,const std::vector<std::string>&argv){
     auto p=a->positional[0].substr(4);if(!valid_pin(p)||!confirm("Unpair "+p+" from "+project))return kConfirmation;
     return revoke("host",scope,p)?0:kFailure;
   }
-  if(!a->has("--devices")||m->frontend.root=="."||m->frontend.dev_server=="vite"||!m->frontend.dev_url.empty()){
+  const auto devices=a->get("--devices");
+  if(!devices||m->frontend.root=="."||m->frontend.dev_server=="vite"||!m->frontend.dev_url.empty()){
     std::cerr<<"Remote static preview requires a dedicated frontend.root and --devices IPv4:port,...\n";return kConfig;}
-  auto endpoints=*a->get("--devices");std::set<std::string> eps;
+  const auto &endpoints=*devices;std::set<std::string> eps;
   for(size_t pos=0;;){auto comma=endpoints.find(',',pos); auto ep=endpoints.substr(pos,comma-pos);
     if(!valid_endpoint(ep)||eps.size()>=16||!eps.insert(ep).second)return kUsage;
     if(comma==endpoints.npos)break;

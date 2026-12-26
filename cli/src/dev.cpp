@@ -17,6 +17,7 @@
 #include "device_lock.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdio>
@@ -76,9 +77,7 @@ std::string project_path(std::string p) {
 }
 
 #if defined(TUREEN_DIST)
-bool prepare_dev_plugin_registry(const std::string &project, const Manifest &m, Error &err,
-                                 bool *changed = nullptr) {
-  if (changed) *changed = false;
+bool prepare_dev_plugin_registry(const std::string &project, const Manifest &m, Error &err) {
   if (m.plugins.empty()) return true;
   std::vector<PluginBuildInfo> infos;
   std::string registry;
@@ -86,12 +85,10 @@ bool prepare_dev_plugin_registry(const std::string &project, const Manifest &m, 
   std::error_code ec;
   std::filesystem::create_directories(std::filesystem::u8path(project) / ".tureen", ec);
   std::string path = join_path(join_path(project, ".tureen"), "plugins.resolved.json");
-  auto old = read_file(path, 8u << 20);
   if (ec || !write_file(path, registry)) {
     err = {"E_IO", "cannot write " + path, "check the project directory permissions", kFailure};
     return false;
   }
-  if (changed && (!old || *old != registry)) *changed = true;
   return true;
 }
 #endif
@@ -451,7 +448,9 @@ class Host {
 
   // The only entry point reachable from HTTP. Never dispatch a browser-supplied
   // operation to the generic session or page command handler.
-  void inspect(const Value &args, InspectReply done) {
+  // Keep the concrete reply until a request actually needs to store it.
+  template <class Reply>
+  void inspect(const Value &args, Reply done) {
     auto answer = [done = std::move(done)](bool ok, const Value &v) { done(ok, inspect_fields(v)); };
     std::string panel = str_arg(args, "panel"), window = str_arg(args, "window");
     auto since = args.get("since") ? args.get("since")->as_int().value_or(-1) : 0;
@@ -459,11 +458,11 @@ class Host {
     if (since < 0 || limit < 1 || limit > 200)
       return answer(false, error_value("E_INVALID_ARGUMENT", "since must be non-negative; limit must be 1-200"));
     if (panel == "ipc" || panel == "permissions" || panel == "events" || panel == "plugins")
-      return runtime_request(panel, args, 5000, answer);
+      return runtime_request(panel, args, 5000, std::move(answer));
     if (panel == "elements" || panel == "storage" || panel == "performance")
-      return page_request(window, panel, Value::object(), 5000, answer);
+      return page_request(window, panel, Value::object(), 5000, std::move(answer));
     if (panel == "sessions")
-      return runtime_request("windows", Value::object(), 5000, [this, answer](bool ok, const Value &v) {
+      return runtime_request("windows", Value::object(), 5000, [this, answer = std::move(answer)](bool ok, const Value &v) {
         if (!ok) return answer(false, v);
         Value out = v;
         out.set("session", Value::string(info.id));
@@ -475,9 +474,9 @@ class Host {
     if (panel == "console") return answer(true, logs_since(since, str_arg(args, "level"), "", limit, window));
     if (panel == "updates") {
       Value out = Value::object(), entries = Value::array();
-      int64_t cursor = next_update;
+      int64_t cursor = static_cast<int64_t>(next_update);
       for (const auto &u : updates) {
-        auto seq = *u.get("seq")->as_int();
+        const auto seq = u.get("seq")->as_int().value_or(-1);
         if (seq < since) continue;
         if (entries.items().size() == static_cast<size_t>(limit)) { cursor = seq; break; }
         entries.push(u);
@@ -500,7 +499,7 @@ class Host {
     auto answer = [this, conn_id, cid](bool ok, const Value &v) { reply_client(conn_id, cid, ok, v); };
     std::string window = str_arg(args, "window");
 
-    if (op == "inspector.query") return inspect(args, answer);
+    if (op == "inspector.query") return inspect(args, std::move(answer));
 #ifdef TUREEN_INSPECTOR
     if (op == "inspector.open") {
       auto url = inspector.open([this](const Value &a, InspectReply done) { inspect(a, std::move(done)); });
@@ -545,7 +544,7 @@ class Host {
       Value entries = Value::array(), v = Value::object();
       int64_t cursor = next;
       for (const auto &event : stream) {
-        auto seq = *event.get(is_audit ? "seq" : "eventSeq")->as_int();
+        const auto seq = event.get(is_audit ? "seq" : "eventSeq")->as_int().value_or(-1);
         if (seq < since) continue;
         if (entries.items().size() >= static_cast<size_t>(limit)) { cursor = seq; break; }
         entries.push(event);
@@ -862,8 +861,7 @@ class Host {
       std::string merr;
       auto m = text ? parse_manifest(*text, merr) : std::nullopt;
       Error pe;
-      bool changed = false;
-      if (!m || !prepare_dev_plugin_registry(project, *m, pe, &changed)) {
+      if (!m || !prepare_dev_plugin_registry(project, *m, pe)) {
         log("error", "plugin", m ? pe.message : ("tureen.json: " + merr));
       } else {
         runtime_request("reload-plugins", Value::object(), 15000,
@@ -962,9 +960,9 @@ class Host {
   }
 
   void drain_output(int &fd, std::string &buf, const char *source) {
-    char chunk[8192];
+    std::array<char, 8192> chunk;
     for (;;) {
-      long n = dio::read(fd, chunk, sizeof chunk);
+      long n = dio::read(fd, chunk.data(), chunk.size());
       if (n < 0) break;
       if (n == 0) {
         if (!buf.empty()) log("info", source, buf);
@@ -973,7 +971,7 @@ class Host {
         fd = -1;
         break;
       }
-      buf.append(chunk, static_cast<size_t>(n));
+      buf.append(chunk.data(), static_cast<size_t>(n));
       size_t nl;
       while ((nl = buf.find('\n')) != std::string::npos) {
         std::string line = buf.substr(0, nl);
@@ -995,14 +993,14 @@ class Host {
   }
 
   void read_conn(Conn &c) {
-    char chunk[65536];
-    long n = dio::read(c.fd, chunk, sizeof chunk);
+    std::array<char, 65536> chunk;
+    long n = dio::read(c.fd, chunk.data(), chunk.size());
     if (n < 0) return;
     if (n == 0) {
       close_conn(c.fd);
       return;
     }
-    c.in.append(chunk, static_cast<size_t>(n));
+    c.in.append(chunk.data(), static_cast<size_t>(n));
     if (c.in.size() > (16u << 20)) {
       close_conn(c.fd);
       return;
@@ -1085,15 +1083,15 @@ class Host {
           read_conn(conns[p.h]);
         }
       }
-      int status = 0;
-      if (runtime_pid > 0 && dio::reap(runtime_pid, status)) {
+      int child_status = 0;
+      if (runtime_pid > 0 && dio::reap(runtime_pid, child_status)) {
         runtime_pid = -1;
         if (!stopping) {
           exit_code = 1;
-          stop("the dev runtime exited with status " + std::to_string(status));
+          stop("the dev runtime exited with status " + std::to_string(child_status));
         }
       }
-      if (vite_pid > 0 && dio::reap(vite_pid, status)) {
+      if (vite_pid > 0 && dio::reap(vite_pid, child_status)) {
         vite_pid = -1;
         if (!stopping) {
           exit_code = 1;
@@ -1234,7 +1232,8 @@ int dev_main(const std::vector<std::string> &argv) {
 #if !defined(_WIN32)
   if (const char *fd = std::getenv("TUREEN_TEST_LIFETIME_FD")) {
     int n = -1;
-    const char *end = fd + std::strlen(fd);
+    const std::string_view value(fd);
+    const char *end = value.substr(value.size()).data();
     auto parsed = std::from_chars(fd, end, n);
     struct stat st{};
     if (parsed.ec == std::errc() && parsed.ptr == end && n >= 3 && !fstat(n, &st) && S_ISFIFO(st.st_mode)) {

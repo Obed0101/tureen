@@ -11,6 +11,7 @@
 // checked against modules.updater.pubkeys with cli/src/minisign.cpp
 // (OpenSSL). No cryptography is implemented here.
 #include "publish.h"
+#include "../../runtime/src/safety/unsafe.h"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -29,6 +30,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <string_view>
 
 #include "manifest.h"
 #include "minisign.h"
@@ -67,21 +69,29 @@ const char *kHelp =
 
 using Files = std::map<std::string, std::string>;  // archive path -> contents
 
-std::optional<std::string> gunzip(const std::string &in, std::string &error) {
+Bytef *zlib_bytes(std::string &buffer, size_t offset = 0) {
+  // SAFETY: zlib uses unsigned bytes. The caller bounds offset and length
+  // within the mutable string and keeps its storage stable during each call.
+  TUREEN_UNSAFE_BEGIN("zlib byte buffer");
+  return reinterpret_cast<Bytef *>(&buffer[offset]);
+  TUREEN_UNSAFE_END();
+}
+
+std::optional<std::string> gunzip(std::string &in, std::string &error) {
   z_stream z{};
   if (inflateInit2(&z, 16 + MAX_WBITS) != Z_OK) {
     error = "zlib init failed";
     return std::nullopt;
   }
   std::string out;
-  z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(in.data()));
+  z.next_in = zlib_bytes(in);
   z.avail_in = static_cast<uInt>(in.size());
   int rc = Z_OK;
   while (rc == Z_OK) {
     if (out.size() >= kMaxArchive) break;
     size_t have = out.size();
     out.resize(have + (1u << 20));
-    z.next_out = reinterpret_cast<Bytef *>(out.data() + have);
+    z.next_out = zlib_bytes(out, have);
     z.avail_out = 1u << 20;
     rc = inflate(&z, Z_NO_FLUSH);
     out.resize(have + (1u << 20) - z.avail_out);
@@ -94,23 +104,27 @@ std::optional<std::string> gunzip(const std::string &in, std::string &error) {
   return out;
 }
 
-uint64_t octal_field(const char *p, size_t n) {
+uint64_t octal_field(std::string_view field) {
   uint64_t v = 0;
-  for (size_t i = 0; i < n && p[i]; ++i) {
-    if (p[i] == ' ') continue;
-    if (p[i] < '0' || p[i] > '7') return UINT64_MAX;
-    v = v * 8 + static_cast<uint64_t>(p[i] - '0');
+  for (char c : field) {
+    if (!c) break;
+    if (c == ' ') continue;
+    if (c < '0' || c > '7') return UINT64_MAX;
+    v = v * 8 + static_cast<uint64_t>(c - '0');
   }
   return v;
 }
 
 bool read_tar(const std::string &tar, Files &files, std::string &error) {
   for (size_t pos = 0; pos + 512 <= tar.size();) {
-    const char *h = tar.data() + pos;
-    if (std::all_of(h, h + 512, [](char c) { return c == 0; })) return true;
-    std::string name(h, strnlen(h, 100)), prefix(h + 345, strnlen(h + 345, 155));
+    auto h = std::string_view(tar).substr(pos, 512);
+    if (h.find_first_not_of('\0') == h.npos) return true;
+    auto text = [](std::string_view field) {
+      return std::string(field.substr(0, field.find('\0')));
+    };
+    std::string name = text(h.substr(0, 100)), prefix = text(h.substr(345, 155));
     if (!prefix.empty()) name = prefix + "/" + name;
-    uint64_t size = octal_field(h + 124, 12);
+    uint64_t size = octal_field(h.substr(124, 12));
     char type = h[156];
     if (size == UINT64_MAX || size > kMaxFile || pos + 512 + size > tar.size()) {
       error = "corrupt tar entry " + name;
@@ -131,23 +145,27 @@ uint32_t u16(const std::string &s, size_t at) {
 }
 uint32_t u32(const std::string &s, size_t at) { return u16(s, at) | u16(s, at + 2) << 16; }
 
-bool read_zip(const std::string &zip, Files &files, std::string &error) {
+bool read_zip(std::string &zip, Files &files, std::string &error) {
   error = "not a zip archive";
   if (zip.size() < 22) return false;
   size_t eocd = std::string::npos;
-  for (size_t i = zip.size() - 22 + 1; i-- > 0 && zip.size() - i <= 65557;)
+  for (size_t i = zip.size() - 22 + 1; i > 0;) {
+    --i;
+    if (zip.size() - i > 65557) break;
     if (u32(zip, i) == 0x06054b50) {
       eocd = i;
       break;
     }
+  }
   if (eocd == std::string::npos) return false;
   size_t count = u16(zip, eocd + 10), pos = u32(zip, eocd + 16);
   for (size_t n = 0; n < count; ++n) {
-    if (pos + 46 > zip.size() || u32(zip, pos) != 0x02014b50) return false;
+    if (pos > zip.size() || zip.size() - pos < 46 || u32(zip, pos) != 0x02014b50) return false;
     uint32_t method = u16(zip, pos + 10), crc = u32(zip, pos + 16), csize = u32(zip, pos + 20),
              usize = u32(zip, pos + 24), nlen = u16(zip, pos + 28), xlen = u16(zip, pos + 30),
-             clen = u16(zip, pos + 32), mode = u32(zip, pos + 38) >> 16, local = u32(zip, pos + 42);
-    if (pos + 46 + nlen > zip.size()) return false;
+             clen = u16(zip, pos + 32), mode = u32(zip, pos + 38) >> 16;
+    const size_t local = u32(zip, pos + 42);
+    if (nlen + xlen + clen > zip.size() - pos - 46) return false;
     std::string name = zip.substr(pos + 46, nlen);
     pos += 46 + nlen + xlen + clen;
     if (!name.empty() && name.back() == '/') continue;
@@ -155,9 +173,11 @@ bool read_zip(const std::string &zip, Files &files, std::string &error) {
       error = "the archive holds a symbolic link: " + name;
       return false;
     }
-    if (local + 30 > zip.size() || u32(zip, local) != 0x04034b50) return false;
-    size_t data = local + 30 + u16(zip, local + 26) + u16(zip, local + 28);
-    if (data + csize > zip.size() || usize > kMaxFile) return false;
+    if (local > zip.size() || zip.size() - local < 30 || u32(zip, local) != 0x04034b50) return false;
+    const size_t metadata = u16(zip, local + 26) + u16(zip, local + 28);
+    if (metadata > zip.size() - local - 30) return false;
+    const size_t data = local + 30 + metadata;
+    if (csize > zip.size() - data || usize > kMaxFile) return false;
     std::string out;
     if (method == 0 && csize == usize) {
       out = zip.substr(data, csize);
@@ -165,9 +185,9 @@ bool read_zip(const std::string &zip, Files &files, std::string &error) {
       out.resize(usize);
       z_stream z{};
       if (inflateInit2(&z, -MAX_WBITS) != Z_OK) return false;
-      z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(zip.data() + data));
+      z.next_in = zlib_bytes(zip, data);
       z.avail_in = csize;
-      z.next_out = reinterpret_cast<Bytef *>(out.data());
+      z.next_out = zlib_bytes(out);
       z.avail_out = usize;
       int rc = inflate(&z, Z_FINISH);
       bool ok = rc == Z_STREAM_END && z.total_out == usize;
@@ -180,8 +200,7 @@ bool read_zip(const std::string &zip, Files &files, std::string &error) {
       error = "unsupported zip compression in " + name;
       return false;
     }
-    if (static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef *>(out.data()), static_cast<uInt>(out.size()))) !=
-        crc) {
+    if (static_cast<uint32_t>(crc32(0, zlib_bytes(out), static_cast<uInt>(out.size()))) != crc) {
       error = "CRC mismatch in " + name;
       return false;
     }
@@ -349,7 +368,9 @@ int publish_main(const std::vector<std::string> &argv) {
   }
   if (a->positional.size() != 1)
     return report({"E_USAGE", "expected one artifact (the output of `tureen build`)", "", kUsage}, json_out);
-  if (!a->has("--key") && !a->has("--no-sign"))
+  const auto signing_key = a->get("--key");
+  const bool sign = !a->has("--no-sign");
+  if (!signing_key && sign)
     return report({"E_USAGE", "--key is required (or --no-sign to sign the manifest yourself)",
                    "create a key pair with `minisign -G` and put the public key in modules.updater.pubkeys",
                    kUsage},
@@ -418,8 +439,8 @@ int publish_main(const std::vector<std::string> &argv) {
     return report({"E_CONFIG", "app.version cannot be used as a directory name", "", kConfig}, json_out);
 
   // 3. Files and manifest.
-  const fs::path out = a->get("--out") ? fs::absolute(fs::u8path(*a->get("--out")))
-                                       : input.parent_path() / "updates";
+  const auto output = a->get("--out");
+  const fs::path out = output ? fs::absolute(fs::u8path(*output)) : input.parent_path() / "updates";
   const std::string rel_dir = target + "/" + version + "/";
   fs::create_directories(out / target / version, ec);
   if (ec) return report({"E_IO", "cannot create " + (out / target / version).string(), "", kFailure}, json_out);
@@ -450,13 +471,13 @@ int publish_main(const std::vector<std::string> &argv) {
 
   // 4. Signature, checked with the keys the installed app trusts.
   bool signed_ok = false;
-  if (!a->has("--no-sign")) {
+  if (sign && signing_key) {
     std::string tool = a->get("--minisign").value_or("minisign");
     if (tool.find_first_of("/\\") == std::string::npos && !which(tool))
       return report({"E_PACKAGE_TOOL", "minisign is not installed", "install minisign or pass --minisign <path>",
                      kEnvironment}, json_out);
     if (!json_out) ui::step(1, 1, "signing " + manifest_name + " with minisign");
-    int rc = run_tool({tool, "-S", "-s", *a->get("--key"), "-m", manifest_path.string(), "-t",
+    int rc = run_tool({tool, "-S", "-s", *signing_key, "-m", manifest_path.string(), "-t",
                        "tureen update " + m->app.id + " " + version + " " + target});
     if (rc != 0)
       return report({"E_SIGN_FAILED", "minisign failed (exit " + std::to_string(rc) + ")", "", kFailure}, json_out);

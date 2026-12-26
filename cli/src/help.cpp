@@ -1,6 +1,8 @@
 #include "help.h"
 
+#include <array>
 #include <cstring>
+#include <sstream>
 
 #include "common.h"
 #include "ui.h"
@@ -88,24 +90,24 @@ const std::vector<Command> kCommands = {
 struct Alias {
   const char *name, *target;
 };
-const Alias kAliases[] = {{"store", "cache"}, {"daemon", "session"}};
+constexpr std::array<Alias, 2> kAliases = {{{"store", "cache"}, {"daemon", "session"}}};
 
 struct Flag {
   const char *flag, *meaning;
 };
-const Flag kFlags[] = {
+constexpr std::array<Flag, 5> kFlags = {{
     {"--json", "Machine output: one JSON object (NDJSON events for `dev`) on stdout"},
     {"--project <dir>", "Project root (default: nearest tureen.json)"},
     {"--session <id>", "Attach to a dev session (see `tureen session list`)"},
     {"--color auto|always|never", "Colors in human output (default auto; NO_COLOR and TERM=dumb turn them off)"},
     {"--help, -h", "Help for a command, with examples"},
-};
+}};
 
 struct ExitCode {
   int code;
   const char *name, *meaning;
 };
-const ExitCode kExits[] = {
+constexpr std::array<ExitCode, 12> kExits = {{
     {kOk, "ok", "Success"},
     {kFailure, "failure", "Generic failure (see the error code)"},
     {kUsage, "usage", "Invalid flags or arguments"},
@@ -118,7 +120,7 @@ const ExitCode kExits[] = {
     {kUnavailable, "unavailable", "Device, session, worker or artifact unavailable"},
     {kTests, "tests", "Test failures"},
     {130, "interrupted", "Interrupted (SIGINT)"},
-};
+}};
 
 }  // namespace
 
@@ -176,13 +178,8 @@ void print_examples(const std::string &name) {
   std::string out;
   if (*c->examples) {
     out += "\n" + ui::paint(stdout, ui::Style::Bold, "Examples:") + "\n";
-    const char *p = c->examples;
-    while (*p) {
-      const char *nl = std::strchr(p, '\n');
-      std::string line = nl ? std::string(p, nl) : std::string(p);
-      out += "  " + line + "\n";
-      p = nl ? nl + 1 : p + std::strlen(p);
-    }
+    std::istringstream examples(c->examples);
+    for (std::string line; std::getline(examples, line);) out += "  " + line + "\n";
   }
   out += std::string("\nAdd --json for machine output. Exit codes and error codes: ") + ui::guide_url() + "\n";
   std::fflush(stdout);
@@ -204,12 +201,8 @@ Value catalog() {
       if (std::strcmp(a.target, c.name) == 0) aliases.push(Value::string(a.name));
     v.set("aliases", std::move(aliases));
     Value ex = Value::array();
-    const char *p = c.examples;
-    while (*p) {
-      const char *nl = std::strchr(p, '\n');
-      ex.push(Value::string(nl ? std::string(p, nl) : std::string(p)));
-      p = nl ? nl + 1 : p + std::strlen(p);
-    }
+    std::istringstream examples(c.examples);
+    for (std::string line; std::getline(examples, line);) ex.push(Value::string(line));
     v.set("examples", std::move(ex));
     cmds.push(std::move(v));
   }

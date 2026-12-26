@@ -9,6 +9,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -114,14 +115,12 @@ inline bool stage_app(const Manifest &m, const std::string &project, const std::
 
 // Mach-O magic, including universal binaries, either byte order.
 inline bool macho_file(const std::string &path) {
-  std::FILE *f = std::fopen(path.c_str(), "rb");
-  if (!f) return false;
-  unsigned char b[4] = {};
-  size_t n = std::fread(b, 1, sizeof b, f);
-  std::fclose(f);
-  if (n != sizeof b) return false;
+  std::ifstream f(path, std::ios::binary);
+  std::array<char, 4> b{};
+  if (!f.read(b.data(), static_cast<std::streamsize>(b.size()))) return false;
   const auto u = [&](unsigned char x, unsigned char y, unsigned char z, unsigned char w) {
-    return b[0] == x && b[1] == y && b[2] == z && b[3] == w;
+    return static_cast<unsigned char>(b[0]) == x && static_cast<unsigned char>(b[1]) == y &&
+           static_cast<unsigned char>(b[2]) == z && static_cast<unsigned char>(b[3]) == w;
   };
   return u(0xFE, 0xED, 0xFA, 0xCE) || u(0xCE, 0xFA, 0xED, 0xFE) ||  // 32-bit
          u(0xFE, 0xED, 0xFA, 0xCF) || u(0xCF, 0xFA, 0xED, 0xFE) ||  // 64-bit
@@ -182,8 +181,8 @@ inline bool run_tool(const std::vector<std::string> &argv, int &status, std::str
     error = "empty command";
     return false;
   }
-  int fds[2];
-  if (::pipe(fds) != 0) {
+  std::array<int, 2> fds{};
+  if (::pipe(fds.data()) != 0) {
     error = "cannot create a pipe";
     return false;
   }
@@ -195,7 +194,8 @@ inline bool run_tool(const std::vector<std::string> &argv, int &status, std::str
   posix_spawn_file_actions_adddup2(&fa, fds[1], 2);
   posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
   std::vector<char *> av;
-  for (const auto &s : argv) av.push_back(const_cast<char *>(s.c_str()));
+  auto args = argv;
+  for (auto &s : args) av.push_back(s.data());
   av.push_back(nullptr);
   pid_t pid = 0;
   int rc = posix_spawnp(&pid, av[0], &fa, nullptr, av.data(), environ);
@@ -207,15 +207,15 @@ inline bool run_tool(const std::vector<std::string> &argv, int &status, std::str
     return false;
   }
   output.clear();
-  char buf[8192];
+  std::array<char, 8192> buf;
   for (;;) {
-    ssize_t n = ::read(fds[0], buf, sizeof buf);
+    ssize_t n = ::read(fds[0], buf.data(), buf.size());
     if (n < 0) {
       if (errno == EINTR) continue;
       break;
     }
     if (n == 0) break;
-    if (output.size() + static_cast<size_t>(n) <= (1u << 20)) output.append(buf, static_cast<size_t>(n));
+    if (output.size() + static_cast<size_t>(n) <= (1u << 20)) output.append(buf.data(), static_cast<size_t>(n));
   }
   ::close(fds[0]);
   int st = 0;

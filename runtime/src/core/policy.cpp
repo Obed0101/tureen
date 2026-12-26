@@ -50,11 +50,11 @@ bool glob_match(std::string_view pattern, std::string_view text, char sep, bool 
   std::vector<Token> toks = tokenize(pattern, sep);
   const size_t m = toks.size(), n = text.size();
   // ok[i][j]: tokens i.. match text j..; computed backwards, O(m * n).
-  std::vector<char> next(n + 1, 0), cur(n + 1, 0);
+  std::vector<unsigned char> next(n + 1, 0), cur(n + 1, 0);
   next[n] = 1;  // i == m
   for (size_t ii = m; ii-- > 0;) {
     const Token &tk = toks[ii];
-    cur[n] = (tk.t == Tok::Star || tk.t == Tok::GlobStar || tk.t == Tok::GlobStarSep) ? next[n] : 0;
+    cur[n] = next[n] && (tk.t == Tok::Star || tk.t == Tok::GlobStar || tk.t == Tok::GlobStarSep);
     bool sep_then_rest = false;  // GlobStarSep: some k >= j has text[k] == sep and next[k + 1]
     for (size_t j = n; j-- > 0;) {
       char c = text[j];
@@ -91,7 +91,7 @@ std::optional<std::string> normalize_scope_path(std::string_view path) {
     // or dot server name are refused, so that no normalization can produce
     // a device path ("///?/x" would otherwise become "//?/x").
     size_t end = p.find('/', 2);
-    std::string_view server(p.data() + 2, (end == std::string::npos ? p.size() : end) - 2);
+    const auto server = std::string_view(p).substr(2, (end == std::string::npos ? p.size() : end) - 2);
     if (server.empty() || server == "." || server == ".." || server == "?") return std::nullopt;
     prefix = "/";  // keep one extra leading slash
     i = 1;
@@ -102,7 +102,7 @@ std::optional<std::string> normalize_scope_path(std::string_view path) {
   while (i < p.size()) {
     size_t j = p.find('/', i + 1);
     if (j == std::string::npos) j = p.size();
-    std::string_view seg(p.data() + i + 1, j - i - 1);
+    const auto seg = std::string_view(p).substr(i + 1, j - i - 1);
     if (seg == "..") return std::nullopt;
     if (!seg.empty() && seg != ".") {
       out.push_back('/');

@@ -25,6 +25,7 @@
 
 #include "check.h"
 #include "pal_cocoa_internal.h"
+#include "../src/pal/post_main.h"
 #include "tureen/pal_modules.h"
 
 // Test access to the drop filter of the WebView (pal_cocoa_modules.mm).
@@ -1538,6 +1539,24 @@ int main() {
     tureen_pal_window_close(g_w);
     settle(0.2);
     std::filesystem::remove_all(g_tmp, ec);
+    // Shutdown is irreversible. Exercise both worker entry points last.
+    std::atomic<bool> started{false}, stopped{false};
+    bool rejected = false;
+    std::thread poster([&] {
+      started = true;
+      for (int i = 0; i < 64 && !stopped; ++i) {
+        tureen::pal::post_owned([] {});
+        tureen_pal_post_main([](void *) {}, nullptr);
+      }
+      while (!stopped) std::this_thread::yield();
+      rejected = !tureen::pal::post_owned([] {}) &&
+                 tureen_pal_post_main([](void *) {}, nullptr) == TUREEN_ERROR;
+    });
+    while (!started) std::this_thread::yield();
+    tureen_pal_quit(0);
+    stopped = true;
+    poster.join();
+    if (!rejected) return 1;
     return rc;
   }
 }

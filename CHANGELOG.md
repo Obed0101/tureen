@@ -388,6 +388,22 @@ once releases begin.
   the native and unit tests; GTK and Windows are **UNVERIFIED** (not built or
   run on those platforms in this change).
 
+- C++ safety profile, stage 1
+  ([ADR 0018](specs/decisions/0018-layered-cpp-memory-safety.md),
+  [profile](specs/security/CPP_SAFETY_PROFILE.md)): Layer 0 build flags
+  from one list (`runtime/cmake/hardening.flags`) shared by CMake and the
+  iOS build script, each applied only when the compiler accepts it, with
+  library hardening chosen by standard library and verifiers for compile
+  commands and ELF files; report-only Layer 1 warnings (`TUREEN_SAFETY_REPORT`)
+  and a clang-tidy profile; header-only helpers in `runtime/src/safety/`
+  (unsafe marker, annotated mutex, checked spans, generation-checked
+  handles, owner and borrow wrappers) with unit tests, not yet used by the
+  runtime; the marker check script and budget; a ThreadSanitizer option
+  (`TUREEN_TSAN`); non-blocking `safety-report` and `tsan` CI jobs. All 39
+  tests pass on Linux in release, ASan and UBSan, and ThreadSanitizer
+  builds; other platforms are **UNVERIFIED**
+  ([results](runtime/RESULTS.md#c-safety-profile-stage-1)).
+
 ### Changed
 
 - Linux PAL: without a usable GPU render node, WebKitGTK runs without

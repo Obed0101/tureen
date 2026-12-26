@@ -3,8 +3,10 @@
 #include "minisign.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cctype>
+#include <cstring>
 #include <fcntl.h>
 #include <filesystem>
 #include <ctime>
@@ -35,7 +37,7 @@ std::string lines(const Value &v) {
   for (const auto &x : v.items()) out += json::write(x) + "\n";
   return out;
 }
-const char *const files[] = {"summary.json","environment.json","steps.ndjson","snapshots/before.json",
+constexpr std::array<const char *, 9> files = {"summary.json","environment.json","steps.ndjson","snapshots/before.json",
   "snapshots/after.json","screenshots/failure.png","console.ndjson","ipc.ndjson","permissions.ndjson"};
 // Do not recursively unlink user data. Retire only completed, owned
 // bundles with a generated name; if Trash is unavailable, leave them.
@@ -67,13 +69,13 @@ std::optional<std::string> bounded_file(const std::string &p, size_t limit) {
   struct stat st{};
   bool ok = !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size >= 0 && static_cast<uint64_t>(st.st_size) <= limit;
   std::string out;
-  char buf[8192];
+  std::array<char, 8192> buf;
   while (ok) {
-    auto n = read(fd, buf, sizeof buf);
+    auto n = read(fd, buf.data(), buf.size());
     if (!n) break;
     if (n < 0 && errno == EINTR) continue;
     if (n < 0 || static_cast<size_t>(n) > limit-out.size()) {ok=false; break;}
-    out.append(buf,static_cast<size_t>(n));
+    out.append(buf.data(),static_cast<size_t>(n));
   }
   close(fd);
   return ok ? std::optional<std::string>(std::move(out)) : std::nullopt;
@@ -89,9 +91,12 @@ std::string private_dir(const std::string &project, const char *category) {
   return lstat(dir.c_str(),&st) == 0 && !(st.st_mode & 0077) ? dir : "";
 }
 std::string digest(const std::string &data) {
-  unsigned char md[EVP_MAX_MD_SIZE]; unsigned int n=0;
-  if (!EVP_Digest(data.data(),data.size(),md,&n,EVP_sha256(),nullptr) || n!=32) return {};
-  return minisign::hex({reinterpret_cast<const char *>(md),n});
+  std::array<unsigned char, EVP_MAX_MD_SIZE> md{};
+  unsigned int n = 0;
+  if (!EVP_Digest(data.data(), data.size(), md.data(), &n, EVP_sha256(), nullptr) || n != 32) return {};
+  std::array<char, 32> bytes{};
+  std::memcpy(bytes.data(), md.data(), bytes.size());
+  return minisign::hex({bytes.data(), bytes.size()});
 }
 
 Maybe collect(const SessionInfo &s, const std::string &test, const std::string &reason, int64_t ms, Error &err) {

@@ -1,5 +1,6 @@
 """Run with a disposable signed-key build. No external service is used."""
 import functools
+import gzip
 import http.server
 import json
 import os
@@ -11,6 +12,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ci"))
 from dist_check import make_ca
@@ -32,7 +34,7 @@ class Chunks(http.server.SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
-        size = f"{len(body):x}".encode() + (b"" if self.valid else b"x")
+        size = f"{len(body):x}".encode() + (b";test=1" if self.valid else b"x")
         self.wfile.write(size + b"\r\n" + body + b"\r\n0\r\n\r\n")
 
 
@@ -74,6 +76,27 @@ with tempfile.TemporaryDirectory() as temp:
     assert not list(outside.iterdir())
     with tarfile.open(output["artifact"]) as archive:
         assert any(t.isfile() and archive.extractfile(t).read() == runtime.read_bytes() for t in archive)
+    # Invalid offsets must fail before indexing the local header or inflating.
+    package = w / "bad.zip"
+    with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("entry", b"payload")
+    original = package.read_bytes()
+    central = original.index(b"PK\x01\x02")
+    for field in (42, 20):  # local header offset, compressed size
+        data = bytearray(original)
+        data[central + field:central + field + 4] = b"\xff" * 4
+        package.write_bytes(data)
+        error = cli("publish", package, "--no-sign", code=1)["error"]
+        assert error["code"] == "E_PACKAGE" and "not a zip archive" in error["message"]
+    # Both tar text fields can fill their entire width without a NUL.
+    header = bytearray(512)
+    header[:100] = b"n" * 100
+    header[345:500] = b"p" * 155
+    header[124:136] = b"000000000008"
+    package = w / "bad.tar.gz"
+    package.write_bytes(gzip.compress(header))
+    error = cli("publish", package, "--no-sign", code=1)["error"]
+    assert error["code"] == "E_PACKAGE" and error["message"] == "corrupt tar entry " + "p" * 155 + "/" + "n" * 100
     os.environ["TUREEN_BUILD_CWD"] = str(outside)
     cli("build", "--project", project, "--offline", "--target", "linux-x64",
         "--sign-command", 'test "$PWD" != "$TUREEN_BUILD_CWD" && test -f')

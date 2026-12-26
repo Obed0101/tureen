@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "../safety/sync.h"
 #include "app_dirs.h"
 #include "json.h"
 #include "manifest.h"
@@ -89,6 +90,13 @@ bool claim_single_instance(Runtime &rt, StdContext &ctx);
 
 // ---- helpers shared by the module files ----
 namespace mod {
+// Borrowed only for the duration of the PAL callback or argument scan.
+std::optional<std::string_view> abi_bytes(const uint8_t *p TUREEN_LIFETIMEBOUND, size_t n);
+std::optional<safety::Span<const char *const>> abi_strings(const char *const *p TUREEN_LIFETIMEBOUND, size_t n);
+// Serialize rotation and append across log.write workers and internal audit records.
+safety::Mutex &log_mutex();
+std::string log_timestamp();
+
 bool valid_utf8_bytes(std::string_view s);
 bool bounded_tray_png(std::string_view bytes);
 

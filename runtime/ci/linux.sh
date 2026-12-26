@@ -2,12 +2,17 @@
 # Linux CI for the runtime: build, unit tests, ASan/UBSan, fuzzers, app
 # self-tests under Xvfb, listening-socket check and the IPC benchmark.
 # For a disposable Debian/Ubuntu builder with sudo, or a CI runner.
-#   STAGES="generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist" (default: all)
+#   STAGES="markers generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist" (default: all)
+#   safety (opt-in): Clang Layer 1 and clang-tidy; incomplete runs fail
+#   tsan (opt-in): ThreadSanitizer build, unit tests and GTK app self-tests
 #   DEVLOOP_MODES="static vite" for the devloop stage (Phase 4 live reload and agent task)
 #   dist: Phase 5 runtime store, signed downloads, `tureen build` and storage benchmark
 #   packages (opt-in): installer metadata, extraction, WebView self-tests and the Linux Preview tarball
 #   install (opt-in, after supply): CLI installers and package recipes in packaging/
 #     (INSTALL_CONTAINERS=1, INSTALL_SOURCE=1 and INSTALL_NIX=1 add podman tests)
+#   hardening-bench (opt-in, after dependencies): Release builds with TUREEN_HARDENING=ON and OFF
+#     (hb-on, hb-off); stripped sizes, hello self-test wall time and peak RSS (/usr/bin/time -v)
+#     and the IPC benchmark, BENCH_RUNS each, written to $RES/hardening-cost.md
 #   FUZZ_SECONDS=60 per fuzzer, BENCH_RUNS=5
 #   GEN_ALLOW_DRIFT=1 accepts regenerated files that differ from the committed ones
 set -euo pipefail
@@ -18,7 +23,7 @@ if [[ "${STAGES:-}" == android ]]; then exec "$HERE/android.sh"; fi
 SRC="$(dirname "$HERE")"
 WORK="${WORK:-/var/tmp/tureen-runtime}"
 RES="${RES:-$WORK/results}"
-STAGES="${STAGES:-generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist agenttests}"
+STAGES="${STAGES:-markers generate sdk build test sanitize fuzz apps sockets bench devloop inspector dist agenttests}"
 DEVLOOP_MODES="${DEVLOOP_MODES:-static vite}"
 FUZZ_SECONDS="${FUZZ_SECONDS:-60}"
 BENCH_RUNS="${BENCH_RUNS:-5}"
@@ -47,6 +52,13 @@ if has docs; then
   python3 "$ROOT/scripts/docsite/check.py" "$DOCS_WORK/html"
   echo "Documentation site: $DOCS_WORK/html"
   if [[ "$STAGES" == docs ]]; then exit 0; fi
+fi
+
+# Unsafe-marker rules and budget of the C++ safety profile; needs only Python.
+if has markers; then
+  log "unsafe marker rules and budget"
+  python3 "$SRC/../scripts/check-unsafe-markers.py" | tee "$RES/unsafe-markers.txt"
+  if [[ "$STAGES" == markers ]]; then exit 0; fi
 fi
 
 # Portable host contract only; no Apple SDK, GTK or fetched CMake dependencies.
@@ -209,6 +221,10 @@ if has build; then
   mkdir -p "$WORK"
   build "$WORK/release" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DTUREEN_TRUSTED_KEYS=
   cp "$WORK/release.warnings.txt" "$RES/warnings-gcc.txt"
+  log "Layer 0 hardening verifiers (compile commands and ELF)"
+  python3 "$HERE/check_hardening.py" compile "$WORK/release" | tee "$RES/hardening-compile.txt"
+  python3 "$HERE/check_hardening.py" elf "$WORK"/release/tureen-{hello,stream,bench,modules,dev-runtime,runtime} "$WORK/release/tureen" \
+    | tee "$RES/hardening-elf.txt"
   echo "warnings: $(wc -l < "$RES/warnings-gcc.txt")"
   cat "$RES/warnings-gcc.txt"
   for app in hello stream bench modules dev-runtime runtime; do
@@ -288,6 +304,86 @@ if has apps; then
   [ "$fail" = 0 ] || exit 1
 fi
 
+if has safety; then
+  log "C++ safety profile: Clang Layer 1 warnings and clang-tidy"
+  python3 "$SRC/../scripts/check-unsafe-markers.py"
+  python3 "$HERE/test_safety_report.py"
+  [ "${SKIP_DEPS:-0}" = 1 ] || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends clang-tidy >/dev/null
+  clang-tidy --version
+  S="$WORK/safety"
+  cmake -S "$SRC" -B "$S" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DTUREEN_SAFETY_REPORT=ON -DTUREEN_TRUSTED_KEYS= >"$S.configure.log" 2>&1 || { cat "$S.configure.log"; exit 1; }
+  cp "$S/tureen-hardening.txt" "$RES/safety-flags.txt"
+  clang --version | head -1 | tee "$RES/safety-clang-version.txt"
+  fail=0
+  cmake --build "$S" -- -k 0 >"$S.build.log" 2>&1 || fail=1
+  python3 "$HERE/safety_report.py" tidy-files "$S" "$SRC/.." > "$WORK/safety-tidy-files.txt"
+  grep -q '[^[:space:]]' "$WORK/safety-tidy-files.txt" || exit 1
+  tidy=(clang-tidy --config-file="$SRC/.clang-tidy" -p "$S" --quiet)
+  # Verify profile selection outside runtime/ and the diagnostic gate together.
+  probe=$(mktemp -d "$WORK/tidy-control.XXXXXX")
+  mkdir -p "$probe/cli/src"
+  printf 'long probe(void *p) { return reinterpret_cast<long>(p); }\n' > "$probe/cli/src/control.cpp"
+  "${tidy[@]}" "$probe/cli/src/control.cpp" -- -std=c++17 > "$probe/control.log" 2>&1
+  control_rc=0
+  python3 "$HERE/safety_report.py" report "$probe" "$probe/control.log" > "$probe/result.txt" || control_rc=$?
+  if [ "$control_rc" != 1 ] || ! grep -Fq 'Blocking: cli/src/control.cpp:' "$probe/result.txt" ||
+     ! grep -Fq '[cppcoreguidelines-pro-type-reinterpret-cast]' "$probe/result.txt"; then
+    echo 'Missing expected CLI clang-tidy diagnostic' >&2
+    exit 1
+  fi
+  xargs -d '\n' -a "$WORK/safety-tidy-files.txt" -r -P "$(nproc)" -n 1 "${tidy[@]}" >"$S.tidy.log" 2>&1 || fail=1
+  if [ "$fail" != 0 ]; then
+    grep -hE 'error:|FAILED:' "$S.build.log" "$S.tidy.log" | head -40 || true
+  fi
+  python3 "$HERE/safety_report.py" report "$SRC/.." "$S.build.log" "$S.tidy.log" | tee "$RES/safety-report.txt" || fail=1
+  [ "$fail" = 0 ] || exit 1
+fi
+
+if has tsan; then
+  log "ThreadSanitizer build (clang): unit tests and GTK app self-tests"
+  T="$WORK/tsan"
+  # Newer kernels randomize mappings more than ThreadSanitizer supports.
+  sudo sysctl -w vm.mmap_rnd_bits=28 >/dev/null 2>&1 || true
+  cmake -S "$SRC" -B "$T" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DTUREEN_TSAN=ON -DTUREEN_TRUSTED_KEYS= >"$T.configure.log" 2>&1 || { cat "$T.configure.log"; exit 1; }
+  cmake --build "$T" >"$T.build.log" 2>&1 || { tail -80 "$T.build.log"; exit 1; }
+  # Suppressions cover uninstrumented system libraries only (see the file).
+  tsan_opts="halt_on_error=1 exitcode=66 second_deadlock_stack=1 suppressions=$HERE/tsan.supp"
+  # A separate positive control must trigger the detector under the same options.
+  clang++ -std=c++17 -g -pthread -fsanitize=thread "$HERE/tsan_control.cpp" -o "$T/tsan-control"
+  control_rc=0
+  TSAN_OPTIONS="$tsan_opts" timeout 20 "$T/tsan-control" >"$RES/expected-lock-cycle.log" 2>&1 || control_rc=$?
+  if [ "$control_rc" != 66 ] || ! grep -q 'WARNING: ThreadSanitizer: lock-order-inversion' "$RES/expected-lock-cycle.log"; then
+    echo 'TSan did not detect the intentional lock-order inversion' >&2
+    exit 1
+  fi
+  echo 'TSan positive control: intentional lock-order inversion detected'
+  fail=0
+  (cd "$T" && TSAN_OPTIONS="$tsan_opts" ctest --no-tests=error -V) >"$WORK/tests-tsan.log" 2>&1 || fail=1
+  sed "s|$WORK/|<work>/|g" "$WORK/tests-tsan.log" > "$RES/tests-tsan.txt"
+  tail -12 "$RES/tests-tsan.txt"
+  logs=("$WORK/tests-tsan.log")
+  for app in hello stream modules desktop todo files; do
+    gui=0 args=''
+    case "$app" in
+      desktop) gui=1 args=tureen-desktop://open/42 ;;
+      todo|files) gui=1 ;;
+    esac
+    # Keep GTK settings local to each disposable test session. The default
+    # dconf backend races in its own qsort/free paths under the fake D-Bus
+    # session. Release and ASan runs still exercise the system backend.
+    settings=()
+    if [ "$gui" = 1 ]; then settings=(GSETTINGS_BACKEND=memory); fi
+    GUI="$gui" GUI_ARGS="$args" selftest "$T/tureen-$app" "$app-tsan" TSAN_OPTIONS="$tsan_opts" "${settings[@]}" || fail=1
+    logs+=("$WORK/selftest-$app-tsan.log")
+  done
+  tsan_reports=$(grep -hE 'WARNING: ThreadSanitizer|FATAL: ThreadSanitizer|ThreadSanitizer:DEADLYSIGNAL' "${logs[@]}" | wc -l || true)
+  echo "ThreadSanitizer reports (unit tests and GTK apps): $tsan_reports" | tee "$RES/tsan-summary.txt"
+  for file in "${logs[@]}"; do cp "$file" "$RES/$(basename "$file" .log)-raw.log"; done
+  [ "$fail" = 0 ] && [ "$tsan_reports" -eq 0 ] || exit 1
+fi
+
 if has sockets; then
   log "listening sockets of the stream, dev runtime and idle worker process trees"
   socket_bin="$WORK/release"
@@ -309,6 +405,52 @@ if has bench; then
     echo "run $i done"
   done
   python3 "$HERE/bench_summary.py" "$RES" | tee "$RES/bench-summary.md"
+fi
+if has hardening-bench; then
+  log "Layer 0 hardening cost: Release builds with TUREEN_HARDENING=ON and OFF, $BENCH_RUNS runs each"
+  [ -x /usr/bin/time ] || \
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends time >/dev/null
+  HB="$WORK/hb-results"
+  rm -rf "$HB"
+  # GNU time runs between xvfb-run and the app, so it measures the app alone.
+  # selftest starts $WORK/hb-time.sh; HB_BIN and HB_TIME_OUT say what to run and where to write.
+  cat > "$WORK/hb-time.sh" <<'WRAP'
+#!/usr/bin/env bash
+exec /usr/bin/time -v -o "$HB_TIME_OUT" "$HB_BIN" "$@"
+WRAP
+  chmod +x "$WORK/hb-time.sh"
+  for k in on off; do
+    mkdir -p "$HB/$k/bench"
+    flag=ON; [ "$k" = on ] || flag=OFF
+    BUILD_TARGETS="tureen-hello tureen-runtime tureen tureen-bench" \
+      build "$WORK/hb-$k" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+        -DTUREEN_TRUSTED_KEYS= -DTUREEN_HARDENING=$flag
+    cp "$WORK/hb-$k/tureen-hardening.txt" "$HB/$k/"
+    for app in tureen-hello tureen-runtime tureen; do
+      strip -o "$WORK/hb-$k/$app.stripped" "$WORK/hb-$k/$app"
+      printf '%s %s\n' "$app" "$(stat -c %s "$WORK/hb-$k/$app.stripped")" >> "$HB/$k/sizes.txt"
+    done
+  done
+  # Alternate the builds so slow drift of the host hits both the same way.
+  for i in $(seq 1 "$BENCH_RUNS"); do
+    for k in on off; do
+      selftest "$WORK/hb-time.sh" "hb-$k-hello-$i" HB_BIN="$WORK/hb-$k/tureen-hello" \
+          HB_TIME_OUT="$HB/$k/time-hello-$i.txt" >/dev/null \
+        || { tail -20 "$WORK/selftest-hb-$k-hello-$i.log"; exit 1; }
+      selftest "$WORK/hb-$k/tureen-bench" "hb-$k-bench-$i" >/dev/null \
+        || { tail -20 "$WORK/selftest-hb-$k-bench-$i.log"; exit 1; }
+      cp "$RES/selftest-hb-$k-bench-$i.json" "$HB/$k/bench/selftest-bench-$i.json"
+    done
+    echo "run $i done"
+  done
+  for k in on off; do python3 "$HERE/bench_summary.py" "$HB/$k/bench" > "$RES/hardening-bench-$k.md"; done
+  {
+    echo "nproc: $(nproc)"
+    echo "kernel: $(uname -sr)"
+    echo "gcc: $(gcc -dumpfullversion)"
+    echo "date: $(date -u +%FT%TZ)"
+  } > "$HB/host.txt"
+  python3 "$HERE/hardening_cost.py" "$HB" "$HB/host.txt" | tee "$RES/hardening-cost.md"
 fi
 if has inspector; then
   log "inspector: build, runtime unit tests, shared API and WebKit UI"

@@ -18,6 +18,7 @@
 #include <zstd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -188,9 +189,11 @@ std::string blake3_raw(std::string_view data) {
   blake3_hasher h;
   blake3_hasher_init(&h);
   blake3_hasher_update(&h, data.data(), data.size());
-  unsigned char out[BLAKE3_OUT_LEN];
-  blake3_hasher_finalize(&h, out, sizeof out);
-  return std::string(reinterpret_cast<char *>(out), sizeof out);
+  std::array<unsigned char, BLAKE3_OUT_LEN> out{};
+  blake3_hasher_finalize(&h, out.data(), out.size());
+  std::string bytes(out.size(), '\0');
+  std::memcpy(bytes.data(), out.data(), out.size());
+  return bytes;
 }
 
 std::string blake3_hex(std::string_view data) { return minisign::hex(blake3_raw(data)); }
@@ -230,7 +233,7 @@ std::string host_target() {
 }
 
 bool valid_target(std::string_view t) {
-  static const char *known[] = {"linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-arm64", "macos-x64"};
+  static constexpr std::array known = {"linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-arm64", "macos-x64"};
   for (const char *k : known)
     if (t == k) return true;
   return false;
@@ -278,21 +281,21 @@ std::optional<uint64_t> parse_size(std::string_view s) {
   uint64_t n = std::strtoull(std::string(s.substr(0, i)).c_str(), nullptr, 10);
   std::string unit(s.substr(i));
   for (char &c : unit) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  static const std::pair<const char *, uint64_t> units[] = {
+  static constexpr std::array<std::pair<const char *, uint64_t>, 11> units{{
       {"", 1}, {"b", 1}, {"k", 1000}, {"kb", 1000}, {"kib", 1024}, {"m", 1000000}, {"mb", 1000000},
-      {"mib", 1ull << 20}, {"g", 1000000000}, {"gb", 1000000000}, {"gib", 1ull << 30}};
+      {"mib", 1ull << 20}, {"g", 1000000000}, {"gb", 1000000000}, {"gib", 1ull << 30}}};
   for (const auto &u : units)
     if (unit == u.first && n <= 9007199254740991ULL / u.second) return n * u.second;
   return std::nullopt;
 }
 
 std::string format_size(uint64_t b) {
-  char buf[32];
-  if (b >= (1ull << 30)) std::snprintf(buf, sizeof buf, "%.2f GiB", static_cast<double>(b) / (1ull << 30));
-  else if (b >= (1ull << 20)) std::snprintf(buf, sizeof buf, "%.2f MiB", static_cast<double>(b) / (1ull << 20));
-  else if (b >= 1024) std::snprintf(buf, sizeof buf, "%.1f KiB", static_cast<double>(b) / 1024);
-  else std::snprintf(buf, sizeof buf, "%llu B", static_cast<unsigned long long>(b));
-  return buf;
+  std::array<char, 32> buf{};
+  if (b >= (1ull << 30)) std::snprintf(buf.data(), buf.size(), "%.2f GiB", static_cast<double>(b) / (1ull << 30));
+  else if (b >= (1ull << 20)) std::snprintf(buf.data(), buf.size(), "%.2f MiB", static_cast<double>(b) / (1ull << 20));
+  else if (b >= 1024) std::snprintf(buf.data(), buf.size(), "%.1f KiB", static_cast<double>(b) / 1024);
+  else std::snprintf(buf.data(), buf.size(), "%llu B", static_cast<unsigned long long>(b));
+  return buf.data();
 }
 
 // ---------------------------------------------------------------- manifests
@@ -323,15 +326,17 @@ std::optional<Artifact> parse_artifact(std::string_view raw, std::string &error)
     const Value *size = f.get("size");
     const Value *z = f.get("zstd");
     std::string mode = text_or(f, "mode", "file");
-    if (!pack::valid_entry_path(r.path) || !seen.insert(r.path).second || !valid_hex32(r.blake3) || !size ||
-        !size->as_int() || *size->as_int() < 0 || static_cast<uint64_t>(*size->as_int()) > kMaxBlob ||
-        (mode != "exec" && mode != "file") || (z && (!z->as_int() || *z->as_int() <= 0))) {
+    const auto length = size ? size->as_int().value_or(-1) : -1;
+    const auto compressed = z ? z->as_int().value_or(-1) : 0;
+    if (!pack::valid_entry_path(r.path) || !seen.insert(r.path).second || !valid_hex32(r.blake3) ||
+        length < 0 || static_cast<uint64_t>(length) > kMaxBlob ||
+        (mode != "exec" && mode != "file") || (z && compressed <= 0)) {
       error = "manifest has an invalid file entry";
       return std::nullopt;
     }
-    r.size = static_cast<uint64_t>(*size->as_int());
+    r.size = static_cast<uint64_t>(length);
     r.exec = mode == "exec";
-    r.zstd = z ? static_cast<uint64_t>(*z->as_int()) : 0;
+    r.zstd = static_cast<uint64_t>(compressed);
     if (r.zstd > kMaxBlob) {
       error = "manifest has an invalid file entry";
       return std::nullopt;
@@ -432,7 +437,7 @@ std::optional<Store> Store::open(Error &err) {
     const char *u = std::getenv("HOME");
     if (u && *u) home = std::string(u) + "/Library/Caches/tureen";
 #else
-    if (const char *x = std::getenv("XDG_CACHE_HOME"); x && *x && x[0] == '/') home = std::string(x) + "/tureen";
+    if (const char *x = std::getenv("XDG_CACHE_HOME"); x && *x == '/') home = std::string(x) + "/tureen";
     else if (const char *u = std::getenv("HOME"); u && *u) home = std::string(u) + "/.cache/tureen";
 #endif
   }
@@ -604,9 +609,10 @@ uint64_t Store::budget() const {
   auto raw = read_file(home_ + "/config.json", 65536);
   if (raw) {
     auto pr = json::parse(*raw);
-    if (pr.ok())
-      if (const Value *m = pr.value.get("maxSize"); m && m->as_int() && *m->as_int() > 0)
-        return static_cast<uint64_t>(*m->as_int());
+    if (const Value *m = pr.ok() ? pr.value.get("maxSize") : nullptr) {
+      const auto limit = m->as_int().value_or(0);
+      if (limit > 0) return static_cast<uint64_t>(limit);
+    }
   }
   return kDefaultBudget;
 }
@@ -1006,7 +1012,7 @@ int import_dir(const Store &s, const std::string &dir, Value &report, Error &err
       return err.exit;
     }
     Value r = id_json(a->id);
-    if (!ensure(s, a->id, *root, false, err, &r)) return err.exit;
+    if (!ensure(s, a->id, root, false, err, &r)) return err.exit;
     items.push(std::move(r));
   }
   report.set("imported", std::move(items));
@@ -1035,8 +1041,9 @@ std::optional<Lockfile> parse_lockfile_full(std::string_view raw, Error &err) {
   if (!pr.ok() || !pr.value.is_object()) return bad("is not a valid JSON lockfile");
   const Value &root = pr.value;
   const Value *ver = root.get("lockfileVersion");
-  if (!ver || !ver->is_number() || !ver->as_int()) return bad("has a missing or invalid lockfileVersion");
-  int64_t version = *ver->as_int();
+  const auto parsed_version = ver ? ver->as_int() : std::nullopt;
+  if (!parsed_version) return bad("has a missing or invalid lockfileVersion");
+  int64_t version = *parsed_version;
   if (version != 1 && version != 2) return bad("uses an unsupported lockfileVersion (this CLI understands 1 and 2)");
   std::set<std::string> allowed;
   if (version == 1) {
@@ -1082,11 +1089,12 @@ std::optional<Lockfile> parse_lockfile_full(std::string_view raw, Error &err) {
     p.version = text_or(e, "version");
     p.manifest = text_or(e, "manifest");
     const Value *abi = e.get("abi");
-    if (!valid_name(p.name, 32) || !plugin::valid_version(p.version) || !valid_hex32(p.manifest) || !abi ||
-        !abi->is_number() || !abi->as_int() || *abi->as_int() < 1 || *abi->as_int() > 1000 ||
+    const auto abi_number = abi ? abi->as_int().value_or(0) : 0;
+    if (!valid_name(p.name, 32) || !plugin::valid_version(p.version) || !valid_hex32(p.manifest) ||
+        abi_number < 1 || abi_number > 1000 ||
         !plugin_names.insert(p.name).second)
       return bad("has an invalid plugin entry");
-    p.abi = static_cast<int>(*abi->as_int());
+    p.abi = static_cast<int>(abi_number);
     const Value *files = e.get("files");
     if (!files || !files->is_array() || files->items().empty() || files->items().size() > 128)
       return bad("has an invalid plugin files array for \"" + p.name + "\"");
@@ -1101,11 +1109,11 @@ std::optional<Lockfile> parse_lockfile_full(std::string_view raw, Error &err) {
       pin.target = text_or(f, "target");
       pin.blake3 = text_or(f, "blake3");
       const Value *size = f.get("size");
+      const auto file_size = size ? size->as_int().value_or(0) : 0;
       if (!plugin::valid_package_path(pin.path) || !paths.insert(pin.path).second ||
-          (!pin.target.empty() && !plugin::valid_target_name(pin.target)) || !valid_hex32(pin.blake3) || !size ||
-          !size->is_number() || !size->as_int() || *size->as_int() <= 0)
+          (!pin.target.empty() && !plugin::valid_target_name(pin.target)) || !valid_hex32(pin.blake3) || file_size <= 0)
         return bad("has an invalid plugin file pin for \"" + p.name + "\"");
-      pin.size = static_cast<uint64_t>(*size->as_int());
+      pin.size = static_cast<uint64_t>(file_size);
       p.files.push_back(std::move(pin));
     }
     out.plugins.push_back(std::move(p));

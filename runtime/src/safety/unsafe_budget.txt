@@ -1,0 +1,26 @@
+# Marked unsafe regions allowed per file (specs/security/CPP_SAFETY_PROFILE.md).
+# Format: <path from the repository root> <count>
+# The count may go down freely. Raising it needs a pull request that explains
+# why and approval from a code owner (.github/CODEOWNERS).
+runtime/src/safety/checked.h 4
+runtime/src/safety/handle.h 2
+runtime/src/core/asset_file.cpp 1
+runtime/src/core/ops.cpp 1
+runtime/src/core/ops.h 1
+runtime/src/safety/byte_view.h 2
+runtime/src/modules/desktop_modules.cpp 1
+runtime/src/modules/update_slots.h 2
+runtime/src/modules/updater_module.cpp 1
+runtime/src/pairing/protocol.cpp 1
+runtime/src/pal/android/host.cpp 1
+runtime/src/pal/linux/pal_gtk_modules.cpp 1
+runtime/src/pal/linux/pal_gtk.cpp 1
+runtime/src/pal/windows/pal_win_modules.cpp 1
+runtime/apps/common/arguments.h 1
+runtime/apps/devruntime/main.cpp 1
+runtime/apps/devruntime/dev_asset_server.cpp 2
+cli/src/build.cpp 2
+cli/src/common.cpp 1
+cli/src/devio.cpp 1
+cli/src/publish.cpp 1
+cli/src/worker.cpp 1

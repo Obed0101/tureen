@@ -12,7 +12,9 @@ async function main() {
     postMessage(text) { sent.push(text); },
   };
   const window = { tureenAndroid: android };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/js/bridge.js"), "utf8"), { window });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/js/bridge.js"), "utf8"), {
+    window, document: { addEventListener() {} },
+  });
   assert.deepEqual(sent.splice(0), ["ready"]);
   const api = window.__tureen;
   const first = api.invoke("app.getInfo");

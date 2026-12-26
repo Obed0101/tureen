@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 #include <set>
 #include <stdexcept>
 #include <string_view>
@@ -17,7 +18,7 @@ void Plan::flag(const std::string &file, size_t line, std::string item, std::str
     throw std::runtime_error("migration report exceeds size or finding limit");
   V row = V::object();
   row.set("file", V::string(file));
-  row.set("line", V::number(line));
+  row.set("line", V::number(static_cast<int64_t>(line)));
   row.set("item", V::string(std::move(item)));
   row.set("action", V::string(std::move(action)));
   row.set("status", V::string(status));
@@ -48,7 +49,8 @@ std::vector<Token> lex(std::string_view s) {
     if (s.substr(start,2) == "/*") {
       i = s.find("*/",i+1);
       i = i == s.npos ? s.size() : i+2;
-      line += std::count(s.begin()+start,s.begin()+i,'\n');
+      auto comment = s.substr(start, i - start);
+      line += std::count(comment.begin(), comment.end(), '\n');
       continue;
     }
     if (c == '"' || c == '\'' || c == '`') {
@@ -57,7 +59,8 @@ std::vector<Token> lex(std::string_view s) {
         if (ch == c) break;
         if (ch == '\\' && i < s.size()) i++;
       }
-      line += std::count(s.begin()+start,s.begin()+i,'\n');
+      auto literal = s.substr(start, i - start);
+      line += std::count(literal.begin(), literal.end(), '\n');
     } else if (word(c)) {
       while (i < s.size() && word(s[i])) i++;
     }
@@ -77,7 +80,9 @@ size_t next_import(const std::vector<Token> &t, size_t i, size_t n) {
       auto s=t[j].s;
       if (!word(s.front()) && s!="*" && s!="," && s!="{" && s!="}") return i;
     }
-    if (t[j].s!="from" || !t[++j].quoted()) return i;
+    if (t[j].s!="from") return i;
+    ++j;
+    if (!t[j].quoted()) return i;
   }
   return t[j+1].s==";" ? j+2 : i;
 }
@@ -91,7 +96,7 @@ constexpr const char *kEvent = "@tauri-apps/api/event", *kPath = "@tauri-apps/ap
 constexpr const char *kDialogOptions =
     "const o: { title?: string; kind?: \"info\" | \"warning\" | \"error\" } = typeof options === \"string\" ? "
     "{ title: options } : options ?? {};";
-const Shim kShims[] = {
+const std::initializer_list<Shim> kShims = {
   {"@tauri-apps/plugin-clipboard-manager","readText","clipboard","tureenClipboard","clipboard:read",
    "function readText() { return tureenClipboard.readText(); }",nullptr},
   {"@tauri-apps/plugin-clipboard-manager","writeText","clipboard","tureenClipboard","clipboard:write",
@@ -287,10 +292,11 @@ std::string source(Plan &p, const std::string &file, const std::string &input, b
            "Port the exposed API, channel or desktop operation explicitly.");
       if (at(0) == "contextBridge" && at(2) == "exposeInMainWorld" && at(6) == "{") {
         int depth = 0;
-        for (size_t j=i+6; j<n && j-i<4096; j++) {
-          auto s=t[j].s;
-          if (depth==1 && (t[j-1].s=="{" || t[j-1].s==",") && (t[j+1].s==":" || t[j+1].s=="("))
-            p.note(file,t[j].line,t[i+4].value()+"."+t[j].value(),"Port preload API member and validate its inputs.");
+        for (size_t member=i+6; member<n && member-i<4096; member++) {
+          auto s=t[member].s;
+          if (depth==1 && (t[member-1].s=="{" || t[member-1].s==",") &&
+              (t[member+1].s==":" || t[member+1].s=="("))
+            p.note(file,t[member].line,t[i+4].value()+"."+t[member].value(),"Port preload API member and validate its inputs.");
           if (s=="{" || s=="(" || s=="[") depth++;
           if (s=="}" || s==")" || s=="]") depth--;
           if (!depth) break;
@@ -426,7 +432,7 @@ Mapping map_frontend(const std::string &module, const std::string &name) {
     return {"manual", "", "Not exported by the Tureen shim " + file + ": port this call over @tureen/api."};
   }
   struct Row { const char *module, *name, *status, *tureen, *note; };
-  static const Row rows[] = {
+  static const std::initializer_list<Row> rows = {
     {"@tauri-apps/api/core", "invoke", "partial", "invoke", "Operation names need a module prefix: module.camelCase (--stubs)."},
     {"@tauri-apps/api/core", "Channel", "not-implemented", "", "No channels: emit events with rt.emit or return a stream id (open_stream)."},
     {"@tauri-apps/api/core", "convertFileSrc", "mapped", "assetUrl", "Returns assetUrl(path): tureen://app/__tureen/file (or the dev asset origin) with Range and an fs:read check."},

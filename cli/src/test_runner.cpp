@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string_view>
+#include <array>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <thread>
@@ -55,21 +56,21 @@ struct Session {
     if (!runtime) {err={"E_RUNTIME_MISSING","no dev runtime found","set TUREEN_DEV_RUNTIME",kEnvironment};return false;}
     // The session registry and temp dir also belong to this case. Keep
     // display authentication, not the user's real app data or preferences.
-    char pattern[]="/tmp/tureen-test-XXXXXX";
-    if (!mkdtemp(pattern)) {err={"E_IO","cannot create private test profile","",kEnvironment};return false;}
+    std::string pattern="/tmp/tureen-test-XXXXXX";
+    if (!mkdtemp(pattern.data())) {err={"E_IO","cannot create private test profile","",kEnvironment};return false;}
     const std::string dir=profile=pattern;
     std::vector<std::string> argv={"/usr/bin/env","HOME="+dir,"XDG_CONFIG_HOME="+dir+"/config",
         "XDG_DATA_HOME="+dir+"/data","XDG_CACHE_HOME="+dir+"/cache","TUREEN_TEST_MODE="+mode,
         "XDG_RUNTIME_DIR="+dir,"TMPDIR="+dir,"TUREEN_DEV_URL=","TUREEN_DEV_RUNTIME="+*runtime};
-    if (!std::getenv("XAUTHORITY") && std::getenv("HOME"))
-      argv.push_back("XAUTHORITY="+std::string(std::getenv("HOME"))+"/.Xauthority");
+    if (const char *home = std::getenv("HOME"); home && !std::getenv("XAUTHORITY"))
+      argv.push_back("XAUTHORITY="+std::string(home)+"/.Xauthority");
     auto exe=self_exe();
     if(exe.empty()) exe=which("tureen").value_or("");
     if(exe.empty()) {err={"E_ENVIRONMENT","cannot locate the CLI executable","",kEnvironment};return false;}
     // EOF also supervises SIGKILL: a detached session cannot outlive
     // its test runner just because C++ destructors did not run.
-    int fd[2];
-    if (pipe(fd) < 0) {
+    std::array<int, 2> fd{};
+    if (pipe(fd.data()) < 0) {
       err={"E_IO","cannot supervise test session","",kEnvironment};
       return false;
     }
@@ -139,8 +140,8 @@ std::optional<std::string> registration(const std::string &path, Error &err) {
   err={"E_TOOLCHAIN","this test needs tsc with --noCheck support on PATH",
        "plain .test.js fixtures with the standard test/expect import need no compiler",kEnvironment};
   if (!compiler) return {};
-  char pattern[]="/tmp/tureen-fixture-XXXXXX";
-  if (!mkdtemp(pattern)) return {};
+  std::string pattern="/tmp/tureen-fixture-XXXXXX";
+  if (!mkdtemp(pattern.data())) return {};
   fs::path tmp(pattern);
   auto input=(tmp/("fixture"+fs::path(path).extension().string())).string();
   std::string output;

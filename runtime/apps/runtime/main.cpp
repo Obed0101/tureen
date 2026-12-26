@@ -20,6 +20,7 @@
 #include <sstream>
 
 #include "app.h"
+#include "arguments.h"
 #include "pack.h"
 #if defined(TUREEN_HAVE_UPDATER)
 #include "update_slots.h"
@@ -126,7 +127,10 @@ int main(int argc, char **argv) {
   app::g_argc = argc;
   app::g_argv = argv;
   app::g_packaged = true;
-  if (argc == 2 && std::strcmp(argv[1], "--list-modules") == 0) {
+  auto single_arg = [&](std::string_view option) {
+    return argc == 2 && option == tureen::safety::at(tureen::app::arguments(argc, argv), 1);
+  };
+  if (single_arg("--list-modules")) {
     tureen::Runtime rt;
     if (!app::configure(rt, "{}")) return 2;
     for (const auto &name : rt.registered_modules()) std::puts(name.c_str());
@@ -134,7 +138,7 @@ int main(int argc, char **argv) {
   }
 #if defined(TUREEN_HAVE_UPDATER)
   const fs::path exe = self_path();
-  const bool probe = argc == 2 && std::strcmp(argv[1], "--tureen-update-check") == 0;
+  const bool probe = single_arg("--tureen-update-check");
   static tureen::update::Ready ready;
   const int trial_args = tureen::update::take_trial_args(exe, argc, argv, ready);
   if (trial_args < 0) return 2;
@@ -142,7 +146,7 @@ int main(int argc, char **argv) {
   app::g_argc = argc;
   if (!trial && !probe) {
     try {
-      const bool version = argc == 2 && std::strcmp(argv[1], "--version") == 0;
+      const bool version = single_arg("--version");
       int status = tureen::update::launch(exe, argv, !version);
       if (status >= 0) return status;
     } catch (const std::exception &e) {
@@ -151,7 +155,7 @@ int main(int argc, char **argv) {
     }
   }
 #endif
-  if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
+  if (single_arg("--version")) {
     std::printf("{\"runtime\":\"%s\",\"profile\":\"%s\",\"webview\":\"%s\"}\n", tureen::runtime_version(),
                 TUREEN_RUNTIME_PROFILE, tureen_pal_webview_version());
     return 0;

@@ -7,21 +7,21 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <set>
 #include <thread>
 
+#include "safety/owner_link.h"
 #include "std_modules.h"
 
 #if defined(_WIN32)
@@ -151,34 +151,33 @@ int read_fd(int fd, std::string &out, size_t max, uint64_t offset) {
 #else
   if (offset && ::lseek(fd, static_cast<off_t>(offset), SEEK_SET) < 0) return errno;
 #endif
-  char buf[65536];
+  std::array<char, 65536> buf;
   while (out.size() < max) {
-    size_t want = (std::min)(sizeof(buf), max - out.size());
+    size_t want = (std::min)(buf.size(), max - out.size());
 #if defined(_WIN32)
-    int n = _read(fd, buf, static_cast<unsigned>(want));
+    int n = _read(fd, buf.data(), static_cast<unsigned>(want));
 #else
-    ssize_t n = ::read(fd, buf, want);
+    ssize_t n = ::read(fd, buf.data(), want);
     if (n < 0 && errno == EINTR) continue;
 #endif
     if (n < 0) return errno;
     if (n == 0) break;
-    out.append(buf, static_cast<size_t>(n));
+    out.append(buf.data(), static_cast<size_t>(n));
   }
   return 0;
 }
 
 int write_fd(int fd, std::string_view data) {
-  size_t off = 0;
-  while (off < data.size()) {
-    size_t want = std::min<size_t>(data.size() - off, 1u << 20);
+  while (!data.empty()) {
+    const auto chunk = data.substr(0, 1u << 20);
 #if defined(_WIN32)
-    int n = _write(fd, data.data() + off, static_cast<unsigned>(want));
+    int n = _write(fd, chunk.data(), static_cast<unsigned>(chunk.size()));
 #else
-    ssize_t n = ::write(fd, data.data() + off, want);
+    ssize_t n = ::write(fd, chunk.data(), chunk.size());
     if (n < 0 && errno == EINTR) continue;
 #endif
-    if (n < 0) return errno;
-    off += static_cast<size_t>(n);
+    if (n <= 0) return n == 0 ? EIO : errno;
+    data.remove_prefix(static_cast<size_t>(n));
   }
   return 0;
 }
@@ -254,11 +253,12 @@ void run_io(Runtime &rt, Request &r, std::function<Result()> fn) {
 // ---- watches ----
 
 struct WatchState {
+  // Configuration is immutable after the watch thread starts.
   uint64_t id = 0, window = 0;
   std::string path;
   bool recursive = false;
-  std::atomic<bool> stop{false};
-  std::atomic<bool> posted{false};
+  std::atomic<bool> stop{false};    // main thread cancels the scan
+  std::atomic<bool> posted{false};  // scanner posts one batch; main thread clears it
 };
 
 struct Snapshot {
@@ -316,17 +316,32 @@ Snapshot scan(const WatchState &w) {
   return s;
 }
 
+// Owned by the fs operations, so it dies with the Runtime that holds them, on
+// the main thread. Watch threads never hold a pointer to it or to the
+// Runtime: they reach both only through `link`, which the destructor severs
+// first, so a scan that finishes later is dropped.
 struct WatchRegistry {
-  std::map<uint64_t, std::shared_ptr<WatchState>> watches;
-  uint64_t next = 1;
+  explicit WatchRegistry(Runtime &r) : rt(r) {}
+  WatchRegistry(const WatchRegistry &) = delete;
+  WatchRegistry &operator=(const WatchRegistry &) = delete;
   ~WatchRegistry() {
+    link->sever();
     for (auto &kv : watches) kv.second->stop = true;
   }
+
+  Runtime &rt;
+  std::map<uint64_t, std::shared_ptr<WatchState>> watches;  // main thread only
+  uint64_t next = 1;
+  const std::shared_ptr<safety::OwnerLink<WatchRegistry>> link =
+      std::make_shared<safety::OwnerLink<WatchRegistry>>(*this);
 };
 
+using WatchLink = std::shared_ptr<safety::OwnerLink<WatchRegistry>>;
+
 // Replies to fs.watch after the first scan, so every change made after the
-// call returns is reported.
-void watch_loop(Runtime *rt, std::weak_ptr<WatchRegistry> reg, std::shared_ptr<WatchState> st, Responder resp) {
+// call returns is reported. Runs on a detached thread until the watch stops
+// or its registry is gone.
+void watch_loop(WatchLink link, std::shared_ptr<WatchState> st, Responder resp) {
   Snapshot prev = scan(*st);
   resp.respond(Result::ok(json::Value::number(static_cast<int64_t>(st->id))));
   while (!st->stop.load()) {
@@ -355,13 +370,14 @@ void watch_loop(Runtime *rt, std::weak_ptr<WatchRegistry> reg, std::shared_ptr<W
       }
     prev = std::move(cur);
     st->posted = true;
-    if (!Runtime::post_main([rt, reg, st, changes = std::move(changes)] {
-      auto live = reg.lock();
-      if (!live || st->stop.load()) return;
+    // Not posted (the registry is gone or the queue refused): stop the watch.
+    if (!safety::post_to_owner(link, Runtime::post_main, [st, changes = std::move(changes)](WatchRegistry &reg) {
+      if (st->stop.load()) return;
+      Runtime *rt = &reg.rt;
       // The grant that allowed the watch may have been revoked: stop then.
       if (!rt->check_scope(st->window, "fs:read", "fs", "path", st->path).allowed) {
         st->stop = true;
-        live->watches.erase(st->id);
+        reg.watches.erase(st->id);
         return;
       }
       json::Value allowed = json::Value::array();
@@ -625,7 +641,7 @@ void register_fs(Runtime &rt, StdContext &) {
     });
   });
 
-  auto reg = std::make_shared<WatchRegistry>();
+  auto reg = std::make_shared<WatchRegistry>(rt);
   rt.register_op("fs.watch", {}, [&rt, reg](Request &r) {
     auto p = checked(rt, r, "path", "fs:read");
     if (!p) return;
@@ -641,7 +657,7 @@ void register_fs(Runtime &rt, StdContext &) {
     st->path = *p;
     st->recursive = flag(r, "recursive");
     reg->watches[st->id] = st;
-    std::thread(watch_loop, &rt, std::weak_ptr<WatchRegistry>(reg), st, r.responder).detach();
+    std::thread(watch_loop, reg->link, st, r.responder).detach();
   });
   rt.register_op("fs.unwatch", {}, [reg](Request &r) {
     auto id = r.args.get("watch")->as_int().value_or(0);
@@ -688,7 +704,7 @@ bool store_name_ok(const std::string &s) {
 void register_store(Runtime &rt, StdContext &ctx) {
   struct State {
     std::string dir;
-    std::map<std::string, Store> stores;
+    std::map<std::string, Store> stores;  // synchronous handlers, main thread only
   };
   auto st = std::make_shared<State>();
   st->dir = ctx.dirs.app_data.empty() ? std::string() : (fs::u8path(ctx.dirs.app_data) / "store").u8string();
@@ -841,33 +857,16 @@ void register_store(Runtime &rt, StdContext &ctx) {
 // ---- log ----
 
 void register_log(Runtime &rt, StdContext &ctx) {
-  struct State {
-    std::string file;
-    std::mutex mu;
-  };
-  auto st = std::make_shared<State>();
-  if (!ctx.dirs.app_log.empty()) st->file = (fs::u8path(ctx.dirs.app_log) / "app.log").u8string();
-  rt.register_op("log.write", {}, [&rt, st](Request &r) {
+  std::string file;
+  if (!ctx.dirs.app_log.empty()) file = (fs::u8path(ctx.dirs.app_log) / "app.log").u8string();
+  rt.register_op("log.write", {}, [&rt, file](Request &r) {
     const json::Value *fields = r.args.get("fields");
     if (fields && !fields->is_object()) {
       r.responder.respond(Result::error(code::kInvalidArgument, "params.fields: expected an object"));
       return;
     }
-    auto now = std::chrono::system_clock::now();
-    std::time_t t = std::chrono::system_clock::to_time_t(now);
-    int ms = static_cast<int>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000);
-    std::tm tm{};
-#if defined(_WIN32)
-    gmtime_s(&tm, &t);
-#else
-    gmtime_r(&t, &tm);
-#endif
-    char ts[64];
-    std::snprintf(ts, sizeof ts, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
-                  tm.tm_hour, tm.tm_min, tm.tm_sec, ms);
     json::Value o = json::Value::object();
-    o.set("ts", json::Value::string(ts));
+    o.set("ts", json::Value::string(log_timestamp()));
     o.set("level", *r.args.get("level"));
     o.set("message", *r.args.get("message"));
     if (auto info = rt.window_info(r.window_id)) o.set("window", json::Value::string(info->label));
@@ -878,15 +877,15 @@ void register_log(Runtime &rt, StdContext &ctx) {
       return;
     }
     std::fwrite(line.data(), 1, line.size(), stderr);
-    if (st->file.empty()) {
+    if (file.empty()) {
       r.responder.respond(Result::ok());
       return;
     }
     Responder resp = r.responder;
-    bool queued = rt.submit([st, line, resp] {
-      std::lock_guard<std::mutex> lock(st->mu);
+    bool queued = rt.submit([file, line, resp] {
+      safety::MutexLock lock(log_mutex());
       std::error_code ec;
-      fs::path p = fs::u8path(st->file);
+      fs::path p = fs::u8path(file);
       fs::create_directories(p.parent_path(), ec);
       if (fs::file_size(p, ec) + line.size() > (4u << 20) && !ec) {
         fs::path old = p;
@@ -894,7 +893,7 @@ void register_log(Runtime &rt, StdContext &ctx) {
         fs::rename(p, old, ec);
       }
       File f;
-      if (int e = open_file(st->file, true, true, false, f)) return resp.respond(io_error("log open", e));
+      if (int e = open_file(file, true, true, false, f)) return resp.respond(io_error("log open", e));
       if (int e = write_fd(f.fd, line)) return resp.respond(io_error("log write", e));
       resp.respond(Result::ok());
     });

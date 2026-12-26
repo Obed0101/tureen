@@ -1,19 +1,26 @@
 // dialog, clipboard, shell, notification, menu, dragdrop, tray, deeplink and
 // http: modules that call the platform layer (include/tureen/pal_modules.h).
-#include <cstring>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <set>
+#include <string_view>
 
+#include "../safety/checked.h"
+#include "../safety/byte_view.h"
+#include "../safety/callback_context.h"
 #include "std_modules.h"
 #include "tureen/pal_modules.h"
 
 namespace tureen::mod {
 
+using namespace std::string_view_literals;
+
 bool bounded_tray_png(std::string_view bytes) {
-  constexpr char header[] = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
-  if (bytes.size() < 33 || bytes.size() > (1u << 20) || std::memcmp(bytes.data(), header, sizeof(header) - 1))
-    return false;
+  constexpr std::string_view header = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR"sv;
+  if (bytes.size() < 33 || bytes.size() > (1u << 20) || bytes.substr(0, header.size()) != header) return false;
   auto dimension = [&](size_t pos) {
     uint32_t n = 0;
     for (size_t i = pos; i < pos + 4; ++i) n = (n << 8) | static_cast<unsigned char>(bytes[i]);
@@ -22,11 +29,40 @@ bool bounded_tray_png(std::string_view bytes) {
   return dimension(16) && dimension(20);
 }
 
+// ---- the C ABI of the PAL ----
+
+// Bytes that the PAL passes as a pointer and a length. nullopt for a null
+// pointer with a nonzero length.
+std::optional<std::string_view> abi_bytes(const uint8_t *p, size_t n) {
+  if (n == 0) return std::string_view();
+  if (p == nullptr) return std::nullopt;
+  return safety::pal_bytes(p, n);
+}
+
+// Strings that the PAL or main passes as a pointer and a count. nullopt for a null
+// pointer with a nonzero count.
+std::optional<safety::Span<const char *const>> abi_strings(const char *const *p, size_t n) {
+  if (n == 0) return safety::Span<const char *const>();
+  if (p == nullptr) return std::nullopt;
+  // SAFETY: the PAL contract (include/tureen/pal_modules.h) and main's
+  // argc/argv guarantee n entries for the duration of the call.
+  TUREEN_UNSAFE_BEGIN("pointer and count from the PAL C ABI");
+  return safety::Span<const char *const>::from_raw(p, n);
+  TUREEN_UNSAFE_END();
+}
+
 namespace {
 
 // Operations that wait for the user, or that carry their own timeout, get a
 // call timeout longer than the 30 s default.
 constexpr OpOptions kInteractive{false, 3600000};
+
+using safety::pal_data;
+
+using safety::callback::forget;
+using safety::callback::park;
+using safety::callback::peek;
+using safety::callback::unpark;
 
 Result unsupported(const char *what) {
   return Result::error(code::kUnsupported, std::string(what) + " is not available on this platform");
@@ -246,23 +282,24 @@ void collect_menu_ids(const std::vector<MenuNode> &nodes, const MenuNode *skip, 
 // ---- base64 for http responseType "base64" ----
 
 std::string base64(std::string_view in) {
-  static const char *k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  constexpr std::string_view k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   std::string out;
-  out.reserve((in.size() + 2) / 3 * 4);
+  const size_t groups = in.size() / 3 + (in.size() % 3 != 0);
+  if (groups <= out.max_size() / 4) out.reserve(groups * 4);
   size_t i = 0;
-  for (; i + 2 < in.size(); i += 3) {
+  for (; in.size() - i >= 3; i += 3) {
     uint32_t v = (uint8_t(in[i]) << 16) | (uint8_t(in[i + 1]) << 8) | uint8_t(in[i + 2]);
     out += k[v >> 18];
     out += k[(v >> 12) & 63];
     out += k[(v >> 6) & 63];
     out += k[v & 63];
   }
-  if (i + 1 == in.size()) {
+  if (in.size() - i == 1) {
     uint32_t v = uint8_t(in[i]) << 16;
     out += k[v >> 18];
     out += k[(v >> 12) & 63];
     out += "==";
-  } else if (i + 2 == in.size()) {
+  } else if (in.size() - i == 2) {
     uint32_t v = (uint8_t(in[i]) << 16) | (uint8_t(in[i + 1]) << 8);
     out += k[v >> 18];
     out += k[(v >> 12) & 63];
@@ -333,6 +370,8 @@ bool scoped_url(const std::string &url) {
 // ---- state shared with the PAL callbacks ----
 
 struct Desktop {
+  // The runtime owns the handlers that keep this object alive, so rt
+  // outlives it; ~Desktop unregisters the PAL callbacks that use it.
   Runtime *rt = nullptr;
   StdContext *ctx = nullptr;
   std::set<uint64_t> drop_windows;
@@ -341,9 +380,20 @@ struct Desktop {
   std::map<uint64_t, uint64_t> notifications;  // notification id -> window id
   uint64_t tray_owner = 0;
   std::map<uint64_t, std::vector<MenuNode>> menus;  // window -> parsed menu bar
+  // The context of the PAL module callbacks.
+  safety::Handle<std::weak_ptr<Desktop>> self;
 
-  ~Desktop() { tureen_pal_set_module_callbacks(nullptr); }
+  ~Desktop() {
+    tureen_pal_set_module_callbacks(nullptr);
+    forget(self);
+  }
 };
+
+// The Desktop a module callback belongs to, or null once it is gone.
+std::shared_ptr<Desktop> desktop_of(void *ctx) {
+  std::optional<std::weak_ptr<Desktop>> d = peek<std::weak_ptr<Desktop>>(ctx);
+  return d ? d->lock() : nullptr;
+}
 
 json::Value id_payload(const char *id) {
   json::Value p = json::Value::object();
@@ -372,8 +422,11 @@ bool drag_allowed(Desktop *ds, uint64_t wid) {
 // scope. Enter and over never add a grant; only a drop is consent.
 json::Value drag_paths(Desktop *ds, uint64_t wid, const char *const *paths, size_t count) {
   json::Value list = json::Value::array();
-  for (size_t i = 0; i < count && i < 4096; i++) {
-    auto p = resolve_path(paths[i] ? paths[i] : "");
+  auto entries = abi_strings(paths, count);
+  if (!entries) return list;
+  for (size_t i = 0; i < entries->size() && i < 4096; i++) {
+    const char *entry = safety::at(*entries, i);
+    auto p = resolve_path(entry ? entry : "");
     if (!p) continue;
     if (ds->rt->check_scope(wid, "fs:read", "fs", "path", *p).allowed) list.push(json::Value::string(*p));
   }
@@ -397,11 +450,12 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
   // directory as the program overrides. Load before any window exists.
   rt.configure_grant_store(ctx.dirs.app_data, ctx.app.id,
                            [&ctx](const char *level, const std::string &message) { app_log(ctx, level, message); });
+  d->self = park(std::weak_ptr<Desktop>(d));
   tureen_pal_module_callbacks cb{};
-  cb.ctx = d.get();
+  cb.ctx = d->self.valid() ? d->self.to_context() : nullptr;
   cb.on_menu = [](void *c, tureen_window *w, const char *id) {
-    auto *ds = static_cast<Desktop *>(c);
-    if (!id || !*id) return;
+    std::shared_ptr<Desktop> ds = desktop_of(c);
+    if (!ds || !id || !*id) return;
     if (w) {
       if (uint64_t wid = ds->rt->window_id_of(w)) ds->rt->emit(wid, "menu.click", id_payload(id), true);
     } else if (ds->tray_owner && ds->rt->window_info(ds->tray_owner)) {
@@ -409,12 +463,13 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
     }
   };
   cb.on_tray_click = [](void *c) {
-    auto *ds = static_cast<Desktop *>(c);
-    if (ds->tray_owner && ds->rt->window_info(ds->tray_owner))
+    std::shared_ptr<Desktop> ds = desktop_of(c);
+    if (ds && ds->tray_owner && ds->rt->window_info(ds->tray_owner))
       ds->rt->emit(ds->tray_owner, "tray.click", json::Value::object(), true);
   };
   cb.on_notification_click = [](void *c, uint64_t id) {
-    auto *ds = static_cast<Desktop *>(c);
+    std::shared_ptr<Desktop> ds = desktop_of(c);
+    if (!ds) return;
     auto it = ds->notifications.find(id);
     if (it == ds->notifications.end() || !ds->rt->window_info(it->second)) return;
     json::Value p = json::Value::object();
@@ -422,9 +477,11 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
     ds->rt->emit(it->second, "notification.click", p, true);
   };
   cb.on_drop = [](void *c, tureen_window *w, const char *const *paths, size_t count) {
-    auto *ds = static_cast<Desktop *>(c);
+    std::shared_ptr<Desktop> ds = desktop_of(c);
+    if (!ds) return;
+    std::optional<safety::Span<const char *const>> dropped = abi_strings(paths, count);
     uint64_t wid = ds->rt->window_id_of(w);
-    if (!drag_allowed(ds, wid)) return;
+    if (!dropped || !drag_allowed(ds.get(), wid)) return;
     std::string grant = ds->drop_grants.count(wid) ? ds->drop_grants[wid] : "none";
     auto add_grant = [&](const std::string &path, bool folder) {
       if (grant == "session") {
@@ -437,12 +494,13 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
     };
     json::Value list = json::Value::array();
     int64_t denied = 0;
-    for (size_t i = 0; i < count && i < 4096; i++) {
+    for (size_t i = 0; i < dropped->size() && i < 4096; i++) {
       // A dropped path is resolved first: the grant, the scope check and the
       // event all name the canonical path. A path without an allow rule can
       // become a user grant; deny rules, a missing fs:read permission, a
       // reserved path and an invalid path stay withheld and are never granted.
-      auto p = resolve_path(paths[i] ? paths[i] : "");
+      const char *entry = safety::at(*dropped, i);
+      auto p = resolve_path(entry ? entry : "");
       if (!p) {
         denied++;
         continue;
@@ -470,33 +528,36 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
   };
   cb.on_drag_enter = [](void *c, tureen_window *w, const char *const *paths, size_t count, int has_position, int x,
                         int y) {
-    auto *ds = static_cast<Desktop *>(c);
+    auto ds = desktop_of(c);
+    if (!ds) return;
     uint64_t wid = ds->rt->window_id_of(w);
-    if (!drag_allowed(ds, wid)) return;
+    if (!drag_allowed(ds.get(), wid)) return;
     if (has_position) ds->drag_at[wid] = {x, y};
     json::Value payload = json::Value::object();
-    payload.set("paths", drag_paths(ds, wid, paths, count));
+    payload.set("paths", drag_paths(ds.get(), wid, paths, count));
     if (has_position) put_position({x, y}, payload);
     ds->rt->emit(wid, "dragdrop.enter", payload, true);
   };
   cb.on_drag_over = [](void *c, tureen_window *w, const char *const *paths, size_t count, int has_position, int x,
                        int y) {
-    auto *ds = static_cast<Desktop *>(c);
+    auto ds = desktop_of(c);
+    if (!ds) return;
     uint64_t wid = ds->rt->window_id_of(w);
-    if (!drag_allowed(ds, wid)) return;
+    if (!drag_allowed(ds.get(), wid)) return;
     if (has_position) ds->drag_at[wid] = {x, y};
     json::Value payload = json::Value::object();
-    payload.set("paths", drag_paths(ds, wid, paths, count));
+    payload.set("paths", drag_paths(ds.get(), wid, paths, count));
     if (has_position) put_position({x, y}, payload);
     ds->rt->emit(wid, "dragdrop.over", payload, true);
   };
   cb.on_drag_leave = [](void *c, tureen_window *w, const char *const *paths, size_t count, int has_position, int x,
                         int y) {
-    auto *ds = static_cast<Desktop *>(c);
+    auto ds = desktop_of(c);
+    if (!ds) return;
     uint64_t wid = ds->rt->window_id_of(w);
-    if (!drag_allowed(ds, wid)) return;
+    if (!drag_allowed(ds.get(), wid)) return;
     json::Value payload = json::Value::object();
-    payload.set("paths", drag_paths(ds, wid, paths, count));
+    payload.set("paths", drag_paths(ds.get(), wid, paths, count));
     // Leave carries the last known position when the platform reports none.
     if (has_position) put_position({x, y}, payload);
     else if (ds->drag_at.count(wid)) put_position(ds->drag_at[wid], payload);
@@ -538,6 +599,8 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
     }
   };
   struct FileCall {
+    // Used only after resp.cancelled() is false, which also means that the
+    // runtime still exists (callbacks run on the main thread, like ~Runtime).
     Runtime *rt;
     Responder resp;
     uint64_t window;
@@ -558,19 +621,23 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
     dd.default_name = name.empty() ? nullptr : name.c_str();
     dd.filters = fs.filters.data();
     dd.filter_count = fs.filters.size();
-    auto *call = new FileCall{&rt, r.responder, r.window_id, mode, bool_arg(r, "persist")};
+    safety::Handle<FileCall> call = park(FileCall{&rt, r.responder, r.window_id, mode, bool_arg(r, "persist")});
+    if (!call.valid()) return r.responder.respond(failed(TUREEN_ERROR, "the file dialog"));
     tureen_status s = tureen_pal_dialog_file(
         w, &dd,
         [](void *c, tureen_status st, const char *const *paths, size_t count) {
-          std::unique_ptr<FileCall> fc(static_cast<FileCall *>(c));
-          if (fc->resp.cancelled()) return;
+          std::optional<FileCall> fc = unpark<FileCall>(c);
+          if (!fc || fc->resp.cancelled()) return;
           if (st != TUREEN_OK) return fc->resp.respond(failed(st, "the file dialog"));
+          std::optional<safety::Span<const char *const>> picked = abi_strings(paths, count);
+          if (!picked) return fc->resp.respond(failed(TUREEN_ERROR, "the file dialog"));
           bool save = fc->mode == TUREEN_DIALOG_SAVE;
           bool folder = fc->mode == TUREEN_DIALOG_OPEN_FOLDER;
           json::Value list = json::Value::array();
           std::string first;
-          for (size_t i = 0; i < count; i++) {
-            auto p = resolve_path(paths[i] ? paths[i] : "");
+          for (size_t i = 0; i < picked->size(); i++) {
+            const char *entry = safety::at(*picked, i);
+            auto p = resolve_path(entry ? entry : "");
             if (!p) continue;
             // The pick widens the fs scope of this window only; deny rules
             // and the missing fs permission still apply. A save pick grants
@@ -600,9 +667,9 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
           if (save) return fc->resp.respond(Result::ok(json::Value::string(first)));
           fc->resp.respond(Result::ok(std::move(list)));
         },
-        call);
+        call.to_context());
     if (s != TUREEN_OK) {
-      delete call;
+      forget(call);
       r.responder.respond(failed(s, "the file dialog"));
     }
   };
@@ -621,18 +688,20 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
       Responder resp;
       bool confirm;
     };
-    auto *call = new Call{r.responder, confirm};
+    safety::Handle<Call> call = park(Call{r.responder, confirm});
+    if (!call.valid()) return r.responder.respond(failed(TUREEN_ERROR, "the message dialog"));
     std::string title = str_arg(r, "title");
     tureen_status s = tureen_pal_dialog_message(
         w, title.empty() ? nullptr : title.c_str(), r.args.get("message")->text().c_str(), k, confirm,
         [](void *c, tureen_status st, int answer) {
-          std::unique_ptr<Call> mc(static_cast<Call *>(c));
+          std::optional<Call> mc = unpark<Call>(c);
+          if (!mc) return;
           if (st != TUREEN_OK) return mc->resp.respond(failed(st, "the message dialog"));
           mc->resp.respond(Result::ok(mc->confirm ? json::Value::boolean(answer != 0) : json::Value()));
         },
-        call);
+        call.to_context());
     if (s != TUREEN_OK) {
-      delete call;
+      forget(call);
       r.responder.respond(failed(s, "the message dialog"));
     }
   };
@@ -674,22 +743,26 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
       Responder resp;
       tureen_clip_kind kind;
     };
-    auto *call = new Call{r.responder, kind};
+    safety::Handle<Call> call = park(Call{r.responder, kind});
+    if (!call.valid()) return r.responder.respond(failed(TUREEN_ERROR, "the clipboard"));
     tureen_status s = tureen_pal_clipboard_read(
         kind,
         [](void *c, tureen_status st, const uint8_t *data, size_t len) {
-          std::unique_ptr<Call> cc(static_cast<Call *>(c));
+          std::optional<Call> cc = unpark<Call>(c);
+          if (!cc) return;
           if (st != TUREEN_OK) return cc->resp.respond(failed(st, "the clipboard"));
           if (cc->resp.cancelled()) return;
           if (len > (64u << 20)) return cc->resp.respond(Result::error(code::kLimit, "clipboard exceeds 64 MiB"));
-          std::string bytes(reinterpret_cast<const char *>(data ? data : reinterpret_cast<const uint8_t *>("")), len);
+          std::optional<std::string_view> view = abi_bytes(data, len);
+          if (!view) return cc->resp.respond(failed(TUREEN_ERROR, "the clipboard"));
+          std::string bytes(*view);
           if (cc->kind == TUREEN_CLIP_PNG) return cc->resp.respond(Result::binary(std::move(bytes)));
           if (!valid_utf8_bytes(bytes)) bytes.clear();  // not text we can hand to JSON
           cc->resp.respond(Result::ok(json::Value::string(std::move(bytes))));
         },
-        call);
+        call.to_context());
     if (s != TUREEN_OK) {
-      delete call;
+      forget(call);
       r.responder.respond(failed(s, "the clipboard"));
     }
   };
@@ -697,8 +770,7 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
   rt.register_op("clipboard.readHtml", {}, [clip_read](Request &r) { clip_read(r, TUREEN_CLIP_HTML); });
   rt.register_op("clipboard.readImage", {}, [clip_read](Request &r) { clip_read(r, TUREEN_CLIP_PNG); });
   auto clip_write = [](Request &r, tureen_clip_kind kind, const std::string &data, const char *alt) {
-    tureen_status s =
-        tureen_pal_clipboard_write(kind, reinterpret_cast<const uint8_t *>(data.data()), data.size(), alt);
+    tureen_status s = tureen_pal_clipboard_write(kind, pal_data(data), data.size(), alt);
     r.responder.respond(s == TUREEN_OK ? Result::ok() : failed(s, "the clipboard"));
   };
   rt.register_op("clipboard.writeText", {}, [clip_write](Request &r) {
@@ -709,8 +781,8 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
     clip_write(r, TUREEN_CLIP_HTML, r.args.get("html")->text(), alt.c_str());
   });
   rt.register_op("clipboard.writeImage", {}, [clip_write](Request &r) {
-    static const char kPng[] = "\x89PNG\r\n\x1a\n";
-    if (r.body.size() < 8 || std::memcmp(r.body.data(), kPng, 8) != 0)
+    constexpr std::string_view kPng = "\x89PNG\r\n\x1a\n"sv;
+    if (r.body.substr(0, kPng.size()) != kPng)
       return r.responder.respond(Result::error(code::kInvalidArgument, "the image must be PNG bytes"));
     clip_write(r, TUREEN_CLIP_PNG, std::string(r.body), nullptr);
   });
@@ -738,9 +810,8 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
       return r.responder.respond(Result::error(code::kInvalidArgument, "pass exactly one of url and path"));
     if (path) return open_existing_path(r, path->text(), false);
     const std::string &text = url->text();
-    static const char *kSchemes[] = {"http://", "https://", "mailto:", "file://"};
     bool ok = false;
-    for (const char *s : kSchemes) ok = ok || text.rfind(s, 0) == 0;
+    for (const char *s : {"http://", "https://", "mailto:", "file://"}) ok = ok || text.rfind(s, 0) == 0;
     if (!ok || !scoped_url(text))
       return r.responder.respond(
           Result::error(code::kInvalidArgument, "url: only http, https, mailto and file URLs are opened"));
@@ -880,17 +951,19 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
       Responder resp;
       std::unique_ptr<MenuTree> tree;
     };
-    auto *call = new Call{r.responder, std::move(t)};
+    safety::Handle<Call> call = park(Call{r.responder, std::move(t)});
+    if (!call.valid()) return r.responder.respond(failed(TUREEN_ERROR, "context menus"));
     tureen_status s = tureen_pal_window_popup_menu(
         w, items->data(), items->size(),
         [](void *c, tureen_status st, const char *id) {
-          std::unique_ptr<Call> pc(static_cast<Call *>(c));
+          std::optional<Call> pc = unpark<Call>(c);
+          if (!pc) return;
           if (st != TUREEN_OK) return pc->resp.respond(failed(st, "context menus"));
           pc->resp.respond(Result::ok(json::Value::string(id ? id : "")));
         },
-        call);
+        call.to_context());
     if (s != TUREEN_OK) {
-      delete call;
+      forget(call);
       r.responder.respond(failed(s, "context menus"));
     }
   });
@@ -938,7 +1011,7 @@ void register_desktop(Runtime &rt, StdContext &ctx, Profile profile) {
       return r.responder.respond(Result::error(code::kInvalidArgument, error));
     std::string tooltip = str_arg(r, "tooltip");
     tureen_status s = tureen_pal_tray_set(tooltip.c_str(),
-                                          r.body.empty() ? nullptr : reinterpret_cast<const uint8_t *>(r.body.data()),
+                                          r.body.empty() ? nullptr : pal_data(r.body),
                                           r.body.size(), items->data(), items->size());
     if (s != TUREEN_OK) return r.responder.respond(failed(s, "the tray"));
     d->tray_owner = r.window_id;
@@ -984,6 +1057,8 @@ void register_http(Runtime &rt, StdContext &) {
       }
     }
     struct Call {
+      // Used only after resp.cancelled() is false, which also means that the
+      // runtime still exists (callbacks run on the main thread, like ~Runtime).
       Runtime *rt;
       Responder resp;
       uint64_t window;
@@ -1017,23 +1092,25 @@ void register_http(Runtime &rt, StdContext &) {
         req.method = c->method.c_str();
         req.url = c->url.c_str();
         req.headers = c->headers.empty() ? nullptr : c->headers.c_str();
-        req.body = reinterpret_cast<const uint8_t *>(c->body.data());
+        req.body = pal_data(c->body);
         req.body_len = c->body.size();
         int64_t left = c->timeout_ms - (tureen_pal_now_ns() / 1000000 - c->started_ms);
         if (left <= 0) return c->resp.respond(Result::error(code::kTimeout, "timed out"));
         req.timeout_ms = static_cast<uint32_t>(left);
         req.max_bytes = c->max_bytes;
-        auto *holder = new std::shared_ptr<Call>(c);
-        c->handle = tureen_pal_http_request(&req, &Step::done, holder);
+        safety::Handle<std::shared_ptr<Call>> holder = park(c);
+        if (!holder.valid()) return c->resp.respond(failed(TUREEN_ERROR, "http"));
+        c->handle = tureen_pal_http_request(&req, &Step::done, holder.to_context());
         if (!c->handle) {
-          delete holder;
+          forget(holder);
           c->resp.respond(unsupported("http"));
         } else c->resp.on_cancel([handle = c->handle] { tureen_pal_http_cancel(handle); });
       }
       static void done(void *ctx, tureen_status st, int status, const char *hdrs, const uint8_t *body, size_t len,
                        const char *error) {
-        std::unique_ptr<std::shared_ptr<Call>> holder(static_cast<std::shared_ptr<Call> *>(ctx));
-        std::shared_ptr<Call> c = *holder;
+        std::optional<std::shared_ptr<Call>> holder = unpark<std::shared_ptr<Call>>(ctx);
+        if (!holder || !*holder) return;
+        std::shared_ptr<Call> c = std::move(*holder);
         if (c->resp.cancelled()) return c->resp.respond(Result::error(code::kCancelled, "cancelled"));
         if (st != TUREEN_OK) {
           if (st == TUREEN_UNSUPPORTED) return c->resp.respond(unsupported("http"));
@@ -1081,7 +1158,10 @@ void register_http(Runtime &rt, StdContext &) {
           return go(c);
         }
         for (const auto &kv : merged) h.set(kv.first, json::Value::string(kv.second));
-        std::string data(reinterpret_cast<const char *>(body ? body : reinterpret_cast<const uint8_t *>("")), len);
+        if (len > c->max_bytes) return c->resp.respond(Result::error(code::kLimit, "response exceeds maxBytes"));
+        std::optional<std::string_view> received = abi_bytes(body, len);
+        if (!received) return c->resp.respond(Result::error(code::kNetwork, "HTTP request failed"));
+        std::string data(*received);
         if (!c->base64 && !valid_utf8_bytes(data))
           return c->resp.respond(Result::error(code::kInvalidArgument, "the response is not UTF-8 text; use responseType \"base64\""));
         json::Value o = json::Value::object();

@@ -48,7 +48,7 @@ std::optional<std::string> canonical_inside(const std::string &root, const std::
   auto r = real_path(path);
   if (!r) return std::nullopt;
   if (!is_inside(root, *r)) return std::nullopt;
-  return *r;
+  return r;
 }
 
 bool read_regular(const std::string &path, size_t max, std::string &out, std::string &error) {
@@ -75,7 +75,6 @@ bool resolve_package(const std::string &project_canon, const PluginSpec &spec, R
                      std::string &error) {
   out = ResolvedPlugin{};
   out.spec = spec;
-  std::string dir;
   if (!is_dir(join_path(project_canon, spec.path))) {
     error = "plugin \"" + spec.name + "\": path \"" + spec.path + "\" is not a directory";
     return false;
@@ -561,8 +560,8 @@ bool resolve_plugins(const std::string &project, const Manifest &m, std::vector<
     if (perm.size() > 2 && perm.compare(perm.size() - 2, 2, ":*") == 0) {
       std::string mod = perm.substr(0, perm.size() - 2);
       if (plugin_names.count(mod)) return true;
-      for (size_t i = 0; i < ops::kPermissionCount; i++)
-        if (mod == ops::kPermissions[i].module) return true;
+      for (const auto &permission : ops::permissions())
+        if (mod == permission.module) return true;
     }
     return false;
   };
@@ -623,8 +622,8 @@ bool validate_plugin_capabilities(const Manifest &m, const PluginCatalog &cat, s
     if (perm.size() > 2 && perm.compare(perm.size() - 2, 2, ":*") == 0) {
       std::string mod = perm.substr(0, perm.size() - 2);
       if (plugins.count(mod)) return true;
-      for (size_t i = 0; i < ops::kPermissionCount; i++)
-        if (mod == ops::kPermissions[i].module) return true;
+      for (const auto &permission : ops::permissions())
+        if (mod == permission.module) return true;
     }
     return false;
   };

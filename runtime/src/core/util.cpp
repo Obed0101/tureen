@@ -1,4 +1,5 @@
 // URL, path and name helpers used by the scheme handler and the bridge.
+#include <array>
 #include <cstring>
 
 #include "runtime.h"
@@ -63,7 +64,7 @@ std::optional<std::string> normalize_asset_path(std::string_view path) {
   while (i <= p.size()) {
     size_t j = p.find('/', i);
     if (j == std::string::npos) j = p.size();
-    std::string_view seg(p.data() + i, j - i);
+    const auto seg = std::string_view(p).substr(i, j - i);
     if (seg == "..") return std::nullopt;
     if (!seg.empty() && seg != ".") {
       for (char c : seg)
@@ -110,7 +111,7 @@ const char *mime_for_path(std::string_view path) {
   struct M {
     const char *ext, *mime;
   };
-  static const M kTable[] = {
+  static constexpr std::array<M, 33> kTable{{
       {"html", "text/html"},       {"js", "text/javascript"},    {"mjs", "text/javascript"},
       {"css", "text/css"},         {"json", "application/json"}, {"svg", "image/svg+xml"},
       {"png", "image/png"},        {"jpg", "image/jpeg"},        {"jpeg", "image/jpeg"},
@@ -122,7 +123,7 @@ const char *mime_for_path(std::string_view path) {
       {"m4a", "audio/mp4"},        {"aac", "audio/aac"},         {"ogg", "audio/ogg"},
       {"oga", "audio/ogg"},        {"opus", "audio/ogg"},        {"flac", "audio/flac"},
       {"mov", "video/quicktime"},  {"m4v", "video/mp4"},         {"mkv", "video/x-matroska"},
-  };
+  }};
   for (const auto &m : kTable)
     if (ext == m.ext) return m.mime;
   return "application/octet-stream";

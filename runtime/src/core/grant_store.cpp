@@ -2,6 +2,7 @@
 #include "grant_store.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
@@ -193,7 +194,8 @@ namespace {
 int write_all(int fd, std::string_view data) {
   size_t off = 0;
   while (off < data.size()) {
-    ssize_t n = ::write(fd, data.data() + off, data.size() - off);
+    const auto tail = data.substr(off);
+    ssize_t n = ::write(fd, tail.data(), tail.size());
     if (n < 0 && errno == EINTR) continue;
     if (n <= 0) return n == 0 ? EIO : errno;
     off += static_cast<size_t>(n);
@@ -232,9 +234,9 @@ int load_file(const std::string &dir, std::string_view app_id, std::vector<Entry
   // failure is not fatal, because the directory still keeps it private.
   if ((st.st_mode & 0777) != 0600) ::fchmod(fd, 0600);
   std::string text;
-  char buf[65536];
+  std::array<char, 65536> buf;
   for (;;) {
-    ssize_t n = ::read(fd, buf, sizeof buf);
+    ssize_t n = ::read(fd, buf.data(), buf.size());
     if (n < 0 && errno == EINTR) continue;
     if (n < 0) {
       int e = errno;
@@ -243,7 +245,7 @@ int load_file(const std::string &dir, std::string_view app_id, std::vector<Entry
       return e;
     }
     if (n == 0) break;
-    text.append(buf, static_cast<size_t>(n));
+    text.append(buf.data(), static_cast<size_t>(n));
     if (text.size() > kMaxBytes) {
       ::close(fd);
       why = "larger than 1 MiB";

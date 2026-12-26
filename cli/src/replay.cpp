@@ -69,7 +69,9 @@ std::string export_test(const Value &v) {
     while (next < limit) js += "  await expect(app.ipc).toHaveCalled(" + json::write(*calls[next++].get("op")) + ");\n";
   };
   for (const auto &input : v.get("inputs")->items()) {
-    observed(static_cast<size_t>(*input.get("afterCalls")->as_int()));
+    const auto after = input.get("afterCalls")->as_int();
+    if (!after) return {};
+    observed(static_cast<size_t>(*after));
     const auto &loc = *input.get("locator");
     const auto &by = loc.get("by")->text();
     js += "  await win." + std::string(locator_method(by)) + "(" + json::write(*loc.get("value"));

@@ -3,6 +3,8 @@
 #include "manifest.h"
 
 #include <algorithm>
+#include <array>
+#include <initializer_list>
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
@@ -45,7 +47,7 @@ size_t line_of(const S &text, const S &needle) {
   size_t at = needle.empty() ? S::npos : text.find(needle);
   return at==S::npos ? 0 : 1+std::count(text.begin(),text.begin()+static_cast<std::ptrdiff_t>(at),'\n');
 }
-const char *kSkip[] = {".git","node_modules","target","dist","build",".tureen","tureen-shim","tureen-port",".svelte-kit"};
+constexpr std::array kSkip = {".git","node_modules","target","dist","build",".tureen","tureen-shim","tureen-port",".svelte-kit"};
 
 struct Project {
   fs::path root;
@@ -57,7 +59,10 @@ struct Project {
     if (!files.count(path) || !fs::is_regular_file(fs::symlink_status(f)) || fs::file_size(f) > (1u<<20))
       throw std::runtime_error(path.generic_string()+": missing, linked or larger than 1 MiB");
     auto data = read_file(f.string(),1u<<20);
-    if (!data || !json::valid_utf8(*data) || data->find('\0')!=S::npos || (bytes += data->size()) > (32u<<20))
+    if (!data || !json::valid_utf8(*data) || data->find('\0')!=S::npos)
+      throw std::runtime_error(path.generic_string()+": unreadable, non-text or project exceeds 32 MiB");
+    bytes += data->size();
+    if (bytes > (32u<<20))
       throw std::runtime_error(path.generic_string()+": unreadable, non-text or project exceeds 32 MiB");
     return *data;
   }
@@ -383,7 +388,7 @@ bool glob_path(const S &p) { return p.find_first_of("*?[") != S::npos; }
 // that starts like a Rust target architecture is treated as one, so sidecar
 // "video" does not claim "video-tools-aarch64-apple-darwin".
 bool triple_suffix(const S &s) {
-  static const char *arch[] = {"aarch64", "x86_64", "i686", "i586", "arm", "armv7", "thumbv7",
+  static constexpr std::array arch = {"aarch64", "x86_64", "i686", "i586", "arm", "armv7", "thumbv7",
                                "universal", "wasm32", "riscv64", "powerpc64", "s390x", "sparc64",
                                "loongarch64", "mips64"};
   for (const char *a : arch) {
@@ -646,7 +651,7 @@ void tauri_bundle(Project &pr, Analysis &a, const Config &c, const S &text, V &m
   if (!out.fields().empty()) manifest.set("bundle", out);
 }
 
-const char *kVite[] = {"vite.config.ts","vite.config.mts","vite.config.js","vite.config.mjs"};
+constexpr std::array kVite = {"vite.config.ts","vite.config.mts","vite.config.js","vite.config.mjs"};
 S vite_config(const Project &pr) {
   for (auto *f:kVite) if (pr.has(f)) return f;
   return {};
@@ -669,12 +674,14 @@ bool known_window_option(const S &k) {
 // runtime restores native geometry.
 bool window_state_plugin(Project &pr, const Config &c) {
   fs::path cargo = c.base/"Cargo.toml";
-  if (pr.has(cargo)) {
+  auto cargo_has_plugin = [&] {
     try {
-      if (pr.read(cargo).find("tauri-plugin-window-state") != S::npos) return true;
+      return pr.read(cargo).find("tauri-plugin-window-state") != S::npos;
     } catch (const std::runtime_error &) {
+      return false;
     }
-  }
+  };
+  if (pr.has(cargo) && cargo_has_plugin()) return true;
   if (field(c.cfg,"plugins").get("window-state")) return true;
   auto from_cap = [](const V &cap) {
     for (const auto &p : field(cap,"permissions").items()) {
@@ -688,6 +695,7 @@ bool window_state_plugin(Project &pr, const Config &c) {
     try {
       if (from_cap(pr.object(f))) return true;
     } catch (const std::runtime_error &) {
+      continue;
     }
   }
   for (const auto &x : field(field(field(c.cfg,"app"),"security"),"capabilities").items())
@@ -912,9 +920,11 @@ void tauri(Project &pr, Analysis &a, const Config &c, V &app, V &manifest, Front
         auto y=field(kv.second,"y").is_number()?field(kv.second,"y").as_int():std::nullopt;
         bool shape=kv.second.is_object();
         for (auto &f:kv.second.fields()) if (f.first!="x" && f.first!="y") shape=false;
-        if (shape && x && y && *x>=0 && *x<=1024 && *y>=0 && *y<=1024)
-          win.set("trafficLightPosition",record({{"x",num(static_cast<size_t>(*x))},
-                                                 {"y",num(static_cast<size_t>(*y))}}));
+        // value_or keeps GCC from flagging the optional payload as maybe-uninitialized.
+        auto xv=x.value_or(-1), yv=y.value_or(-1);
+        if (shape && xv>=0 && xv<=1024 && yv>=0 && yv<=1024)
+          win.set("trafficLightPosition",record({{"x",num(static_cast<size_t>(xv))},
+                                                 {"y",num(static_cast<size_t>(yv))}}));
         else project(a,file,wl,"window.trafficLightPosition","manual",
                      "Expected an object with integer x and y from 0 to 1024; not copied.");
       } else if (kv.first!="label") {
@@ -1634,7 +1644,7 @@ int port_report(Project &pr, const S &module, bool machine) {
   S text = "# Tauri port report\n\nModule for app operations: " + b.module + "\n\n";
   for (const char *st : {"mapped", "partial", "manual", "not-implemented", "n.a."})
     text += "    " + S(st) + ": " + field(field(out,"summary"),S(st)).text() + "\n";
-  static const std::pair<const char *, const char *> titles[] = {
+  static const std::initializer_list<std::pair<const char *, const char *>> titles = {
       {"commands","Commands"},{"invokes","Invoke calls"},{"events","Events"},{"plugins","Plugins"},{"capabilities","Capabilities"},
       {"frontend","Frontend imports"},{"native","Native Rust"},{"project","Project and configuration"}};
   for (auto &[key, title] : titles) {
@@ -1967,11 +1977,12 @@ int migrate_main(const std::vector<std::string> &argv) {
   auto args=parse_args(argv,{"--write","--json","--help","--report","--stubs","--check"},{"--from","--module"},error);
   if (args && args->has("--help")) { std::puts(usage.c_str()); return kOk; }
   bool machine=std::find(argv.begin(),argv.end(),"--json")!=argv.end();
-  if (!args || args->positional.size()!=1 || !oneof(args->get("--from").value_or(""),{"tauri","electron"}))
+  const S from = args ? args->get("--from").value_or("") : "";
+  if (!args || args->positional.size()!=1 || !oneof(from,{"tauri","electron"}))
     return report({"E_USAGE",error.empty()?usage:error,usage,kUsage},machine);
   bool port=args->has("--report")||args->has("--stubs");
   S module=args->get("--module").value_or("");
-  if ((port || args->has("--check")) && *args->get("--from")!="tauri")
+  if ((port || args->has("--check")) && from!="tauri")
     return report({"E_USAGE","--report, --stubs and --check need --from tauri",usage,kUsage},machine);
   if (args->has("--report") && (args->has("--stubs") || args->has("--write")))
     return report({"E_USAGE","--report is read-only: do not combine it with --stubs or --write",usage,kUsage},machine);
@@ -1988,7 +1999,7 @@ int migrate_main(const std::vector<std::string> &argv) {
     pr.root=fs::canonical(args->positional[0]);
     if (args->has("--report")) return port_report(pr,module,args->has("--json"));
     if (args->has("--check")) return check(pr,module,args->has("--json"));
-    return migrate(pr,*args->get("--from"),args->has("--write"),args->has("--json"),args->has("--stubs"),module);
+    return migrate(pr,from,args->has("--write"),args->has("--json"),args->has("--stubs"),module);
   } catch (const std::exception &e) {
     return report({"E_MIGRATE",e.what(),"Review the project and the migration guide.",kConfig},args->has("--json"));
   }

@@ -9,15 +9,27 @@
 
 namespace tureen::ops {
 
+template <class T>
+static safety::Span<const T> table(const T *entries, size_t count) {
+  // SAFETY: opgen emits arrays with their counts. Compiled plugin schemas
+  // borrow immutable rows whose owner stays live throughout validation.
+  TUREEN_UNSAFE_BEGIN("operation metadata and schema rows");
+  return safety::Span<const T>::from_raw(entries, count);
+  TUREEN_UNSAFE_END();
+}
+
+safety::Span<const OpSpec> operations() { return table(&kOps[0], kOpCount); }
+safety::Span<const PermissionSpec> permissions() { return table(&kPermissions[0], kPermissionCount); }
+
 const OpSpec *find(std::string_view op) {
-  for (size_t i = 0; i < kOpCount; i++)
-    if (op == kOps[i].op) return &kOps[i];
+  for (const auto &entry : operations())
+    if (op == entry.op) return &entry;
   return nullptr;
 }
 
 const PermissionSpec *find_permission(std::string_view name) {
-  for (size_t i = 0; i < kPermissionCount; i++)
-    if (name == kPermissions[i].name) return &kPermissions[i];
+  for (const auto &entry : permissions())
+    if (name == entry.name) return &entry;
   return nullptr;
 }
 
@@ -25,8 +37,8 @@ bool known_permission(std::string_view name, const std::vector<std::string> *plu
   if (find_permission(name)) return true;
   if (name.size() > 2 && name.compare(name.size() - 2, 2, ":*") == 0) {
     std::string_view module = name.substr(0, name.size() - 2);
-    for (size_t i = 0; i < kPermissionCount; i++)
-      if (module == kPermissions[i].module) return true;
+    for (const auto &entry : permissions())
+      if (module == entry.module) return true;
     if (plugin_names)
       for (const auto &p : *plugin_names)
         if (module == p) return true;
@@ -171,10 +183,15 @@ std::optional<std::string> validate(const Schema &s, const json::Value &v, const
       if (s.max_length && t.size() > s.max_length)
         return where + ": longer than " + std::to_string(s.max_length) + " bytes";
       if (s.enum_count) {
-        for (size_t i = 0; i < s.enum_count; i++)
-          if (t == s.enum_values[i]) return std::nullopt;
+        const auto values = table(s.enum_values, s.enum_count);
+        for (const char *value : values)
+          if (t == value) return std::nullopt;
         std::string m = where + ": must be one of";
-        for (size_t i = 0; i < s.enum_count; i++) m += std::string(i ? ", " : " ") + s.enum_values[i];
+        const char *separator = " ";
+        for (const char *value : values) {
+          m.append(separator).append(value);
+          separator = ", ";
+        }
         return m;
       }
       if (s.format && !check_format(s.format, t)) return where + ": not a valid " + s.format;
@@ -197,10 +214,11 @@ std::optional<std::string> validate(const Schema &s, const json::Value &v, const
       if (!v.is_object()) return expected(type_name(Type::Object));
       if (s.max_properties && v.fields().size() > s.max_properties)
         return where + ": more than " + std::to_string(s.max_properties) + " properties";
+      const auto fields = table(s.fields, s.field_count);
       for (const auto &kv : v.fields()) {
         const Field *f = nullptr;
-        for (size_t i = 0; i < s.field_count; i++)
-          if (kv.first == s.fields[i].name) f = &s.fields[i];
+        for (const auto &field : fields)
+          if (kv.first == field.name) f = &field;
         if (!f) {
           if (!s.additional) return where + "." + kv.first + ": unknown property";
           if (auto e = validate(*s.additional, kv.second, where + "." + kv.first)) return e;
@@ -208,9 +226,9 @@ std::optional<std::string> validate(const Schema &s, const json::Value &v, const
         }
         if (auto e = validate(*f->schema, kv.second, where + "." + kv.first)) return e;
       }
-      for (size_t i = 0; i < s.field_count; i++)
-        if (s.fields[i].required && !v.get(s.fields[i].name))
-          return where + "." + s.fields[i].name + ": required";
+      for (const auto &field : fields)
+        if (field.required && !v.get(field.name))
+          return where + "." + field.name + ": required";
       return std::nullopt;
     }
   }

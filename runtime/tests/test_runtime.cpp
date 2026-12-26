@@ -739,6 +739,34 @@ TEST(dev_origin) {
   CHECK(!fake::navigate_allowed(f.w, "http://127.0.0.1:5173.evil/"));
 }
 
+TEST(discarded_main_task_releases_captures_without_running) {
+  fake::reset();
+  auto value = std::make_shared<int>(0);
+  std::weak_ptr<int> weak = value;
+  bool ran = false;
+  CHECK(!Runtime::post_main({}));
+  CHECK(Runtime::post_main([value, &ran] { ++*value; ran = true; }));
+  value.reset();
+  CHECK(!weak.expired());
+  fake::reset();
+  CHECK(weak.expired());
+  fake::drain_once(0);
+  CHECK(!ran);
+}
+
+TEST(snapshot_rejects_replayed_completions) {
+  Fixture f;
+  int delivered = 0;
+  auto done = [&](bool ok, std::string) { if (ok) ++delivered; };
+  CHECK(f.rt->snapshot_window(f.wid, done));
+  auto old = fake::last_snapshot_completion();
+  CHECK(old);
+  CHECK(f.rt->snapshot_window(f.wid, done));
+  old();
+  fake::last_snapshot_completion()();
+  CHECK_EQ(delivered, 2);
+}
+
 TEST(dev_eval_and_snapshot) {
   Fixture f;
   CHECK(f.rt->eval_in_window(f.wid, "1+1"));
@@ -1210,6 +1238,40 @@ TEST(window_state_file_parse) {
   CHECK(text.find(R"("main":{"x":-5,"y":7,"width":1024,"height":768)") != std::string::npos);
   CHECK(text.find(R"("maximized":true)") != std::string::npos);
   CHECK(text.find(R"("visible":false)") != std::string::npos);
+}
+
+TEST(late_response_after_runtime_is_gone) {
+  fake::reset();
+  Responder reply;
+  auto rt = std::make_unique<Runtime>();
+  rt->register_op("t.park", {}, [&reply](Request &r) { reply = r.responder; });
+  CHECK(rt->init() == TUREEN_OK);
+  CHECK(rt->open_window({}).has_value());
+  auto retained = rt->lifetime().lock();
+  CHECK(retained != nullptr);
+  int ticket = fake::send(fake::window(0), R"({"k":"call","id":1,"op":"t.park"})");
+  CHECK(reply.valid());
+  CHECK(!reply.cancelled());
+  std::thread([reply] { reply.respond(Result::ok()); }).join();
+  rt.reset();
+  CHECK(reply.cancelled());
+  reply.respond(Result::ok());
+  std::thread([reply] { reply.respond(Result::ok()); }).join();
+  fake::drain_once(1);
+  CHECK(!fake::reply(ticket));
+  fake::reset();
+}
+
+TEST(late_response_from_thread_after_window_closed) {
+  Fixture f;
+  fake::send(f.w, R"({"k":"call","id":1,"op":"t.park"})");
+  CHECK_EQ(f.parked.size(), 1u);
+  if (f.parked.empty()) return;
+  fake::close(f.w);
+  CHECK(f.parked.front().cancelled());
+  std::thread([reply = f.parked.front()] { reply.respond(Result::ok()); }).join();
+  CHECK(fake::settle([&] { return f.rt->stats().late_dropped == 1; }, 1000));
+  CHECK_EQ(f.rt->stats().calls_alive, 0u);
 }
 
 TEST_MAIN

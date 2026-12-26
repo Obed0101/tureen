@@ -15,6 +15,7 @@
 #include <unistd.h>
 #endif
 
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <filesystem>
@@ -72,20 +73,20 @@ inline std::optional<std::string> read_beneath(const std::string &project, const
                  !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE));
   if (regular && GetFileType(f) == FILE_TYPE_DISK && got.size() == expected.size() &&
       _stricmp(got.c_str(), expected.c_str()) == 0 && size <= limit) {
-    bytes.emplace();
-    char buf[16384];
+    auto &content = bytes.emplace();
+    std::array<char, 16384> buf;
     for (;;) {
       DWORD r = 0;
-      if (!ReadFile(f, buf, sizeof buf, &r, nullptr)) {
+      if (!ReadFile(f, buf.data(), static_cast<DWORD>(buf.size()), &r, nullptr)) {
         bytes.reset();
         break;
       }
       if (!r) break;
-      if (r > limit - bytes->size()) {
+      if (r > limit - content.size()) {
         bytes.reset();
         break;
       }
-      bytes->append(buf, r);
+      content.append(buf.data(), r);
     }
   }
   CloseHandle(f);
@@ -111,17 +112,17 @@ inline std::optional<std::string> read_beneath(const std::string &project, const
   std::optional<std::string> bytes;
   if (!::fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size >= 0 &&
       static_cast<uint64_t>(st.st_size) <= limit) {
-    bytes.emplace();
-    char buf[16384];
+    auto &content = bytes.emplace();
+    std::array<char, 16384> buf;
     for (;;) {
-      ssize_t n = ::read(fd, buf, sizeof buf);
+      ssize_t n = ::read(fd, buf.data(), buf.size());
       if (!n) break;
       if (n < 0 && errno == EINTR) continue;
-      if (n < 0 || static_cast<size_t>(n) > limit - bytes->size()) {
+      if (n < 0 || static_cast<size_t>(n) > limit - content.size()) {
         bytes.reset();
         break;
       }
-      bytes->append(buf, static_cast<size_t>(n));
+      content.append(buf.data(), static_cast<size_t>(n));
     }
   }
   ::close(fd);

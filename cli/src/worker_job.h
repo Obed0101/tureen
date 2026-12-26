@@ -38,9 +38,9 @@ inline Job parse_job(const std::string &raw) {
   uint64_t total = 0;
   for (const auto &f : files->items()) {
     auto n = f.get("size");
-    auto bytes = n ? n->as_int() : std::nullopt;
-    require(bytes && *bytes >= 0 && *bytes <= static_cast<int64_t>(max_file), "file too large");
-    store::FileRef r{field(f, "path"), field(f, "hash"), static_cast<uint64_t>(*bytes)};
+    const auto bytes = n ? n->as_int().value_or(-1) : -1;
+    require(bytes >= 0 && bytes <= static_cast<int64_t>(max_file), "file too large");
+    store::FileRef r{field(f, "path"), field(f, "hash"), static_cast<uint64_t>(bytes)};
     total += r.size;
     bool asset = r.path.compare(0, 2, "a/") == 0 && pack::valid_entry_path(r.path.substr(2));
     require(total <= max_input && hash(r.blake3) && seen.insert(r.path).second &&

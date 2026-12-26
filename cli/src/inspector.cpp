@@ -32,7 +32,7 @@ std::string Inspector::open(InspectQuery query) {
     }
     auto *urls = soup_server_get_uris(s);
     authority_ = "127.0.0.1:" + std::to_string(g_uri_get_port(static_cast<GUri *>(urls->data)));
-    g_slist_free_full(urls, reinterpret_cast<GDestroyNotify>(g_uri_unref));
+    g_slist_free_full(urls, [](gpointer uri) { g_uri_unref(static_cast<GUri *>(uri)); });
     bearer_ = random_hex(32);
     query_ = std::move(query);
     server_ = s;
@@ -77,8 +77,9 @@ std::string Inspector::open(InspectQuery query) {
         if (val.size() > 128 || !json::valid_utf8(val)) return respond(m, 400, "text/plain", "Invalid filter");
         if (k == std::string_view("limit") || k == std::string_view("since")) {
           int64_t n = 0;
-          auto parsed = std::from_chars(val.data(), val.data() + val.size(), n);
-          if (parsed.ec != std::errc() || parsed.ptr != val.data() + val.size())
+          const char *end = val.substr(val.size()).data();
+          auto parsed = std::from_chars(v, end, n);
+          if (parsed.ec != std::errc() || parsed.ptr != end)
             return respond(m, 400, "text/plain", "Invalid cursor or limit");
           args.set(k, Value::number(n));
         } else args.set(k, Value::string(v));

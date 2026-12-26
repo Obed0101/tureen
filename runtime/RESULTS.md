@@ -482,6 +482,96 @@ a Linux development host on 2026-12-15, not yet on the hosted CI matrix.
 | Windows sidecar backend and macOS POSIX/staging runs (M3) | Windows hosted runner (923957e): all unit tests including `plugin_runtime` (27 cases), `test_plugin_dist` (2 cases), app self-tests, plugin lock/build with fake signer, archive layout/both sign markers, format 2 registry and the packaged WebView2 plugin self-test pass. macOS hosted runner (ea116f9): `plugin_runtime` (27 cases), `plugin_dist` (2 cases), macOS staging/codesign unit tests and app self-tests pass. Real Apple Developer ID signing/notarization was not run | **VERIFIED** on Windows and macOS hosted runners for supervisor, staging and fake-signer contract; real macOS notarization and macOS WKWebView M2 upload engine **UNVERIFIED** | [runtime workflow](../.github/workflows/runtime.yml) logs for 923957e (Windows) and ea116f9 (macOS) |
 | Media-scale benchmark (M4) | Not run in this environment: needs a reference media sidecar and dedicated disposable Linux/macOS/Windows benchmark builders under `BENCHMARK_METHODOLOGY` (1080p/4K frame, chunk/window matrix, CPU/memory/cancellation/crash-recovery reports); local host measurements are not publishable evidence | **UNVERIFIED** | — |
 
+## C++ safety profile, stage 1
+
+[Profile](../specs/security/CPP_SAFETY_PROFILE.md) and
+[ADR 0018](../specs/decisions/0018-layered-cpp-memory-safety.md), stage 1.
+The code is in the tree. Linux results come from one run of
+`STAGES="markers build test sanitize safety tsan"` on a disposable builder
+(Debian 13, GCC 14.2, Clang 19.1.7, 4 vCPU). macOS, iOS, Android and Windows
+rows stay **UNVERIFIED** until CI runs them.
+
+| Item | Implemented | Status |
+|---|---|---|
+| Layer 0 flags: `-ftrivial-auto-var-init=zero`, `-fstack-clash-protection`, `-fcf-protection=full`, `-mbranch-protection=standard`, the trapping UBSan subset (`runtime/cmake/hardening.flags`), each applied only if the compiler accepts it; unavailable flags are listed in `tureen-hardening.txt` | `runtime/cmake/Hardening.cmake` | **VERIFIED** on Linux x86-64 with GCC 14: all applied except `-mbranch-protection` (Arm only, reported unavailable as designed); other platforms **UNVERIFIED** |
+| Library hardening by standard library (`_LIBCPP_HARDENING_MODE_FAST`, `_GLIBCXX_ASSERTIONS`); `_FORTIFY_SOURCE=3` also with no build type when the flags optimize; sanitizer and fuzz builds skip the trapping subset and FORTIFY | `runtime/CMakeLists.txt` | **VERIFIED** for libstdc++: `_GLIBCXX_ASSERTIONS` and `_FORTIFY_SOURCE=3` applied, 39 of 39 release tests pass and 39 of 39 ASan and UBSan tests pass; libc++ **UNVERIFIED** |
+| iOS build reads the same flag list and tests each group with the SDK compiler | `runtime/ci/ios-build.sh` | **UNVERIFIED**; needs a macOS worker |
+| Verifiers: compile commands (Linux GCC release, both Windows cross builds) and ELF RELRO, NX, stack protector (PIE reported only) | `runtime/ci/check_hardening.py` | **VERIFIED** on Linux: 66 first-party compile commands match the report; 7 binaries have RELRO and BIND_NOW, NX, a stack protector and PIE. Windows cross builds **UNVERIFIED** |
+| Layer 1 warnings (`-Wunsafe-buffer-usage`, `-Wthread-safety`, `-Wdangling`, `-Wreturn-stack-address`, `-Wlifetime-safety-permissive`) and clang-tidy, report only, with counts per directory | `STAGES=safety`, CI job `safety-report` | **VERIFIED** baseline with Clang 19: 588 unique first-party findings (`cli/src` 161, `runtime/src/modules` 125, `runtime/src/pal/linux` 122, `runtime/apps/devruntime` 75, `runtime/src/core` 63, `runtime/src/pairing` 35, others 7); 289 are unsafe buffer usage. Not triaged |
+| Layer 2 helpers with unit tests, not used outside tests | `runtime/src/safety/`, `runtime/tests/test_safety.cpp` | **VERIFIED**: `safety` test passes with GCC release, with ASan and UBSan, and under ThreadSanitizer. ASan found a destruction-order bug in the first version of the test itself, now fixed |
+| Marker check and budget | `scripts/check-unsafe-markers.py`, `runtime/src/safety/unsafe_budget.txt` | **VERIFIED**: 6 regions in 2 files, all within budget |
+| ThreadSanitizer unit tests and `hello` self-test, report mode | `STAGES=tsan`, option `TUREEN_TSAN`, CI job `tsan` | **VERIFIED** to run: 39 of 39 unit tests pass with no report; the `hello` self-test passes. The stage counts 70 reports; the ones inspected come from uninstrumented system libraries (WebKitGTK, GLib, `malloc`), likely false positives. Not triaged |
+| Before and after measurements of Layer 0 (startup, memory, size) | Not done | **not implemented** |
+| Warnings as errors, required checks, migration of the hotspots (stages 2 and 3) | Not started | **not implemented** |
+
+## Integrated C++ safety checks
+
+These results supersede the stage 1 snapshot only for the revisions and
+checks listed. They do not certify a release.
+
+- **VERIFIED** at `d12c947`: [Linux CI](https://github.com/Obed0101/tureen/actions/runs/50546409198)
+  passed 53/53 release tests and 53/53 ASan + UBSan tests. The report-only
+  TSan job did **not** pass its workload: three plugin tests failed and the
+  hello JSON was empty, despite a zero report count.
+- **VERIFIED** in the [next TSan run](https://github.com/Obed0101/tureen/actions/runs/51514111110):
+  the job failed on the test and app errors. The six GTK app logs report a
+  mutex unlock from the Pango FreeType backend. The change to distinguish
+  the backend from other Pango libraries needs a fresh run.
+- **VERIFIED** diagnostic inventories: [initial](https://github.com/Obed0101/tureen/actions/runs/50544000773)
+  883 unique locations, 329 compiler buffer warnings; [integrated core](https://github.com/Obed0101/tureen/actions/runs/51514326578)
+  732 and 273; [CLI migration](https://github.com/Obed0101/tureen/actions/runs/51514707830)
+  416 and 113. These counts include overlapping checks, not distinct bugs.
+- **VERIFIED** at `91c8aa6` on a disposable Linux builder with GCC 14.2:
+  53/53 release tests passed with zero build warnings. This result does not
+  cover the later warnings-as-errors change.
+- **VERIFIED** on 2026-12-24 at `ea7cc88` ([runtime CI](https://github.com/Obed0101/tureen/actions/runs/51523817775)):
+  Linux passed 53/53 release and 53/53 ASan + UBSan tests, the 60-second
+  campaigns per fuzz target, six release app tests and four ASan app tests.
+  The release build emitted no warnings. The marker check counted 28 regions
+  in 21 files. The Linux Clang report listed 14 locations, none blocking.
+  This does not verify Clang analysis of other platform backends.
+- **VERIFIED** in the same run: macOS and Windows cross builds passed.
+  Native Windows passed 35/35 tests but failed to build the CLI with the
+  store (C4456 in `permissions.cpp`). TSan passed 53/53 tests and four of
+  six GTK apps. `desktop` and `todo` exited with code 66 before producing
+  JSON. The job failed with two reports.
+- **VERIFIED** at `9e98910` on a disposable Linux builder: `STAGES=ios-host`
+  passed seven worker tests, 4,096 seeded asset-path cases and both native
+  host tests. This did not build the iOS app or run an Apple SDK.
+- **VERIFIED** at `fccb0de` on a disposable Linux builder: Android passed
+  the bridge test and four portable tests. The NDK built the arm64-v8a and
+  x86_64 libraries. The verifier checked 24 compile commands per ABI,
+  including the final `_FORTIFY_SOURCE=3` definition. Both debug APKs passed
+  signature and manifest checks. The worker lacked KVM, so installation and
+  launch were **UNVERIFIED**. Compiler flags do not establish runtime coverage.
+- **VERIFIED** at `37c47d8` ([Windows CI](https://github.com/Obed0101/tureen/actions/runs/51599663167/job/159485138284)):
+  35/35 native tests, app self-tests, the CLI build with the store, plugin
+  staging, desktop smoke tests and the update and rollback scenario passed.
+- **VERIFIED** on 2026-12-24 in isolated Linux GTK tests: a native file
+  chooser and a popup menu reproduced X11/Cairo lock-order inversions without
+  linking Tureen. Pasting the path instead of typing it let the chooser
+  return the selected file. With this driver change, TSan passed 53/53 tests
+  and five of six apps. `desktop` still failed at the popup menu. A separate
+  GTK menu reproduced the inversion without keyboard or mouse input. This
+  does not establish a false positive. The [hosted run at `7679b43`](https://github.com/Obed0101/tureen/actions/runs/51608382422)
+  failed TSan but passed Linux, macOS, Windows, Windows cross and analysis.
+- **VERIFIED** on 2026-12-24 on a disposable Linux builder after `7679b43`:
+  replacing the GDK interceptor exclusion with `mutex:libgdk-3.so` restored
+  visibility of GDK lock events. The remaining rule can hide mutex misuse
+  reports matching GDK, not just the observed GLib recursive mutex unlock.
+  It does not suppress lock-order inversions. With per-key input restored,
+  the separate positive control reported its intentional lock-order cycle
+  and exited 66. All 53 TSan tests and six GTK apps passed with zero reports.
+  This is not evidence that all system-library locking is correct.
+- **VERIFIED** physical line counts from `c1eeaf3` to `37c47d8`: 9,783 to
+  9,837 for `runtime/src/core`, `runtime/include` and `runtime/src/js/bridge.js`
+  together. Counting `runtime/src` and `runtime/include` without generated
+  sources, JS or the marker budget gives 25,540 to 27,835. Both counts use
+  `git grep -h '^'` and include comments and blank lines.
+- **UNVERIFIED**: the final combined sanitizer and platform matrix, device
+  behavior, independent security review and a controlled before/after
+  benchmark. Android MTE is **not implemented**.
+
 ## Findings during implementation
 
 - WebKitGTK's `webkit_uri_scheme_response_set_http_headers` replaces every

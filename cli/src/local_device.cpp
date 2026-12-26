@@ -5,6 +5,7 @@
 
 #if !defined(_WIN32)
 #include <dirent.h>
+#include <array>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -27,28 +28,31 @@ std::optional<std::string> read_manifest(int dir) {
   struct stat st{};
   if (file.n < 0 || ::fstat(file.n,&st) || !S_ISREG(st.st_mode)) return {};
   std::string text;
-  char buf[4096];
+  std::array<char, 4096> buf;
   while (text.size() <= (1u << 20)) {
-    auto n = ::read(file.n,buf,sizeof buf);
+    auto n = ::read(file.n,buf.data(),buf.size());
     if (!n) return text;
     if (n < 0) return {};
-    text.append(buf,static_cast<size_t>(n));
+    text.append(buf.data(),static_cast<size_t>(n));
   }
   return {};
 }
 
 bool copy_assets(int from, int to, unsigned depth, unsigned &entries, size_t &left) {
   if (depth > 24 || from < 0 || to < 0) return false;
-  DIR *d = ::fdopendir(::dup(from));
+  Fd duplicate(::dup(from));
+  if (duplicate.n < 0) return false;
+  DIR *d = ::fdopendir(duplicate.n);
   if (!d) return false;
+  duplicate.n = -1;  // closedir owns the descriptor only after success
   auto close = [](DIR *dir) { ::closedir(dir); };
   std::unique_ptr<DIR, decltype(close)> dir(d, close);
   for (;;) {
     errno = 0;
     auto e = ::readdir(d);
     if (!e) return errno == 0;
-    const char *name = e->d_name;
-    if (name[0] == '.') continue;
+    if (e->d_name[0] == '.') continue;
+    const char *name = &e->d_name[0];
     if (++entries > 4096) return false;
     struct stat st{};
     if (::fstatat(from, name, &st, AT_SYMLINK_NOFOLLOW)) return false;
@@ -64,14 +68,14 @@ bool copy_assets(int from, int to, unsigned depth, unsigned &entries, size_t &le
         return false;
       Fd dst(::openat(to,name,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600));
       if (dst.n < 0) return false;
-      char buf[16384];
+      std::array<char, 16384> buf;
       for (;;) {
-        auto n = ::read(src.n,buf,sizeof buf);
+        auto n = ::read(src.n,buf.data(),buf.size());
         if (n < 0 || static_cast<size_t>(n) > left) return false;
         if (!n) break;
         left -= static_cast<size_t>(n);
         for (ssize_t off = 0; off < n;) {
-          auto count = ::write(dst.n,buf+off,static_cast<size_t>(n-off));
+          auto count = ::write(dst.n,&buf.at(static_cast<size_t>(off)),static_cast<size_t>(n-off));
           if (count <= 0) return false;
           off += count;
         }

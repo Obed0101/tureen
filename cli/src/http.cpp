@@ -10,6 +10,7 @@
 #include <sys/time.h>
 #endif
 
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
@@ -18,6 +19,8 @@
 
 namespace tureen::cli::http {
 namespace {
+
+constexpr size_t kHeaderLimit = size_t{64} * 1024;
 
 template <auto F>
 struct Deleter {
@@ -79,9 +82,9 @@ std::string header(std::string_view head_lower, std::string_view name) {
 std::string ssl_error() {
   unsigned long e = ERR_get_error();
   if (!e) return {};
-  char buf[256];
-  ERR_error_string_n(e, buf, sizeof buf);
-  return buf;
+  std::array<char, 256> buf{};
+  ERR_error_string_n(e, buf.data(), buf.size());
+  return buf.data();
 }
 
 Response get_once(const Url &u, size_t max_body, int timeout_ms, std::string &location) {
@@ -129,7 +132,7 @@ Response get_once(const Url &u, size_t max_body, int timeout_ms, std::string &lo
     setsockopt(static_cast<SOCKET>(fd), SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&ms), sizeof ms);
     setsockopt(static_cast<SOCKET>(fd), SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char *>(&ms), sizeof ms);
 #else
-    timeval tv{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
+    timeval tv{timeout_ms / 1000, static_cast<suseconds_t>(timeout_ms % 1000) * 1000};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
 #endif
@@ -149,8 +152,8 @@ Response get_once(const Url &u, size_t max_body, int timeout_ms, std::string &lo
     return r;
   }
   std::string raw;
-  std::string buf(64 * 1024, '\0');
-  const size_t cap = max_body + 64 * 1024;
+  std::string buf(kHeaderLimit, '\0');
+  const size_t cap = max_body + kHeaderLimit;
   for (;;) {
     int n = BIO_read(bio.get(), buf.data(), static_cast<int>(buf.size()));
     if (n <= 0) break;
@@ -170,14 +173,14 @@ bool valid_url(const std::string &url) { return parse_url(url).has_value(); }
 Response parse_response(const std::string &raw, size_t max_body, std::string &location) {
   Response r;
   size_t hdr_end = raw.find("\r\n\r\n");
-  if (hdr_end > 64 * 1024 || hdr_end < 12 ||
+  if (hdr_end > kHeaderLimit || hdr_end < 12 ||
       (raw.compare(0, 9, "HTTP/1.0 ") != 0 && raw.compare(0, 9, "HTTP/1.1 ") != 0)) {
     r.error = "malformed HTTP response";
     return r;
   }
   std::string head = lower(std::string_view(raw).substr(0, hdr_end));
-  auto status = std::from_chars(raw.data() + 9, raw.data() + 12, r.status);
-  if (status.ec != std::errc{} || status.ptr != raw.data() + 12 || r.status < 100 ||
+  auto status = std::from_chars(&raw[9], &raw[12], r.status);
+  if (status.ec != std::errc{} || status.ptr != &raw[12] || r.status < 100 ||
       (raw[12] != ' ' && raw[12] != '\r')) {
     r.error = "malformed HTTP status";
     return r;
@@ -206,8 +209,8 @@ Response parse_response(const std::string &raw, size_t max_body, std::string &lo
         return r;
       }
       size_t n = 0;
-      const char *end = body.data() + eol;
-      auto count = std::from_chars(body.data() + pos, end, n, 16);
+      const char *end = &body[eol];
+      auto count = std::from_chars(&body[pos], end, n, 16);
       if (count.ec != std::errc{} || (count.ptr != end && *count.ptr != ';') ||
           n > max_body - out.size() || n > body.size() - eol - 2 ||
           (n && body.compare(eol + 2 + n, 2, "\r\n") != 0)) {
@@ -227,8 +230,9 @@ Response parse_response(const std::string &raw, size_t max_body, std::string &lo
     body = std::move(out);
   } else if (std::string cl = header(head, "content-length"); !cl.empty()) {
     size_t length = 0;
-    auto count = std::from_chars(cl.data(), cl.data() + cl.size(), length);
-    if (count.ec != std::errc{} || count.ptr != cl.data() + cl.size() || length != body.size()) {
+    const char *end = &cl[cl.size()];
+    auto count = std::from_chars(cl.data(), end, length);
+    if (count.ec != std::errc{} || count.ptr != end || length != body.size()) {
       r.error = "truncated body";
       return r;
     }

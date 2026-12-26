@@ -383,7 +383,7 @@ bool valid_utf8(std::string_view s) {
 // ---- writer -----------------------------------------------------------------
 
 void write_string(std::string &o, std::string_view s) {
-  static const char kHex[] = "0123456789abcdef";
+  static constexpr std::string_view kHex = "0123456789abcdef";
   o.push_back('"');
   for (size_t i = 0; i < s.size(); i++) {
     unsigned char c = static_cast<unsigned char>(s[i]);

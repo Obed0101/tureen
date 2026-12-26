@@ -3,9 +3,12 @@
 // `// @map` header lines of each shim are the single source of the mapping
 // status that `tureen migrate` reports for frontend imports.
 #include "migrate.h"
+#include "../../runtime/src/safety/checked.h"
 
 #include <cstddef>
+#include "../../runtime/src/safety/byte_view.h"
 #include <string_view>
+#include <array>
 
 struct tureen_embedded_asset {
   const char *path;
@@ -14,13 +17,17 @@ struct tureen_embedded_asset {
 };
 extern "C" const tureen_embedded_asset tureen_tauri_shims[];
 extern "C" const tureen_embedded_asset tureen_sdk_sources[];
+extern "C" const size_t tureen_tauri_shims_count;
+extern "C" const size_t tureen_sdk_sources_count;
 
 namespace tureen::cli::migration {
 namespace {
 using S = std::string;
 
+using Assets = safety::Span<const tureen_embedded_asset>;
+
 std::string_view text(const tureen_embedded_asset &a) {
-  return {reinterpret_cast<const char *>(a.data), a.len};
+  return safety::pal_bytes(a.data, a.len);
 }
 
 struct Table {
@@ -31,9 +38,9 @@ struct Table {
 const Table &table() {
   static const Table t = [] {
     Table out;
-    for (const tureen_embedded_asset *a = tureen_tauri_shims; a->path; a++) {
-      std::string_view s = text(*a);
-      S file = S(a->path).substr(1), module;
+    for (const auto &a : Assets::from_raw(&tureen_tauri_shims[0], tureen_tauri_shims_count)) {
+      std::string_view s = text(a);
+      S file = S(a.path).substr(1), module;
       size_t pos = 0;
       while (pos < s.size()) {
         size_t eol = s.find('\n', pos);
@@ -46,7 +53,7 @@ const Table &table() {
         } else if (line.rfind("// @map ", 0) == 0 && !module.empty()) {
           // // @map <name> <status> <permission|-> <note>
           std::string_view rest = line.substr(8);
-          S parts[3];
+          std::array<S, 3> parts;
           for (auto &p : parts) {
             size_t sp = rest.find(' ');
             p = S(rest.substr(0, sp));
@@ -79,16 +86,16 @@ const ShimRow *shim_row(const std::string &module, const std::string &name) {
 
 std::map<std::string, std::string> shim_files() {
   std::map<S, S> out;
-  for (const tureen_embedded_asset *a = tureen_tauri_shims; a->path; a++) {
-    S body(text(*a));
+  for (const auto &a : Assets::from_raw(&tureen_tauri_shims[0], tureen_tauri_shims_count)) {
+    S body(text(a));
     // In the repository the shims import the SDK as a package (type-checked
     // against sdk/api/src); in a project they import the copy in sdk/.
     for (size_t p = body.find("\"@tureen/api\""); p != S::npos; p = body.find("\"@tureen/api\"", p))
       body.replace(p, 13, "\"./sdk/index.js\"");
-    out[S(a->path).substr(1)] = std::move(body);
+    out[S(a.path).substr(1)] = std::move(body);
   }
-  for (const tureen_embedded_asset *a = tureen_sdk_sources; a->path; a++)
-    out["sdk" + S(a->path)] = S(text(*a));
+  for (const auto &a : Assets::from_raw(&tureen_sdk_sources[0], tureen_sdk_sources_count))
+    out["sdk" + S(a.path)] = S(text(a));
   return out;
 }
 

@@ -1,5 +1,6 @@
 // Shared local-file asset reader (P2). See asset_file.h.
 #include "asset_file.h"
+#include "../safety/checked.h"
 
 #include <algorithm>
 #include <cctype>
@@ -121,6 +122,20 @@ int LocalFile::open(const std::string &path) {
 bool LocalFile::read_into(uint64_t offset, uint8_t *out, size_t len) const {
   if (len == 0) return true;
   if (!out) return false;
+  // SAFETY: the caller supplies len writable bytes for this synchronous read.
+  // Every system call uses a subrange of that buffer.
+  TUREEN_UNSAFE_BEGIN("caller-provided file read buffer");
+  const auto buffer = safety::Span<uint8_t>::from_raw(out, len);
+  TUREEN_UNSAFE_END();
+  return read_buffer(offset, buffer);
+}
+
+// Read directly into either the PAL's byte buffer or the owning string.
+template <class Byte>
+bool LocalFile::read_buffer(uint64_t offset, safety::Span<Byte> buffer) const {
+  static_assert(sizeof(Byte) == 1);
+  const size_t len = buffer.size();
+  if (offset > size_ || len > size_ - offset) return false;
   size_t done = 0;
 #if defined(_WIN32)
   if (!handle_) return false;
@@ -134,13 +149,14 @@ bool LocalFile::read_into(uint64_t offset, uint8_t *out, size_t len) const {
   while (done < len) {
     DWORD want = static_cast<DWORD>(std::min<size_t>(len - done, 1u << 20));
     DWORD got = 0;
-    if (!ReadFile(h, out + done, want, &got, nullptr) || got != want) return false;
+    if (!ReadFile(h, safety::subspan(buffer, done, want).data(), want, &got, nullptr) || got != want) return false;
     done += got;
   }
 #else
   if (fd_ < 0) return false;
   while (done < len) {
-    ssize_t n = ::pread(fd_, out + done, len - done, static_cast<off_t>(offset + done));
+    auto tail = safety::subspan(buffer, done, len - done);
+    ssize_t n = ::pread(fd_, tail.data(), tail.size(), static_cast<off_t>(offset + done));
     if (n < 0 && errno == EINTR) continue;
     if (n <= 0) return false;
     done += static_cast<size_t>(n);
@@ -152,7 +168,7 @@ bool LocalFile::read_into(uint64_t offset, uint8_t *out, size_t len) const {
 bool LocalFile::read(uint64_t offset, size_t len, std::string &out) const {
   out.assign(len, '\0');
   if (len == 0) return true;
-  return read_into(offset, reinterpret_cast<uint8_t *>(out.data()), len);
+  return read_buffer(offset, safety::Span<char>(out));
 }
 
 std::optional<std::string> canonical_path(const std::string &raw) {
@@ -198,7 +214,7 @@ RangeKind parse_range(std::string_view s, uint64_t size, uint64_t &start, uint64
   while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
   if (s.size() < 6) return RangeKind::Ignored;
   for (size_t i = 0; i < 6; i++)
-    if (std::tolower(static_cast<unsigned char>(s[i])) != "bytes="[i]) return RangeKind::Ignored;
+    if (std::tolower(static_cast<unsigned char>(s[i])) != std::string_view("bytes=")[i]) return RangeKind::Ignored;
   s.remove_prefix(6);
   if (s.find(',') != std::string_view::npos) return RangeKind::Ignored;
   size_t dash = s.find('-');

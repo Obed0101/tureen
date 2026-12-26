@@ -2,6 +2,7 @@
 // Implements specs/core/IPC.md. All state is owned by the main thread; the
 // task pool only runs blocking handlers and stream producers.
 #include "runtime.h"
+#include "../pal/post_main.h"
 
 #include <algorithm>
 #include <cctype>
@@ -23,6 +24,8 @@
 #include <unistd.h>
 #endif
 
+#include "../safety/byte_view.h"
+#include "../safety/callback_context.h"
 #include "asset_file.h"
 #include "plugin_model.h"
 #include "sidecar_supervisor.h"
@@ -37,6 +40,9 @@ extern "C" const unsigned char tureen_bridge_js[];
 extern "C" const size_t tureen_bridge_js_len;
 
 namespace {
+
+using safety::pal_bytes;
+using safety::pal_data;
 
 // Shared with a PAL streamed response: the callback and release may run on a
 // PAL worker thread, and release runs when the WebView drops the response.
@@ -58,7 +64,9 @@ size_t asset_stream_read(void *raw, uint64_t offset, uint8_t *buf, size_t len) {
   return s->file->read_into(s->base + offset, buf, want) ? want : 0;
 }
 
-void asset_stream_release(void *raw) { delete static_cast<AssetStream *>(raw); }
+void asset_stream_release(void *raw) {
+  std::unique_ptr<AssetStream> owner(static_cast<AssetStream *>(raw));
+}
 
 }  // namespace
 
@@ -113,7 +121,7 @@ class TaskPool {
 // ---- state ----------------------------------------------------------------------
 
 struct SchemeResponder {
-  std::function<void(int, const char *, const char *, const uint8_t *, size_t)> finish;
+  std::function<void(int, const char *, const char *, std::string_view)> finish;
   std::function<void(int, const char *)> fail;
   std::function<void()> on_drop;
   bool done = false;
@@ -123,10 +131,10 @@ struct SchemeResponder {
     auto fn = std::move(on_drop);
     fn();
   }
-  void ok(int status, const char *mime, const char *headers, const uint8_t *data, size_t len) {
+  void ok(int status, const char *mime, const char *headers, std::string_view body = {}) {
     if (done) return;
     done = true;
-    if (finish) finish(status, mime, headers, data, len);
+    if (finish) finish(status, mime, headers, body);
   }
   void error(int status, const char *message) {
     if (done) return;
@@ -138,13 +146,19 @@ struct SchemeResponder {
 struct SchemeRequestData {
   std::string method;
   tureen_scheme_request *pal = nullptr;
-  const uint8_t *dev_body = nullptr;
-  size_t dev_body_len = 0;
+  std::string_view dev_body;
   std::shared_ptr<SchemeResponder> responder;
-  tureen_status read_body(const uint8_t *&data, size_t &len) const {
-    if (pal) return tureen_pal_scheme_body(pal, &data, &len);
-    data = dev_body;
-    len = dev_body_len;
+  tureen_status read_body(std::string_view &body) const {
+    if (!pal) {
+      body = dev_body;
+      return TUREEN_OK;
+    }
+    const uint8_t *data = nullptr;
+    size_t len = 0;
+    auto status = tureen_pal_scheme_body(pal, &data, &len);
+    if (status != TUREEN_OK) return status;
+    if (!data && len) return TUREEN_ERROR;
+    body = pal_bytes(data, len);
     return TUREEN_OK;
   }
 };
@@ -291,7 +305,8 @@ struct TimerArg {
 
 struct Envelope {
   std::string kind;
-  const json::Value *id = nullptr;
+  const json::Value *id = nullptr;  // original token for error replies
+  int64_t call_id = 0;              // validated once by take_id
   std::string op;
   const json::Value *args = nullptr;
   std::optional<int64_t> timeout_ms;
@@ -312,8 +327,8 @@ static bool bridge_error_code(std::string_view c) {
   return false;
 }
 
-static std::thread::id g_main_thread;
-static bool on_main_thread() { return std::this_thread::get_id() == g_main_thread; }
+static std::atomic<std::thread::id> g_main_thread{std::thread::id()};
+static bool on_main_thread() { return std::this_thread::get_id() == g_main_thread.load(); }
 
 static std::string result_envelope(const json::Value *id, const Result &r) {
   std::string o = "{\"k\":\"result\",\"id\":";
@@ -340,7 +355,7 @@ static std::string result_envelope(const json::Value *id, const Result &r) {
 }
 
 static void reply_now(tureen_reply *reply, const std::string &s) {
-  tureen_pal_reply(reply, reinterpret_cast<const uint8_t *>(s.data()), s.size());
+  tureen_pal_reply(reply, pal_data(s), s.size());
 }
 
 // Validates the logical envelope of specs/core/IPC.md#message-model.
@@ -372,6 +387,7 @@ static bool decode_envelope(const json::Value &root, Envelope &e) {
       return false;
     }
     e.id = v;
+    e.call_id = *n;
     return true;
   };
   if (e.kind == "call") {
@@ -411,7 +427,7 @@ static bool decode_envelope(const json::Value &root, Envelope &e) {
         e.error = "timeoutMs must be a positive integer";
         return false;
       }
-      e.timeout_ms = *n;
+      e.timeout_ms = n;
     }
     return true;
   }
@@ -453,6 +469,8 @@ static bool decode_envelope(const json::Value &root, Envelope &e) {
 // ---- implementation ----------------------------------------------------------------
 
 struct RuntimeImpl {
+  // A client may lock lifetime(); that must not prolong responder access.
+  std::shared_ptr<int> responder_anchor = std::make_shared<int>(0);
   std::shared_ptr<int> lifetime = std::make_shared<int>(0);
   Runtime *rt = nullptr;
   Limits lim;
@@ -729,11 +747,10 @@ struct RuntimeImpl {
       auto responder = c->scheme;
       c->scheme.reset();
       if (r.kind == Result::Kind::Bytes) {
-        responder->ok(200, "application/octet-stream", "x-tureen-ok: 1\n",
-                      reinterpret_cast<const uint8_t *>(r.bytes.data()), r.bytes.size());
+        responder->ok(200, "application/octet-stream", "x-tureen-ok: 1\n", r.bytes);
       } else {
         std::string s = result_envelope(&id, r);
-        responder->ok(200, "application/json", nullptr, reinterpret_cast<const uint8_t *>(s.data()), s.size());
+        responder->ok(200, "application/json", nullptr, s);
       }
     }
   }
@@ -880,7 +897,7 @@ struct RuntimeImpl {
   }
 
   void dispatch_call(WindowState &w, const Envelope &e, std::shared_ptr<CallState> c, const char *origin) {
-    c->id = *e.id->as_int();
+    c->id = e.call_id;
     c->window_id = w.id;
     if (dev_mode && dev_trace) {
       c->started_ns = tureen_pal_now_ns();
@@ -939,8 +956,7 @@ struct RuntimeImpl {
 
     Responder responder;
     responder.call_ = c;
-    responder.im_ = this;
-    responder.lifetime_ = lifetime;
+    responder.owner_ = std::shared_ptr<RuntimeImpl>(responder_anchor, this);
     if (op.opts.blocking) {
       Handler handler = op.handler;
       uint64_t wid = w.id;
@@ -1035,7 +1051,7 @@ struct RuntimeImpl {
     json::write(o, payload);
     o.push_back('}');
     stats.events_sent++;
-    tureen_pal_webview_post(w.pal, reinterpret_cast<const uint8_t *>(o.data()), o.size());
+    tureen_pal_webview_post(w.pal, pal_data(o), o.size());
   }
 
   void emit_one(WindowState &w, std::string_view name, const json::Value &payload, bool lossless) {
@@ -1124,7 +1140,7 @@ struct RuntimeImpl {
   void post_upload_msg(const WindowState &w, const json::Value &v) {
     if (!w.pal) return;
     std::string s = json::write(v);
-    tureen_pal_webview_post(w.pal, reinterpret_cast<const uint8_t *>(s.data()), s.size());
+    tureen_pal_webview_post(w.pal, pal_data(s), s.size());
   }
 
   void post_upload_abort(uint64_t window_id, int64_t call_id, const std::string &port, const std::string &code) {
@@ -1526,8 +1542,7 @@ struct RuntimeImpl {
     Chunk c = std::move(it->second);
     s->ready.erase(it);
     req->ok(200, s->mime.empty() ? "application/octet-stream" : s->mime.c_str(),
-            c.last ? "x-tureen-last: 1\n" : "x-tureen-last: 0\n",
-            reinterpret_cast<const uint8_t *>(c.data.data()), c.data.size());
+            c.last ? "x-tureen-last: 1\n" : "x-tureen-last: 0\n", c.data);
     if (c.last) close_stream(w, s, 0);
   }
 
@@ -1537,28 +1552,20 @@ struct RuntimeImpl {
     s->producing = true;
     size_t max = lim.stream_chunk;
     uint64_t wid = w.id;
-    RuntimeImpl *im = this;
-    bool ok = submit([im, s, max, wid] {
-      struct Produced {
-        RuntimeImpl *im;
-        std::shared_ptr<StreamState> s;
-        uint64_t wid;
-        bool ok;
-        Chunk chunk;
-      };
-      auto *p = new Produced{im, s, wid, false, {}};
+    std::weak_ptr<RuntimeImpl> owner = std::shared_ptr<RuntimeImpl>(responder_anchor, this);
+    bool ok = submit([owner, s, max, wid] {
+      Chunk chunk;
       CancelToken token(s->cancel);
-      if (!token.cancelled()) {
-        p->ok = s->producer(p->chunk.data, max, p->chunk.last, token);
-        if (p->chunk.data.size() > max) p->ok = false;
-      }
-      if (tureen_pal_post_main([](void *arg) {
-            std::unique_ptr<Produced> p(static_cast<Produced *>(arg));
-            if (p->s->cancel->load()) return;
-            p->im->produced(p->wid, p->s, p->ok, std::move(p->chunk));
-          },
-                               p) != TUREEN_OK)
-        delete p;
+      if (token.cancelled()) return;
+      bool produced_ok = s->producer(chunk.data, max, chunk.last, token) && chunk.data.size() <= max;
+      Runtime::post_main([owner, s, wid, produced_ok, chunk = std::move(chunk)]() mutable {
+        if (s->cancel->load()) return;
+        auto live = owner.lock();
+        if (!live) return;
+        auto *target = live.get();
+        live.reset();  // reentrant teardown must invalidate other completions
+        target->produced(wid, s, produced_ok, std::move(chunk));
+      });
     });
     if (!ok) {
       s->producing = false;
@@ -1605,8 +1612,8 @@ struct RuntimeImpl {
     d.pal = req;
     auto responder = std::make_shared<SchemeResponder>();
     tureen_scheme_request *p = req;
-    responder->finish = [p](int status, const char *mime, const char *headers, const uint8_t *data, size_t len) {
-      tureen_pal_scheme_finish(p, status, mime, headers, data, len);
+    responder->finish = [p](int status, const char *mime, const char *headers, std::string_view body) {
+      tureen_pal_scheme_finish(p, status, mime, headers, pal_data(body), body.size());
     };
     responder->fail = [p](int status, const char *message) { tureen_pal_scheme_fail(p, status, message); };
     d.responder = std::move(responder);
@@ -1641,7 +1648,7 @@ struct RuntimeImpl {
         }
         close_stream(w, it->second, 410);
       }
-      req.responder->ok(204, "text/plain", nullptr, nullptr, 0);
+      req.responder->ok(204, "text/plain", nullptr);
       return;
     }
     auto ack_s = query_param(query, "ack");
@@ -1659,9 +1666,10 @@ struct RuntimeImpl {
       auto v = json::Value::object();
       v.set("kind", json::Value::string("credit"));
       v.set("window", json::Value::string(w.label));
-      v.set("stream", json::Value::number(sid));
-      v.set("chunk", json::Value::number(seq));
-      v.set("ack", json::Value::number(ack));
+      // parse_u64 accepts at most 15 decimal digits, all exactly representable.
+      v.set("stream", json::Value::number(static_cast<int64_t>(sid)));
+      v.set("chunk", json::Value::number(static_cast<int64_t>(seq)));
+      v.set("ack", json::Value::number(static_cast<int64_t>(ack)));
       v.set("windowSize", json::Value::number(lim.stream_window));
       dev_trace(std::move(v));
     }
@@ -1732,9 +1740,8 @@ struct RuntimeImpl {
       req.responder->error(409, "upload sequence mismatch");
       return;
     }
-    const uint8_t *data = nullptr;
-    size_t len = 0;
-    tureen_status bs = req.read_body(data, len);
+    std::string_view body;
+    tureen_status bs = req.read_body(body);
     if (bs == TUREEN_UNSUPPORTED) {
       req.responder->error(501, "request bodies are not available on this engine");
       return;
@@ -1743,12 +1750,13 @@ struct RuntimeImpl {
       req.responder->error(400, "cannot read upload chunk");
       return;
     }
+    const size_t len = body.size();
     if (!found->entry || len > found->entry->model.stream_chunk_bytes) {
       stats.limit_rejects++;
       req.responder->error(413, "upload chunk too large");
       return;
     }
-    std::string chunk(reinterpret_cast<const char *>(data), len);
+    std::string chunk(body);
     input->pull_in_flight = false;
     input->next_seq++;
     input->bytes += static_cast<int64_t>(len);
@@ -1766,7 +1774,7 @@ struct RuntimeImpl {
       req.responder->error(status, err.message.empty() ? "cannot write input chunk" : err.message.c_str());
       return;
     }
-    req.responder->ok(204, "text/plain", nullptr, nullptr, 0);
+    req.responder->ok(204, "text/plain", nullptr);
   }
 
   void scheme_call(WindowState &w, const SchemeRequestData &req, const std::string &query) {
@@ -1777,8 +1785,7 @@ struct RuntimeImpl {
     auto env = query_param(query, "env");
     auto fail_json = [&](const json::Value *id, const char *c, const char *m) {
       std::string s = result_envelope(id, Result::error(c, m));
-      req.responder->ok(200, "application/json", nullptr, reinterpret_cast<const uint8_t *>(s.data()),
-                               s.size());
+      req.responder->ok(200, "application/json", nullptr, s);
     };
     if (!env) {
       stats.invalid++;
@@ -1795,21 +1802,20 @@ struct RuntimeImpl {
       fail_json(e.id, code::kInvalidArgument, "malformed call");
       return;
     }
-    const uint8_t *data = nullptr;
-    size_t len = 0;
-    tureen_status bs = req.read_body(data, len);
+    std::string_view body;
+    tureen_status bs = req.read_body(body);
     if (bs == TUREEN_UNSUPPORTED) {
       fail_json(e.id, code::kUnsupported, "request bodies are not available on this engine");
       return;
     }
-    if (len > lim.binary_bytes) {
+    if (body.size() > lim.binary_bytes) {
       stats.limit_rejects++;
       fail_json(e.id, code::kLimit, "body too large");
       return;
     }
     auto c = std::make_shared<CallState>();
     c->scheme = req.responder;
-    if (len) c->body.assign(reinterpret_cast<const char *>(data), len);
+    if (!body.empty()) c->body.assign(body);
     dispatch_call(w, e, std::move(c), "tureen://app");
   }
 
@@ -1835,8 +1841,7 @@ struct RuntimeImpl {
                           "\nX-Content-Type-Options: nosniff\nCross-Origin-Opener-Policy: same-origin"
                           "\nCross-Origin-Embedder-Policy: require-corp\n";
     std::string mime = f->mime.empty() ? std::string(mime_for_path(*norm)) : std::string(f->mime);
-    tureen_pal_scheme_finish(req, 200, mime.c_str(), headers.c_str(),
-                             reinterpret_cast<const uint8_t *>(f->data.data()), f->data.size());
+    tureen_pal_scheme_finish(req, 200, mime.c_str(), headers.c_str(), pal_data(f->data), f->data.size());
   }
 
   // Serves one local file from GET or HEAD. Authorization is the window's
@@ -1893,20 +1898,19 @@ struct RuntimeImpl {
     const std::string mime = mime_for_path(*canonical);
     const std::string slice = asset::slice_headers(plan, size);
     auto send = [&](int status, const std::string &body) {
-      tureen_pal_scheme_finish(req, status, mime.c_str(), (headers + slice).c_str(),
-                               reinterpret_cast<const uint8_t *>(body.data()), body.size());
+      tureen_pal_scheme_finish(req, status, mime.c_str(), (headers + slice).c_str(), pal_data(body), body.size());
     };
     if (plan.status == 416 || head) {
       send(plan.status, "");
       return;
     }
     if (plan.length > asset::kMaxBody) {
-      auto *stream = new AssetStream;
+      auto stream = std::make_unique<AssetStream>();
       stream->file = std::move(file);
       stream->base = plan.start;
       stream->length = plan.length;
       tureen_pal_scheme_finish_stream(req, plan.status, mime.c_str(), (headers + slice).c_str(), plan.length,
-                                      asset_stream_read, stream, asset_stream_release);
+                                      asset_stream_read, stream.release(), asset_stream_release);
       return;
     }
     std::string body;
@@ -1921,14 +1925,21 @@ struct RuntimeImpl {
 // ---- Responder -------------------------------------------------------------------------
 
 void Responder::respond(Result r) const {
-  if (!call_ || !im_ || lifetime_.expired()) return;
-  if (on_main_thread()) return im_->finish(call_, std::move(r));
-  Runtime::post_main([self = *this, r = std::move(r)]() mutable {
-    if (!self.lifetime_.expired()) self.im_->finish(self.call_, std::move(r));
-  });
+  if (!call_ || owner_.expired()) return;
+  auto finish = [owner = owner_, call = call_, r = std::move(r)]() mutable {
+    // Teardown also runs on the main thread. Drop the anchor before
+    // calling out so a reentrant shutdown invalidates all other replies.
+    auto live = owner.lock();
+    if (!live) return;
+    auto *target = live.get();
+    live.reset();
+    target->finish(call, std::move(r));
+  };
+  if (on_main_thread()) return finish();
+  Runtime::post_main(std::move(finish));
 }
 bool Responder::cancelled() const {
-  return call_ && (lifetime_.expired() || call_->cancel->load(std::memory_order_acquire));
+  return call_ && (owner_.expired() || call_->cancel->load(std::memory_order_acquire));
 }
 void Responder::on_cancel(std::function<void()> fn) const {
   if (!call_ || cancelled()) return;
@@ -1940,13 +1951,14 @@ void Responder::on_cancel(std::function<void()> fn) const {
 Runtime::Runtime(Limits limits) : limits_(limits), impl_(std::make_unique<RuntimeImpl>()) {
   impl_->rt = this;
   impl_->lim = limits_;
-  impl_->bridge.assign(reinterpret_cast<const char *>(tureen_bridge_js), tureen_bridge_js_len);
+  impl_->bridge.assign(pal_bytes(&tureen_bridge_js[0], tureen_bridge_js_len));
   impl_->authorize = [](uint64_t, std::string_view) { return true; };
   impl_->last_window_closed = [this] { quit(impl_->pending_quit_code.value_or(0)); };
   impl_->pool = std::make_unique<TaskPool>(limits_.pool_threads, limits_.pool_queue);
 }
 
 Runtime::~Runtime() {
+  impl_->responder_anchor.reset();
   impl_->lifetime.reset();
   for (auto &kv : impl_->plugins)
     if (kv.second->supervisor) kv.second->supervisor->shutdown();
@@ -2074,7 +2086,8 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
       return where + ".abi: unsupported sidecar protocol ABI";
     if (!binv || !binv->is_string() || !plugin::valid_package_path(binv->text()))
       return where + ".binary: expected a package-relative path";
-    if (!sizev || !sizev->is_number() || sizev->as_int().value_or(0) <= 0)
+    const auto binary_size = sizev && sizev->is_number() ? sizev->as_int() : std::nullopt;
+    if (!binary_size || *binary_size <= 0)
       return where + ".size: expected a positive integer";
     if (!hashv || !hashv->is_string() || !valid_blake3_hex(hashv->text()))
       return where + ".blake3: expected 64 lowercase hex characters";
@@ -2089,7 +2102,7 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
     rt->version = verv->text();
     rt->abi = 1;
     rt->start = start;
-    rt->binary_size = static_cast<uint64_t>(*sizev->as_int());
+    rt->binary_size = static_cast<uint64_t>(*binary_size);
     rt->binary_blake3 = hashv->text();
     std::filesystem::path bp = std::filesystem::u8path(binv->text());
     if (bp.is_absolute()) return where + ".binary: must be relative to the plugin base directory";
@@ -2139,8 +2152,8 @@ std::string Runtime::configure_plugins(const std::string &registry_json, const s
     if (perm.size() > 2 && perm.compare(perm.size() - 2, 2, ":*") == 0) {
       std::string mod = perm.substr(0, perm.size() - 2);
       if (plugin_names.count(mod)) return true;
-      for (size_t i = 0; i < ops::kPermissionCount; i++)
-        if (mod == ops::kPermissions[i].module) return true;
+      for (const auto &entry : ops::permissions())
+        if (mod == entry.module) return true;
     }
     return false;
   };
@@ -2696,18 +2709,7 @@ uint64_t Runtime::window_id_of(tureen_window *pal) const {
 bool Runtime::submit(std::function<void()> fn) { return impl_->submit(std::move(fn)); }
 
 bool Runtime::post_main(std::function<void()> fn) {
-  auto *p = new std::function<void()>(std::move(fn));
-  tureen_status s = tureen_pal_post_main(
-      [](void *arg) {
-        std::unique_ptr<std::function<void()>> f(static_cast<std::function<void()> *>(arg));
-        (*f)();
-      },
-      p);
-  if (s != TUREEN_OK) {
-    delete p;
-    return false;
-  }
-  return true;
+  return fn && pal::post_owned(std::move(fn));
 }
 const std::string &Runtime::bridge_js() const { return impl_->bridge; }
 
@@ -2761,7 +2763,7 @@ tureen_status Runtime::init() {
 
 namespace {
 std::string make_window_route_token() {
-  static const char *hex = "0123456789abcdef";
+  static constexpr std::string_view hex = "0123456789abcdef";
   std::random_device rd;
   std::string out;
   out.reserve(32);
@@ -3052,9 +3054,10 @@ struct SnapshotCall {
   std::function<void(bool, std::string)> done;
 };
 void snapshot_done(void *ctx, tureen_status st, const uint8_t *png, size_t len) {
-  std::unique_ptr<SnapshotCall> c(static_cast<SnapshotCall *>(ctx));
+  auto c = safety::callback::unpark<SnapshotCall>(ctx);
+  if (!c) return;
   if (st == TUREEN_OK && png)
-    c->done(true, std::string(reinterpret_cast<const char *>(png), len));
+    c->done(true, std::string(pal_bytes(png, len)));
   else
     c->done(false, {});
 }
@@ -3062,10 +3065,11 @@ void snapshot_done(void *ctx, tureen_status st, const uint8_t *png, size_t len) 
 
 bool Runtime::snapshot_window(uint64_t id, std::function<void(bool ok, std::string png)> done) {
   WindowState *w = impl_->window(id);
-  if (!w) return false;
-  auto *c = new SnapshotCall{std::move(done)};
-  if (tureen_pal_window_snapshot(w->pal, snapshot_done, c) != TUREEN_OK) {
-    delete c;
+  if (!w || !done) return false;
+  auto c = safety::callback::park(SnapshotCall{std::move(done)});
+  if (!c.valid()) return false;
+  if (tureen_pal_window_snapshot(w->pal, snapshot_done, c.to_context()) != TUREEN_OK) {
+    safety::callback::forget(c);
     return false;
   }
   return true;
@@ -3073,8 +3077,7 @@ bool Runtime::snapshot_window(uint64_t id, std::function<void(bool ok, std::stri
 
 bool Runtime::set_dev_origin(std::string origin) {
   // Only http on a loopback host with an explicit port, no path.
-  static const char *const kHosts[] = {"http://127.0.0.1:", "http://localhost:", "http://[::1]:"};
-  for (const char *h : kHosts) {
+  for (const char *h : {"http://127.0.0.1:", "http://localhost:", "http://[::1]:"}) {
     std::string_view p(h);
     if (origin.compare(0, p.size(), p) != 0) continue;
     std::string_view port = std::string_view(origin).substr(p.size());
@@ -3173,7 +3176,7 @@ void Runtime::handle_message(tureen_window *pw, const char *origin, const uint8_
   json::Limits jl;
   jl.max_bytes = limits_.message_bytes;
   jl.max_depth = limits_.json_depth;
-  auto parsed = json::parse(std::string_view(reinterpret_cast<const char *>(msg), len), jl);
+  auto parsed = json::parse(pal_bytes(msg, len), jl);
   if (!parsed.ok()) {
     im.stats.invalid++;
     const char *c = parsed.error == json::ParseError::TooDeep ? code::kLimit : code::kInvalidArgument;
@@ -3187,12 +3190,12 @@ void Runtime::handle_message(tureen_window *pw, const char *origin, const uint8_
     return;
   }
   if (e.kind == "upload-error") {
-    im.close_plugin_input_for_page_error(w->id, *e.id->as_int(), e.upload_port, e.code, e.message);
+    im.close_plugin_input_for_page_error(w->id, e.call_id, e.upload_port, e.code, e.message);
     reply_now(reply, "null");
     return;
   }
   if (e.kind == "cancel") {
-    auto it = w->calls.find(*e.id->as_int());
+    auto it = w->calls.find(e.call_id);
     if (it != w->calls.end()) {
       auto c = it->second;
       c->request_cancel();
@@ -3277,22 +3280,21 @@ void Runtime::handle_dev_http(uint64_t window_id, const std::string &method, con
   }
   std::string_view rest = std::string_view(path).substr(kIpc.size());
   auto responder = std::make_shared<SchemeResponder>();
-  responder->finish = [done](int status, const char *mime, const char *h, const uint8_t *data, size_t len) {
+  responder->finish = [done](int status, const char *mime, const char *h, std::string_view data) {
     std::string out_headers;
     if (mime && *mime) out_headers += std::string("Content-Type: ") + mime + "\r\n";
     if (h) {
-      for (const char *p = h; *p;) {
-        const char *nl = std::strchr(p, '\n');
-        size_t n = nl ? static_cast<size_t>(nl - p) : std::strlen(p);
-        while (n && p[n - 1] == '\r') n--;
-        if (n) out_headers.append(p, n).append("\r\n");
-        p += n + (nl ? 1 : 0);
-        if (!nl) break;
+      std::string_view remaining(h);
+      while (!remaining.empty()) {
+        const auto nl = remaining.find('\n');
+        auto line = remaining.substr(0, nl);
+        while (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (!line.empty()) out_headers.append(line).append("\r\n");
+        if (nl == std::string_view::npos) break;
+        remaining.remove_prefix(nl + 1);
       }
     }
-    std::string out_body;
-    if (data && len) out_body.assign(reinterpret_cast<const char *>(data), len);
-    done(status, out_headers, out_body);
+    done(status, out_headers, std::string(data));
   };
   responder->fail = [done](int status, const char *message) {
     std::string b = message ? message : "";
@@ -3302,8 +3304,7 @@ void Runtime::handle_dev_http(uint64_t window_id, const std::string &method, con
   responder->on_drop = [done] { done(410, "Content-Type: text/plain\r\n", "window closed\n"); };
   SchemeRequestData exchange;
   exchange.method = method;
-  exchange.dev_body = reinterpret_cast<const uint8_t *>(body.data());
-  exchange.dev_body_len = body.size();
+  exchange.dev_body = body;
   exchange.responder = responder;
   constexpr std::string_view kStream = "stream/";
   if (rest == "call") im.scheme_call(*w, exchange, query);
@@ -3352,7 +3353,6 @@ void Runtime::handle_close(tureen_window *pw) {  RuntimeImpl &im = *impl_;
   // Save the final geometry before the PAL window goes away (P5a).
   if (w->persist_state) save_window_state(w->id);
   uint64_t id = w->id;
-  std::string label = w->label;
   im.by_pal.erase(pw);
   im.windows.erase(id);
   // Session grants end with the window; persisted grants stay in the store

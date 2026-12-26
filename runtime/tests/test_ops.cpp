@@ -39,6 +39,20 @@ TEST(tables_are_consistent) {
   CHECK(find("nope.op") == nullptr);
 }
 
+TEST(schema_table_boundaries) {
+  Schema empty;
+  empty.type = Type::Object;
+  CHECK(!validate(empty, json::Value::object()));
+  CHECK(validate(empty, json::parse(R"({"extra":true})").value));
+  const char *const choices[] = {"first", "last"};
+  Schema choice;
+  choice.type = Type::String;
+  choice.enum_values = choices;
+  choice.enum_count = 2;
+  CHECK(!validate(choice, json::Value::string("last")));
+  CHECK(validate(choice, json::Value::string("other"), "item") == "item: must be one of first, last");
+}
+
 TEST(validator) {
   CHECK(!check_args("window.setTitle", R"({"title":"Hello"})"));
   CHECK(!check_args("window.setTitle", R"({"title":"Hello","label":"main"})"));
