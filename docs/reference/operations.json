@@ -2835,12 +2835,24 @@
           },
           "notes": {
             "type": "string"
+          },
+          "currentVersion": {
+            "type": "string"
+          },
+          "manifestId": {
+            "type": "string"
+          },
+          "totalBytes": {
+            "type": "integer"
           }
         },
         "required": [
           "available",
           "version",
-          "notes"
+          "notes",
+          "currentVersion",
+          "manifestId",
+          "totalBytes"
         ],
         "additionalProperties": false
       }
@@ -2860,6 +2872,48 @@
       "params": {
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "restartRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "version",
+          "restartRequired"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "updater.installChecked",
+      "module": "updater",
+      "summary": "Reverify and install only the signed manifest returned by check. Reject a changed manifest before downloading files. Progress is scoped to this window.",
+      "permission": "updater:install",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "since": "0.6.0",
+      "stability": "experimental",
+      "params": {
+        "type": "object",
+        "properties": {
+          "manifestId": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "manifestId"
+        ],
         "additionalProperties": false
       },
       "result": {
@@ -3907,6 +3961,31 @@
         },
         "required": [
           "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "event": "updater.progress",
+      "module": "updater",
+      "summary": "Bytes verified and staged after each file. Only a successful install response confirms publication.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "manifestId": {
+            "type": "string"
+          },
+          "verifiedBytes": {
+            "type": "integer"
+          },
+          "totalBytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "manifestId",
+          "verifiedBytes",
+          "totalBytes"
         ],
         "additionalProperties": false
       }

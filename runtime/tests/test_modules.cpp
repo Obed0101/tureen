@@ -2192,7 +2192,24 @@ TEST(updater_signed_manifest) {
   std::string r = f.call("updater.check");
   CHECK(contains(r, R"("available":true)") && contains(r, R"("version":"1.1.0")"));
   if (!contains(r, R"("available":true)")) std::printf("updater.check: %s\n", r.c_str());
-  r = f.call("updater.install");
+  const auto manifest_id = blake3_hex(body);
+  CHECK(contains(r, manifest_id));
+  CHECK(contains(r, "\"totalBytes\":" + std::to_string(payload.size())));
+  CHECK(contains(f.call("event.emit", R"({"name":"updater.progress"})"), "E_PERMISSION_DENIED"));
+  const auto checked = "{\"manifestId\":" + quote(manifest_id) + "}";
+  const auto calls = fake::http_calls().size();
+  body += " ";  // Same version, different signed bytes: require fresh consent.
+  sig = signer.sign(body);
+  CHECK(contains(f.call("updater.installChecked", checked), "manifest changed"));
+  CHECK_EQ(fake::http_calls().size(), calls + 2);
+  CHECK(!f.events_contain("updater.progress"));
+  CHECK(update::pointer(app_dir, ".tureen-trial").empty());
+  body.pop_back();
+  sig = signer.sign(body);
+  r = f.call("updater.installChecked", checked);
+  CHECK(f.events_contain("updater.progress"));
+  CHECK(f.events_contain(manifest_id));
+  CHECK(f.events_contain(std::to_string(payload.size())));
   CHECK(contains(r, R"("restartRequired":true)"));
   if (!contains(r, "restartRequired")) std::printf("updater.install: %s\n", r.c_str());
   std::ifstream in(app_dir + "/.tureen-slot-a/data.txt");

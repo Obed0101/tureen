@@ -3,12 +3,15 @@
  * Check for, download and install signed updates of a packaged app (modules.updater in tureen.json). Manifests are minisign-signed; files are checked by size and BLAKE3; the previous version is kept for rollback.
  * @module
  */
-import { invoke, type CallOptions } from "./core.js";
+import { invoke, listen, type CallOptions } from "./core.js";
 
 export interface CheckResult {
   available: boolean;
   version: string;
   notes: string;
+  currentVersion: string;
+  manifestId: string;
+  totalBytes: number;
 }
 
 /**
@@ -34,4 +37,38 @@ export interface InstallResult {
  */
 export function install(options?: CallOptions): Promise<InstallResult> {
   return invoke<InstallResult>("updater.install", {}, options);
+}
+
+export interface InstallCheckedParams {
+  manifestId: string;
+}
+
+export interface InstallCheckedResult {
+  version: string;
+  restartRequired: boolean;
+}
+
+/**
+ * Reverify and install only the signed manifest returned by check. Reject a changed manifest before downloading files. Progress is scoped to this window.
+ *
+ * Permission: `updater:install`.
+ * @since 0.6.0 (experimental)
+ */
+export function installChecked(params: InstallCheckedParams, options?: CallOptions): Promise<InstallCheckedResult> {
+  return invoke<InstallCheckedResult>("updater.installChecked", params, options);
+}
+
+export interface ProgressEvent {
+  manifestId: string;
+  verifiedBytes: number;
+  totalBytes: number;
+}
+
+/**
+ * Bytes verified and staged after each file. Only a successful install response confirms publication.
+ *
+ * Event `updater.progress`. Returns a function that removes the listener.
+ */
+export function onProgress(fn: (payload: ProgressEvent) => void): () => void {
+  return listen<ProgressEvent>("updater.progress", fn);
 }

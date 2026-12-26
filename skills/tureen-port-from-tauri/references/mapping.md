@@ -502,8 +502,8 @@ Shim: `tureen-shim/plugin-updater.ts`.
 | Export | Status | Permission | Notes |
 | --- | --- | --- | --- |
 | `check` | partial | `updater:check` | Returns an Update or null; signed manifests from modules.updater on Linux and macOS, and on Windows with a runtime that links OpenSSL; headers, timeout and target are ignored. |
-| `Update` | partial | `updater:install` | downloadAndInstall and install call updater.install; progress events are not reported. |
-| `DownloadEvent` | partial |  | Type; only Finished is sent. |
+| `Update` | partial | `updater:install` | install and downloadAndInstall verify the checked manifest; separate download is not supported. |
+| `DownloadEvent` | partial |  | Started, Progress per verified file and Finished after successful staging. |
 
 ### `@tauri-apps/plugin-websocket`
 
